@@ -137,6 +137,26 @@ struct ContractTests {
         try check("a missing SSE event requests snapshot recovery") {
             try require(workspace.streamNotice != nil && workspace.runs[0]["event_seq"].int == 1, "Gap was accepted")
         }
+        workspace.runs = [["id": "meta-run", "event_seq": 0, "state": "running", "blocks": []]]
+        workspace.applyEvent(["seq": 1, "kind": "sources", "payload": ["items": [["id": "s1", "title": "First", "available": true]]]], runID: "meta-run")
+        workspace.applyEvent(["seq": 2, "kind": "sources", "payload": ["items": [["id": "s2", "title": "Second", "available": true]]]], runID: "meta-run")
+        workspace.applyEvent(["seq": 3, "kind": "artifact", "payload": ["id": "a1", "title": "Draft", "state": "proposed"]], runID: "meta-run")
+        workspace.applyEvent(["seq": 4, "kind": "artifact", "payload": ["id": "a1", "title": "Draft", "state": "adopted"]], runID: "meta-run")
+        workspace.applyEvent(["seq": 5, "kind": "context", "payload": ["state": "ready", "input_estimate": 512]], runID: "meta-run")
+        try check("iOS SSE merges sources, upserts artifacts and tracks context_info") {
+            let run = workspace.runs[0]
+            try require(run["sources"].array.map(\.id) == ["s1", "s2"], "Sources overwritten")
+            try require(run["artifacts"].array.count == 1 && run["artifacts"].array[0]["state"].string == "adopted", "Artifact not upserted")
+            try require(run["context_info"]["input_estimate"].int == 512, "Context info missing")
+        }
+        let liveWorkspace = Workspace(client: api)
+        liveWorkspace.attachments = [["id": "draft-img-1", "name": "a.jpg"]]
+        liveWorkspace.imagePreviews["draft-img-1"] = Data([1, 2, 3])
+        await liveWorkspace.removeAttachment("draft-img-1")
+        try check("removing an unsent attachment deletes the server draft") {
+            let deleted = MockProtocol.captured.contains { $0.httpMethod == "DELETE" && $0.url!.path.hasSuffix("assistant/images/draft-img-1") }
+            try require(deleted && liveWorkspace.attachments.isEmpty && liveWorkspace.imagePreviews["draft-img-1"] == nil, "Server draft was not deleted")
+        }
         let draftWorkspace = Workspace()
         await draftWorkspace.enterDemo()
         draftWorkspace.draft = "new conversation draft"

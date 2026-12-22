@@ -123,6 +123,6 @@ async def client_for(connection, *, library=httpx):
         transport=pinned_transport(library, connection["endpoint"], address),
         trust_env=False,
         follow_redirects=False,
-        timeout=library.Timeout(60, connect=10, write=30, pool=10),
+        timeout=library.Timeout(120, connect=10, write=30, pool=10),
         headers={"Accept-Encoding": "identity"},
     )

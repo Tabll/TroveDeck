@@ -103,7 +103,7 @@ struct AssistantView: View {
                                 HStack(spacing: 7) {
                                     if let data = workspace.imagePreviews[image.id], let thumbnail = UIImage(data: data) { Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 50, height: 50).clipShape(.rect(cornerRadius: 9)) }
                                     else { Image(systemName: "photo") }
-                                    Button("移除", systemImage: "xmark.circle.fill") { workspace.attachments.removeAll { $0.id == image.id }; workspace.imagePreviews[image.id] = nil }.labelStyle(.iconOnly)
+                                    Button("移除", systemImage: "xmark.circle.fill") { Task { await workspace.removeAttachment(image.id) } }.labelStyle(.iconOnly)
                                 }.font(.caption).padding(6).background(.quaternary, in: .rect(cornerRadius: 14))
                             }
                         }
@@ -119,6 +119,9 @@ struct AssistantView: View {
                         Section("工具范围") {
                             ForEach([("knowledge", "知识库"), ("todos", "待办"), ("finance", "账本"), ("calendar", "日历"), ("secret_metadata", "凭据目录")], id: \.0) { key, label in
                                 Button { if workspace.modules.contains(key) { workspace.modules.remove(key) } else { workspace.modules.insert(key) } } label: { Label(label, systemImage: workspace.modules.contains(key) ? "checkmark" : "circle") }
+                            }
+                            if workspace.webAvailable {
+                                Button { if workspace.modules.contains("web") { workspace.modules.remove("web") } else { workspace.modules.insert("web") } } label: { Label("联网搜索与网页读取", systemImage: workspace.modules.contains("web") ? "checkmark" : "circle") }
                             }
                         }
                         if !workspace.externalTools.isEmpty {
@@ -201,7 +204,12 @@ struct AssistantTurn: View {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(blocks.filter { $0["kind"].string != "text" && $0["state"].string != "pending" }.enumerated()), id: \.offset) { _, block in
-                            if block["kind"].string == "tool" { Label(block["name"].string, systemImage: "wrench.and.screwdriver").font(.caption); Text(block["preview"]["summary"].string).font(.caption) }
+                            if block["kind"].string == "tool" {
+                                let title = block["preview"]["label"].string.nonempty ?? block["preview"]["summary"].string.nonempty ?? block["name"].string
+                                let risk = block["preview"]["risk"].string
+                                Label(title, systemImage: "wrench.and.screwdriver").font(.caption)
+                                if !risk.isEmpty { Text(risk).font(.caption2) }
+                            }
                             else { Text(block["text"].string).font(.subheadline).textSelection(.enabled) }
                         }
                     }.foregroundStyle(.secondary).padding(.top, 10)
@@ -247,14 +255,53 @@ struct ApprovalCard: View {
     @Environment(Workspace.self) private var workspace
     let tool: JSONValue
     let runID: String
+    private var title: String {
+        tool["preview"]["label"].string.nonempty
+            ?? tool["preview"]["summary"].string.nonempty
+            ?? tool["name"].string
+    }
+    private var risk: String { tool["preview"]["risk"].string }
+    private var targets: [JSONValue] { tool["preview"]["targets"].array }
+    private var diffBlocks: [JSONValue] {
+        tool["preview"]["diff"]["blocks"].array.filter { $0["kind"].string != "equal" }
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Label("需要你的审批", systemImage: "hand.raised").font(.headline)
-            Text(tool["preview"]["summary"].string.nonempty ?? tool["name"].string).font(.subheadline)
+            Text(title).font(.subheadline.weight(.medium))
+            if !risk.isEmpty {
+                Text(risk).font(.footnote).foregroundStyle(.secondary)
+            }
+            if !targets.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(targets.enumerated()), id: \.offset) { _, target in
+                        Text("• \(target["title"].string.nonempty ?? target.id)")
+                            .font(.caption).foregroundStyle(.primary)
+                    }
+                }
+            }
+            if !diffBlocks.isEmpty {
+                DisclosureGroup("查看修改差异") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(diffBlocks.prefix(12).enumerated()), id: \.offset) { _, block in
+                            ForEach(Array(block["before"].array.enumerated()), id: \.offset) { _, line in
+                                Text("− \(line.string)").font(.system(.caption2, design: .monospaced)).foregroundStyle(.red)
+                            }
+                            ForEach(Array(block["after"].array.enumerated()), id: \.offset) { _, line in
+                                Text("+ \(line.string)").font(.system(.caption2, design: .monospaced)).foregroundStyle(.green)
+                            }
+                        }
+                    }.padding(.top, 6)
+                }.font(.caption)
+            }
+            if let expires = tool["approval_expires_at"].string.nonempty {
+                Text("仅允许这一次操作 · 有效期至 \(Display.timestamp(expires, timezone: workspace.timezone))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             DisclosureGroup("查看具体操作") { Text(tool["arguments"].pretty).font(.system(.caption, design: .monospaced)).textSelection(.enabled).padding(.top, 8) }.font(.caption)
             HStack(spacing: 14) {
                 Button("拒绝", role: .cancel) { Task { await workspace.approve(tool, allow: false, runID: runID) } }.buttonStyle(.glass)
-                Button("允许本次操作") { Task { await workspace.approve(tool, allow: true, runID: runID) } }.buttonStyle(.glassProminent)
+                Button(tool["name"].string.contains("purge") ? "允许彻底删除" : "允许本次操作") { Task { await workspace.approve(tool, allow: true, runID: runID) } }.buttonStyle(.glassProminent)
             }.disabled(workspace.busy)
         }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(workspace.accent.opacity(0.06), in: .rect(cornerRadius: 22))
     }

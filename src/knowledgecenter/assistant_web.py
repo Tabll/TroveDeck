@@ -6,7 +6,7 @@ import json
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationError, field_validator
 from sqlalchemy import select
 
 from . import assistant_config as catalog
@@ -89,7 +89,14 @@ def tools(connection):
 
 
 def validate(name, arguments):
-    return INPUTS[name].model_validate(arguments).model_dump(mode="json")
+    try:
+        return INPUTS[name].model_validate(arguments).model_dump(mode="json")
+    except ValidationError as exc:
+        details = [
+            {"field": ".".join(map(str, e["loc"])), "message": e["msg"]}
+            for e in exc.errors(include_input=False, include_context=False)
+        ][:12]
+        raise Problem("tool_arguments_invalid", "联网工具参数不符合要求，未执行", 422, fields=details) from None
 
 
 def begin_call(run_id, call_id, connection):

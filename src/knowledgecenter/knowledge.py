@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import Field
 from qdrant_client import QdrantClient
 from qdrant_client import models as qm
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from . import document_policy
 from .actions import Empty, Input, Page, action
@@ -437,8 +437,9 @@ def search(db, actor, data):
     except Exception:
         degraded = True
     # Exact text remains useful when model/index service is temporarily unavailable; report the mode honestly.
-    exact = db.scalars(
-        select(Chunk)
+    title_match = Document.title.contains(data.query, autoescape=True)
+    exact_rows = db.execute(
+        select(Chunk.id, title_match.label("title_hit"))
         .join(Document, Chunk.document_id == Document.id)
         .where(
             Document.library_id.in_(allowed),
@@ -446,12 +447,21 @@ def search(db, actor, data):
             Document.deleted_at.is_(None),
             Document.search_enabled.is_(True),
             Chunk.revision == Document.active_revision,
-            Chunk.text.contains(data.query, autoescape=True)
-            | Document.title.contains(data.query, autoescape=True),
+            Chunk.text.contains(data.query, autoescape=True) | title_match,
         )
+        .order_by(case((title_match, 0), else_=1), Document.updated_at.desc(), Chunk.position.asc(), Chunk.id.asc())
         .limit(80)
     ).all()
-    candidate_ids = list(dict.fromkeys([x.id for x in exact] + candidates))
+    if candidates:
+        scores: dict[str, float] = {}
+        for rank, chunk_id in enumerate(candidates, 1):
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (60 + rank)
+        for rank, row in enumerate(exact_rows, 1):
+            boost = 0.5 / 60 if row.title_hit else 0.0
+            scores[row.id] = scores.get(row.id, 0.0) + 1.0 / (60 + rank) + boost
+        candidate_ids = sorted(scores, key=lambda cid: (-scores[cid], cid))
+    else:
+        candidate_ids = [row.id for row in exact_rows]
     rows = db.execute(
         select(Chunk, Document)
         .join(Document, Chunk.document_id == Document.id)

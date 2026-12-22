@@ -226,6 +226,13 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
     val models
         get() = w.connections.filter { it.str("kind") == "model" && it.bool("enabled") }
 
+    val webAvailable
+        get() = w.connections.any {
+            it.str("kind") == "web" &&
+                it.bool("enabled") &&
+                (it.bool("search_enabled") || it.bool("fetch_enabled"))
+        }
+
     val model
         get() = models.firstOrNull { it.id == modelId } ?: obj()
 
@@ -365,6 +372,10 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
                 "POST",
                 obj("id" to id, "title" to draft.take(60).ifBlank { "图片对话" }),
             )
+            val restricted = sourceScope.str("mode") != "all"
+            val effectiveModules =
+                if (restricted) modules.filterNot { it == "web" } else modules.toList()
+            val effectiveExternal = if (restricted) emptyList() else external.sorted()
             val run =
                 w.api.call(
                     "assistant/runs",
@@ -375,8 +386,8 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
                         "prompt" to draft,
                         "image_ids" to images.map { it.id },
                         "reasoning" to reasoning.takeUnless { it == "default" },
-                        "modules" to modules.sorted(),
-                        "external_ids" to external.sorted(),
+                        "modules" to effectiveModules.sorted(),
+                        "external_ids" to effectiveExternal,
                         "source_scope" to sourceScope,
                     ),
                     idempotent = true,
@@ -440,6 +451,12 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
                         if (view != conversation || account != w.api.scope)
                             throw CancellationException()
                         runs.firstOrNull { it.id == id }?.let { replace(applyEvent(it, event)) }
+                        if (event.str("kind") == "artifact") {
+                            val item = event.child("payload")
+                            if (item.id.isNotEmpty()) {
+                                artifacts = artifacts.filterNot { it.id == item.id } + item
+                            }
+                        }
                     }
                     val final = w.api.call("assistant/runs/$id")
                     replace(final)

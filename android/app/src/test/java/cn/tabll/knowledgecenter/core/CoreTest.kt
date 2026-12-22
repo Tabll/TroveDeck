@@ -136,6 +136,75 @@ class CoreTest {
     }
 
     @Test
+    fun sseMergesSourcesUpsertsArtifactsAndStoresContextInfoAndNotice() {
+        var run = obj("event_seq" to 0)
+        run =
+            applyEvent(
+                run,
+                obj(
+                    "seq" to 1,
+                    "kind" to "sources",
+                    "payload" to
+                        obj("items" to listOf(obj("id" to "s1", "title" to "One", "available" to true))),
+                ),
+            )
+        run =
+            applyEvent(
+                run,
+                obj(
+                    "seq" to 2,
+                    "kind" to "sources",
+                    "payload" to
+                        obj(
+                            "items" to
+                                listOf(
+                                    obj("id" to "s1", "title" to "One", "available" to false),
+                                    obj("id" to "s2", "title" to "Two", "available" to true),
+                                )
+                        ),
+                ),
+            )
+        run =
+            applyEvent(
+                run,
+                obj(
+                    "seq" to 3,
+                    "kind" to "artifact",
+                    "payload" to obj("id" to "a1", "state" to "proposed"),
+                ),
+            )
+        run =
+            applyEvent(
+                run,
+                obj(
+                    "seq" to 4,
+                    "kind" to "artifact",
+                    "payload" to obj("id" to "a1", "state" to "adopted"),
+                ),
+            )
+        run =
+            applyEvent(
+                run,
+                obj(
+                    "seq" to 5,
+                    "kind" to "context",
+                    "payload" to obj("state" to "compacted", "input_estimate" to 1234),
+                ),
+            )
+        run =
+            applyEvent(
+                run,
+                obj("seq" to 6, "kind" to "notice", "payload" to obj("message" to "图片预算提示")),
+            )
+        assertEquals(listOf("s1", "s2"), run.items("sources").map { it.id })
+        assertFalse(run.items("sources")[0].bool("available"))
+        assertEquals(1, run.items("artifacts").size)
+        assertEquals("adopted", run.items("artifacts").single().str("state"))
+        assertEquals(1234, run.child("context_info").int("input_estimate"))
+        assertEquals("图片预算提示", run.str("notice"))
+    }
+
+    @Test
     fun moneyNeverUsesFloatingPoint() {
         assertEquals("100000000000000000.01", money("100000000000000000.01"))
         assertTrue(validAmount("0.01"))

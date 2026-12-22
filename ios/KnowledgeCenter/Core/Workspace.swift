@@ -19,6 +19,7 @@ final class Workspace {
     var transactions: [JSONValue] = []
     var models: [JSONValue] = []
     var externalTools: [JSONValue] = []
+    var webAvailable = false
     var selectedExternal = Set<String>()
     var conversations: [JSONValue] = []
     var currentConversation: String?
@@ -108,7 +109,7 @@ final class Workspace {
         streamTask?.cancel(); streamTask = nil; user = nil; isDemo = false; unsent = [:]
         documents = []; libraries = []; todos = []; lists = []; books = []; accounts = []; transactions = []
         runs = []; conversations = []; attachments = []; imagePreviews = [:]; currentConversation = nil
-        draft = ""; models = []; externalTools = []; selectedExternal = []; streamNotice = nil
+        draft = ""; models = []; externalTools = []; webAvailable = false; selectedExternal = []; streamNotice = nil
     }
     func perform(_ operation: () async throws -> Void) async {
         error = nil
@@ -144,6 +145,10 @@ final class Workspace {
             let catalog = self.isDemo ? self.demoData.connections : try await self.client.call("assistant/connections")["items"].array
             self.models = catalog.filter { $0["kind"].string == "model" && $0["enabled"].bool }
             self.externalTools = catalog.filter { $0["kind"].string == "mcp" && $0["enabled"].bool }
+            self.webAvailable = catalog.contains {
+                $0["kind"].string == "web" && $0["enabled"].bool && ($0["search_enabled"].bool || $0["fetch_enabled"].bool)
+            }
+            if !self.webAvailable { self.modules.remove("web") }
             self.selectedExternal.formIntersection(Set(self.externalTools.map(\.id)))
             if !self.models.contains(where: { $0.id == self.selectedModel }) { self.selectedModel = self.models.first?.id ?? "" }
             await self.loadHistory()
@@ -179,6 +184,12 @@ final class Workspace {
             }
             if let active = self.activeRun, active["state"].string != "awaiting_approval" { self.resumeStream(active.id) }
         }
+    }
+    func removeAttachment(_ id: String) async {
+        attachments.removeAll { $0.id == id }
+        imagePreviews[id] = nil
+        guard !isDemo else { return }
+        _ = try? await client.call("assistant/images/" + id, method: "DELETE")
     }
     func newConversation() {
         guard !busy else { return }; keepDraft()
@@ -272,6 +283,18 @@ final class Workspace {
         case "notice": streamNotice = payload["message"].string
         case "tool_progress":
             if let i = blocks.firstIndex(where: { $0.id == payload.id }) { blocks[i]["progress"] = payload }
+        case "sources":
+            var items = run["sources"].array
+            for source in payload["items"].array {
+                if let i = items.firstIndex(where: { $0.id == source.id }) { items[i] = source } else { items.append(source) }
+            }
+            run["sources"] = .array(items)
+        case "artifact":
+            var items = run["artifacts"].array
+            if let i = items.firstIndex(where: { $0.id == payload.id }) { items[i] = payload } else { items.append(payload) }
+            run["artifacts"] = .array(items)
+        case "context": run["context_info"] = payload
+        case "memory": run["memory_candidate"] = payload
         default: break
         }
         run["blocks"] = .array(blocks); run["event_seq"] = .number(Double(seq)); runs[index] = run
@@ -314,7 +337,9 @@ final class Workspace {
             if prompt.contains("删除") || prompt.contains("移入") || prompt.localizedCaseInsensitiveContains("delete") {
                 self.runs[index]["state"] = "awaiting_approval"
                 self.runs[index]["blocks"] = [["id": "demo-approval", "key": "approval", "kind": "tool", "name": "kb_trash_document", "state": "pending",
-                    "arguments": ["title": "设计系统笔记"], "preview": ["summary": "将演示文章移入回收站"], "fingerprint": .string(String(repeating: "a", count: 64))]]
+                    "arguments": ["title": "设计系统笔记"],
+                    "preview": ["label": "移入回收站", "risk": "将移入回收站，可在回收站中恢复。", "targets": [["id": "demo-doc", "title": "设计系统笔记"]]],
+                    "fingerprint": .string(String(repeating: "a", count: 64))]]
                 return
             }
             let reply = DemoData.reply

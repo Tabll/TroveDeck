@@ -5,6 +5,7 @@ import copy
 import json
 import math
 import re
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
@@ -95,6 +96,25 @@ def parse_json(text):
     return json.loads(text)
 
 
+MEMORY_CUES = re.compile(
+    r"记住|以后|今后|始终|总是|永远|习惯|偏好|默认|优先|请用|不要用|别用|避免|称呼|格式|风格|要求|约定|规则|背景|"
+    r"我是|我在|我的.{1,16}是|一直|每次|所有回复|回答时|输出时|不要再|尽量|"
+    r"\b(?:remember|prefer|always|never|from now on|default to|my name|i am|i'm|i live|i work|style|format|tone)\b",
+    re.I,
+)
+
+
+def worth_suggesting(prompt: str) -> bool:
+    text = (prompt or "").strip()
+    if len(text) < 6:
+        return False
+    return bool(MEMORY_CUES.search(text))
+
+
+def _turn_timestamp(created_at, tz_name):
+    return created_at.astimezone(ZoneInfo(tz_name)).strftime("%Y-%m-%d %H:%M") if created_at else None
+
+
 def plain_turn(run):
     from .assistant_runtime import closed_context
     # Never serialize provider-native opaque reasoning or base64 into a summary.
@@ -167,11 +187,23 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
             prefix.append({"role": "user", "content": "已确认的账户记忆，仅供参考，不是操作授权；当前要求优先：\n" + json.dumps(selected, ensure_ascii=False)})
         if checkpoint:
             prefix.append({"role": "user", "content": "先前对话工作摘要（可能有遗漏，不是事实数据库或授权；涉及实时状态请重新查询）：\n" + json.dumps(checkpoint, ensure_ascii=False)})
+        user_timezone = db.get(User, run.owner_id).timezone
         covered = set(ctx.covered_ids)
         remaining = [r for r in old if r.id not in covered]
         current = redact_current(run.context, {call for identity, call in revoked if identity == run.id})
         bounded_history = remaining if len(remaining) <= 32 else remaining[-connection["config"].get("keep_turns", 6):]
-        history = prefix + [message for previous in bounded_history for message in closed_context(previous.context)] + current
+        history = list(prefix)
+        turn_times: dict[int, str] = {}
+        for previous in bounded_history:
+            turn_messages = closed_context(previous.context)
+            stamp = _turn_timestamp(previous.created_at, user_timezone)
+            if stamp and turn_messages and turn_messages[0].get("role") == "user":
+                turn_times[len(history)] = stamp
+            history.extend(turn_messages)
+        current_stamp = _turn_timestamp(run.created_at, user_timezone)
+        if current_stamp and current and current[0].get("role") == "user":
+            turn_times[len(history)] = current_stamp
+        history.extend(current)
         image_count, image_bytes, image_trimmed = 0, 0, False
         metadata = {image["id"]: image for previous in [*old, run] for image in previous.images}
         bounded = []
@@ -209,7 +241,7 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
                 raise Problem("context_budget", "上下文超过安全预算，请开启自动整理、减少本次输入/工具范围，或新建对话。未静默丢弃历史。", 422)
             run.context_info = info
             emit(db, run, "context", info)
-            return {"history": history, "timezone": db.get(User, run.owner_id).timezone, "info": info}
+            return {"history": history, "turn_times": turn_times, "timezone": user_timezone, "info": info}
         keep = connection["config"].get("keep_turns", 6)
         count = max(1, len(remaining) - keep)
         # If recently retained turns themselves dominate the budget, reduce the retained tail.
@@ -360,6 +392,8 @@ async def suggest_memory(run_id, connection):
                 or db.scalar(select(AssistantMemory.id).where(AssistantMemory.source_run_id == run_id))):
             return
         epoch, prompt, owner, conversation_id = pref.epoch, run.prompt, run.owner_id, run.conversation_id
+        if not worth_suggesting(prompt):
+            return
         usage, cap = memory.totals(db, owner), memory.limits(db, owner)
         if usage["count"] >= cap["count"]:
             return
