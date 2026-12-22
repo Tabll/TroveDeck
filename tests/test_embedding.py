@@ -424,6 +424,35 @@ def test_usage_and_sparse_payloads_are_bounded():
         )
 
 
+def test_pdf_text_scanned_page_and_encrypted_input(tmp_path, monkeypatch):
+    import pymupdf
+    import pytesseract
+
+    from knowledgecenter.parsers import parse
+
+    def ocr(image, *, lang, timeout):
+        assert image.mode == "RGB" and image.size == (600, 300)
+        assert lang == "chi_sim+eng" and timeout == 120
+        return "Scanned second page"
+
+    monkeypatch.setattr(pytesseract, "image_to_string", ocr)
+    path, locked = tmp_path / "two.pdf", tmp_path / "locked.pdf"
+    with pymupdf.open() as document:
+        page = document.new_page(width=400, height=200)
+        page.insert_text((20, 40), "A searchable first page of text")
+        pixels = page.get_pixmap().tobytes("png")
+        scan = document.new_page(width=400, height=200)
+        scan.insert_image(scan.rect, stream=pixels)
+        document.save(path)
+        document.save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="synthetic")
+    assert [(row["location"]["page_start"], row["text"]) for row in parse(path)] == [
+        (1, "A searchable first page of text"), (2, "Scanned second page")
+    ]
+    with pytest.raises(Problem) as error:
+        parse(locked)
+    assert error.value.code == "encrypted_document"
+
+
 def test_visual_pixels_inline_html_pdf_and_sensitive_quarantine(tmp_path, monkeypatch):
     import pymupdf
     import pytesseract

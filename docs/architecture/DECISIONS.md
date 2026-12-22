@@ -46,7 +46,7 @@ SQLite 仅作目录的初案已升级为独立 PostgreSQL；接入现有账本�
 ## 2026-10-12 实现收口
 
 - D20：实际 Compose 名 knowledgecenter，根目录 /srv/knowledgecenter；五服务限额合计 4 CPU / 13.5 GiB。减少 Worker 和 Qdrant 配额以保护既有业务，解析采用受限子进程。实测峰值与压力验收待服务器维护结束。
-- D21（PostgreSQL 部分已被 D41 替代）：PostgreSQL 17.11-alpine、Qdrant v1.19.2、BGE-M3 固定 revision 5617a9f61b028005a4858fdac845db406aefb181；主应用、模型、前端各有锁定文件。
+- D21（PostgreSQL 部分已被 D41 替代，Qdrant 版本见 [2026-12-22 复核](../development/DEPENDENCY_UPGRADE.md#兼容更新)）：PostgreSQL 17.11-alpine、Qdrant v1.19.2、BGE-M3 固定 revision 5617a9f61b028005a4858fdac845db406aefb181；主应用、模型、前端各有锁定文件。
 - D22：外层备份采用 KCB1（X25519 + HKDF-SHA256 + AES-256-GCM 分段认证），服务器只保存公钥。用户已授权初始登录及保险库恢复材料在 Mac 受限目录交付；不通过聊天发送。
 - D23：首期全量备份与模型切换采用短维护窗口，停止本项目必要服务以获得一致检查点，保持五服务；代价是日全量检查点期间网页暂不可用。小时 SQL 导出无需停止应用。生产时长待实测。
 - D24：验收复用现有 admin 下明确命名的合成对象，不创建额外 owner。临时 MCP Token 仅访问这些合成资源，最长一天，finally 立即撤销并验证旧 Token 被拒绝；用户已明确授权。

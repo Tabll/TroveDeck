@@ -106,14 +106,26 @@ class ClientUiTest {
 
     @Test
     fun conversationDraftsStaySeparateAndStreamingDoesNotStealReadingPosition() {
+        // A fresh synthetic preview has no history. Do not depend on the
+        // integration suite having created a conversation before this test.
+        val historyId = java.util.UUID.randomUUID().toString()
         compose.runOnIdle {
             w.tab = 2
             w.assistant.newConversation()
             w.assistant.draft = "Draft for a new conversation"
+            w.task {
+                w.api.call(
+                    "assistant/conversations",
+                    "POST",
+                    obj("id" to historyId, "title" to "Android 验收 · 对话草稿"),
+                )
+                w.assistant.history()
+            }
         }
-        val conversation =
-            w.assistant.conversations.firstOrNull() ?: error("Synthetic conversation missing")
-        compose.runOnIdle { w.assistant.open(conversation.id) }
+        compose.waitUntil(10000) {
+            w.busy == 0 && w.assistant.conversations.any { it.id == historyId }
+        }
+        compose.runOnIdle { w.assistant.open(historyId) }
         compose.waitUntil(10000) { w.busy == 0 }
         assertNotEquals("Draft for a new conversation", w.assistant.draft)
         compose.runOnIdle {
@@ -121,7 +133,7 @@ class ClientUiTest {
             w.assistant.newConversation()
         }
         assertEquals("Draft for a new conversation", w.assistant.draft)
-        compose.runOnIdle { w.assistant.open(conversation.id) }
+        compose.runOnIdle { w.assistant.open(historyId) }
         compose.waitUntil(10000) { w.busy == 0 }
         assertEquals("Draft for history", w.assistant.draft)
         compose.runOnIdle {
@@ -228,6 +240,11 @@ class ClientUiTest {
         compose.onNodeWithText("恢复本机草稿 · $title").performClick()
         compose.waitUntil(5000) { w.documents.editor != null }
         assertTrue(w.documents.editor!!.str("body").contains("<strong>"))
+        // Wait for the newly created WebView to load the recovered document.
+        compose.waitUntil(10000) {
+            w.documents.capture != null &&
+                evaluate("!!document.querySelector('[contenteditable=true] strong')") == "true"
+        }
         compose.onNodeWithText("发布", useUnmergedTree = true).performClick()
         compose.onNodeWithText("确认", useUnmergedTree = true).performClick()
         compose.waitUntil(15000) {

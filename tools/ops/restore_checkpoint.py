@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from knowledgecenter.backup_crypto import decrypt
+from knowledgecenter.checkpoint_images import QDRANT_IMAGE, source_qdrant_image
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = "knowledgecenter.restore-drill"
@@ -128,6 +129,9 @@ def main():
         partial.unlink(missing_ok=True)
     manifest = extract_checkpoint(archive_path, stage)
     archive_path.unlink()
+    # Never launch an image selected by a checkpoint. Only rehearse tested
+    # source versions against the locally pinned target, on the extracted copy.
+    qdrant_source = source_qdrant_image(manifest)
     source_major = manifest.get("postgres_major", 17)
     postgres_major = args.postgres_major or source_major
     if source_major not in (17, 18) or postgres_major < source_major:
@@ -146,6 +150,8 @@ def main():
         "phase": "temporary_network",
         "source_postgres_major": source_major,
         "restored_postgres_major": postgres_major,
+        "source_qdrant_image": qdrant_source,
+        "restored_qdrant_image": QDRANT_IMAGE,
     }
     try:
         run(["docker", "network", "create", "--internal", "--label", LABEL, network])
@@ -198,7 +204,7 @@ def main():
                     str(stage / "data/qdrant") + ":/qdrant/storage",
                     "-e",
                     "QDRANT__TELEMETRY_DISABLED=true",
-                    "qdrant/qdrant:v1.19.2",
+                    QDRANT_IMAGE,
                 ],
             ),
         ]:

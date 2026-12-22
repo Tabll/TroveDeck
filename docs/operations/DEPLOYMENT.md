@@ -82,6 +82,15 @@ docker compose --env-file /srv/knowledgecenter/private/compose.env -f /srv/knowl
 - **调度开关**：`KB_SCHEDULER_ENABLED` 在 `test` / `restore` 环境强制禁用；生产环境如需显式透传关闭，请参考 [配置说明](../../config/README.md)。
 - **Worker 背压保护**：宿主机磁盘空闲低于 40 GiB、`MemAvailable` 低于 10 GiB，或 memory/IO PSI avg10 超过 10% 时，Worker 暂停领取新扫描/解析任务。
 
+## Qdrant 版本切换
+
+当前 Compose 固定 `qdrant/qdrant:v1.20.4`。已有 1.19.2 实例执行普通应用更新后仍可能运行旧容器。应单独安排维护窗口，禁止在运行中的存储目录上复制或直接降级。
+
+1. 核对正在运行的镜像和存储路径，准备已验证的目标平台新旧镜像、可用空间和一次可隔离恢复的[完整检查点](BACKUP_RECOVERY.md)。保留旧版 Compose。确认无进行中的索引迁移。
+2. 使用与备份相同的 `private/backup.lock` 互斥锁，暂停外部写入，停止 `kb-worker`、`kb-service` 和 `qdrant`。确认已停机，制作独立、只读保管的 `data/qdrant` 冷副本并核对完整性。
+3. 使用同一 Compose 项目及私有环境文件，按新版清单单独执行 `docker compose --env-file "$COMPOSE_ENV" -f "$COMPOSE_FILE" up -d --no-deps --no-build --pull never qdrant`。两个变量分别指向私有环境文件和新版 Compose 文件。核对运行版本、collection 状态、向量维度、计数、权限过滤与检索样本，确认后启动主服务和 Worker，放开写入并释放维护锁。重新生成和隔离恢复完整检查点。
+4. 开放写入前若验证失败，停机后保留失败目录，使用未被新版打开的冷副本与旧镜像、旧清单恢复。开放写入后保留新增数据，按数据库与原件重建或协调恢复，避免直接用旧索引覆盖新状态。
+
 ## 反向代理与可信代理配置
 
 反向代理参考模板见 [deploy/nginx.conf](../../deploy/nginx.conf)（部署前将 `server_name` 替换为你的域名，并由上游网关或同一 Nginx 终结 TLS）：

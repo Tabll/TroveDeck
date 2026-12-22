@@ -12,6 +12,30 @@ backup_job = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backup_job)
 
 
+@pytest.mark.parametrize("version", ["1.19.2", "1.20.4"])
+def test_full_backup_records_actual_stopped_qdrant_container(monkeypatch, version):
+    identity = "a" * 64
+    tag, digest = f"qdrant/qdrant:v{version}", "sha256:" + "d" * 64
+
+    def run(command, **kwargs):
+        if command == [*backup_job.COMPOSE, "ps", "--all", "--quiet", "qdrant"]:
+            return SimpleNamespace(stdout=f"{identity}\n".encode())
+        assert command == [
+            "docker", "container", "inspect", "--format", "{{.Config.Image}} {{.Image}}", identity
+        ]
+        return SimpleNamespace(stdout=f"{tag} {digest}\n".encode())
+
+    monkeypatch.setattr(backup_job, "run", run)
+    assert backup_job.qdrant_container_image() == {tag: digest}
+
+
+@pytest.mark.parametrize("identities", [b"", b"1" * 64 + b"\n" + b"2" * 64])
+def test_full_backup_rejects_missing_or_ambiguous_qdrant_container(monkeypatch, identities):
+    monkeypatch.setattr(backup_job, "run", lambda *args, **kw: SimpleNamespace(stdout=identities))
+    with pytest.raises(RuntimeError, match="ambiguous_qdrant_container"):
+        backup_job.qdrant_container_image()
+
+
 @pytest.mark.parametrize("resume_failure", [False, True])
 def test_export_failure_recovers_writers_or_reports_recovery_failure(tmp_path, monkeypatch, resume_failure):
     (tmp_path / "private").mkdir()

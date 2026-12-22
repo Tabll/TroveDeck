@@ -244,7 +244,7 @@ def main():
             containers.append(index)
             run(["docker", "run", "-d", "--name", index, "--pull", "never", "--network", prefix,
                  "--network-alias", "index", "--memory", "512m", "--cpus", "0.5",
-                 "--tmpfs", "/qdrant/storage", "qdrant/qdrant:v1.19.2"])
+                 "--tmpfs", "/qdrant/storage", "qdrant/qdrant:v1.20.4"])
             probe = prefix + "-app"
             containers.append(probe)
             result = run([

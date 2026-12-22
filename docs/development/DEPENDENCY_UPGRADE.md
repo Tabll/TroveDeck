@@ -1,5 +1,35 @@
 # 依赖升级与验证记录
 
+## 2026-12-22 逐项复核 12 个 Dependabot PR
+
+基于公开仓库 [#16](https://github.com/Tabll/TroveDeck/pull/16) 合入后的 `26ca904`。按原 PR 编号记录，后续机器人重建分组时以包名与目标版本为准。
+
+### 兼容更新
+
+| 原 PR | 合入范围 | 本机隔离验证 |
+| --- | --- | --- |
+| [#1](https://github.com/Tabll/TroveDeck/pull/1) | Qdrant 1.19.2 → [1.20.4](https://github.com/qdrant/qdrant/releases/tag/v1.20.4) | 用 Linux amd64 旧容器生成两种索引，停机后在副本上升级。核对稠密和稀疏向量、精确计数、资料库与版本过滤、RRF 混合检索、纯稠密检索、增删、重启和原副本回退。两代 KCB1 合成检查点均在新版完成隔离恢复。 |
+| [#6](https://github.com/Tabll/TroveDeck/pull/6) | PyMuPDF 1.28.2 → [2.3](https://pypi.org/project/PyMuPDF/2.3/)，同步锁定新增的 8 个传递包 | 在断网、只读、非 root 的 Linux Worker 里对比新旧解析子进程，原生文本、扫描页 Tesseract OCR、视觉页码及加密和损坏文档的错误码符合预期。 |
+| [#7](https://github.com/Tabll/TroveDeck/pull/7) | App Store Server Library 3.1.2 → [4.0.0](https://github.com/apple/app-store-server-library-python/releases/tag/v4.0.0)，asn1 3.3.0 | 切换到 `verify_and_decode_transaction`，按 UUID 比较账户，在通知入库时转为字符串。使用真实 SDK 的结构化解码和合成响应验证续订、旧退款、错账户、错应用和环境拒绝，保留非法签名回归。没有连接 Apple 或发起支付。 |
+| [#10](https://github.com/Tabll/TroveDeck/pull/10) | jsdom 30.1.2 → 31.3.0 | Node 26.11.1 下 111 项前端测试、vue-tsc、Vite 构建通过，完整 npm 审计 0 项告警。 |
+| [#11](https://github.com/Tabll/TroveDeck/pull/11) 的 4 项 | Fragment KTX 1.9.2、Biometric 1.4.0、Coroutines Android 1.11.0、UI Automator 2.4.1 | Gradle 8.13 下完成单元、Lint、Debug、测试 APK 与未签名 Release 构建。API 36.1 独立模拟器通过 17 项普通测试和单独的设备认证测试。Gradle 设备运行插件下载遇到 Maven TLS 错误，改用 ADB 调用相同 AndroidJUnitRunner，使用合成预览与测试 PIN。 |
+
+### 暂缓及重试条件
+
+| 原 PR | 阻塞证据 | 重试条件 |
+| --- | --- | --- |
+| [#2](https://github.com/Tabll/TroveDeck/pull/2) Python 3.15.2 | 超出项目 `>=3.14,<3.15`，Torch CPU wheel 固定 cp314。[构建日志](https://github.com/Tabll/TroveDeck/actions/runs/50988334780/job/157412629072) 中 uv 仍选用 3.14.8，最终容器加载 `encodings` 失败。 | 同步更新 Python 约束、CI、锁文件和兼容的 CPU wheel，验证全部运行镜像。 |
+| [#3](https://github.com/Tabll/TroveDeck/pull/3) PostgreSQL 19.0 | 全新临时卷写入 18.6 标记行，换 19.0 镜像检测到 `18/docker` 后拒绝启动。重新用 18.6 可读回原行。恢复工具目前支持 17 和 18。 | 准备跨大版本迁移、角色和权限核对、独立目标目录、备份恢复与回退演练。 |
+| [#9](https://github.com/Tabll/TroveDeck/pull/9) TypeScript 7.1.2 | [类型检查失败](https://github.com/Tabll/TroveDeck/actions/runs/50988381015/job/157412782138)。本地用 vue-tsc 3.4.3 和 3.4.4 均复现 `ERR_PACKAGE_PATH_NOT_EXPORTED`，无法加载 `typescript/lib/tsc`。 | 等待兼容的 Vue 类型检查器，保持现有类型检查。 |
+| [#11](https://github.com/Tabll/TroveDeck/pull/11) 的其余 5 项 | Kotlin Android 和 Compose 插件 2.5.0 [最低要求 Gradle 8.14](https://github.com/Tabll/TroveDeck/actions/runs/50966346221/job/157340809248)，项目为 8.13。Serialization JSON 1.13.0 带入 Kotlin 2.4 元数据，2.2.21 编译器拒绝。OkHttp 5.5.1 的 AAR 要求 compileSdk 37。单独升级 MockWebServer 会把单测使用的 OkHttp 也解析到 5.5.1，与正式包 5.3.0 分叉。 | 按 [Kotlin 兼容表](https://kotlinlang.org/docs/gradle-configure-project.html) 联动升级工具链，保持 HTTP 客户端与测试依赖一致。 |
+| [#13](https://github.com/Tabll/TroveDeck/pull/13) Compose BOM 2026.12.00 | [AAR 校验](https://github.com/Tabll/TroveDeck/actions/runs/50966397227/job/157340979119) 要求 AGP 至少 9.1.0 和 compileSdk 至少 37，当前 8.13.2 / 36.1。 | 单独验证 AGP、SDK 和 Compose 迁移，复验原生应用与测试 APK。 |
+| [#14](https://github.com/Tabll/TroveDeck/pull/14) tokenizers 1.0.0 | Transformers 5.27.1 要求 `>=0.23.1,<0.24.0`。Linux amd64 重新解析无解。 | 等待上游兼容版本，配套验证分词与向量结果。 |
+| [#15](https://github.com/Tabll/TroveDeck/pull/15) Gradle 9.9.4 | [应用插件初始化失败](https://github.com/Tabll/TroveDeck/actions/runs/50966427396/job/157341080038)。AGP 8.13.2 使用的 `InternalProblems` 已在 Gradle 9.6 移除。 | 先选与 AGP 和 Kotlin 均兼容的 Wrapper，重新校验分发包哈希与全部构建。 |
+| [#17](https://github.com/Tabll/TroveDeck/pull/17) mpmath 1.4.1 | SymPy 1.14.0 要求 `>=1.1.0,<1.4`。Linux amd64 重新解析无解。 | 等待 SymPy 放宽约束并复验模型镜像。 |
+
+本轮未变更模型权重、数据库 schema、支付环境、许可证或线上服务。应用 90 个精确版本仅命中 [现有 Pillow 例外](GITHUB_CI.md#应用与模型依赖审计)，模型 45 项审计无告警，除独立 Torch wheel 外的 44 项冻结约束可共同解析。后端 487 项通过，出现本地 Qdrant 索引提示和 PyMuPDF 的 SWIG 弃用警告。已另外在真实容器上验证向量索引与 PDF 解析。升级现有部署请按 [向量索引维护步骤](../operations/DEPLOYMENT.md#qdrant-版本切换) 操作。
+
+
 ## 2026-12-22 公开仓库修复
 
 基于公开仓库初始提交 `8ddc974` 核对 15 个 Dependabot PR。下列编号只适用于 Tabll/TroveDeck，后文的历史编号属于迁移前的仓库。
@@ -12,7 +42,7 @@
 
 **本地模型验证**。使用同一份固定 BGE-M3 权重与 Torch 2.14.1+cpu，在断网 Linux amd64 容器比较 Transformers 5.19.0 和 5.27.1。12 组固定中英文与混合文本的 token ID、稀疏键和 dense 排序相同，dense 与 sparse 最大绝对差异均为 0，最低余弦 1，超长输入限制通过。仅代表这些样本，未在生产环境切换模型或重建索引。
 
-**独立评估项**。#2 的 Python 3.15 超出项目 Python 3.14 范围且与 Torch cp314 wheel 不匹配。#14 的 tokenizers 1.0 超出当前 Transformers 的 `>=0.23.1,<0.24.0` 范围。#1、#3 涉及向量快照或数据库迁移，#6、#7、#9、#10 涉及独立的主版本变更，#11、#13、#15 需配套验证 Android 工具链和设备。保留这些 PR 单独评估，不据此推断已经兼容。
+此阶段留待单独评估的升级及后续新增的 #17，见上方[逐项复核](#2026-12-22-逐项复核-12-个-dependabot-pr)。
 
 ## 2026-10-13 依赖统一升级
 

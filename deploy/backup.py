@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -32,6 +33,22 @@ COMPOSE = [
 
 def run(args, **kwargs):
     return subprocess.run(args, check=True, stderr=subprocess.PIPE, **kwargs)
+
+
+def qdrant_container_image():
+    # An application-only update can change the Compose tag without recreating
+    # Qdrant. Read only the actual container's image fields, even when stopped.
+    identity = run(COMPOSE + ["ps", "--all", "--quiet", "qdrant"], stdout=subprocess.PIPE).stdout.strip()
+    if not re.fullmatch(rb"[0-9a-f]{12,64}", identity):
+        raise RuntimeError("ambiguous_qdrant_container")
+    image = run(
+        ["docker", "container", "inspect", "--format", "{{.Config.Image}} {{.Image}}", identity.decode()],
+        stdout=subprocess.PIPE,
+    ).stdout.decode().strip()
+    if not re.fullmatch(r"qdrant/qdrant:v\d+\.\d+\.\d+ sha256:[0-9a-f]{64}", image):
+        raise RuntimeError("invalid_qdrant_container_image")
+    tag, digest = image.split()
+    return {tag: digest}
 
 
 def record_status(status):
@@ -237,14 +254,13 @@ def main():
                          "-d", "knowledgecenter", "-Atc", "SHOW server_version_num"],
                         stdout=subprocess.PIPE,
                     ).stdout.strip()) // 10000,
-                    "images": {},
+                    "images": qdrant_container_image() if full else {},
                 }
                 for tag in [
                     "knowledgecenter/service:0.1.0",
                     "knowledgecenter/worker:0.1.0",
                     "knowledgecenter/models:0.1.0",
                     "postgres:18.6-alpine",
-                    "qdrant/qdrant:v1.19.2",
                 ]:
                     manifest["images"][tag] = (
                         run(

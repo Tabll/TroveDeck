@@ -60,7 +60,7 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36.1' 'build-tools;36.1.0'
-          ./android/gradlew -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain
+          ./android/gradlew -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --console=plain
       - name: Build service image with generated web assets
         run: docker build --file deploy/Dockerfile --target service --tag knowledgecenter/service:ci .
       - name: Read packaged migrations as the runtime user

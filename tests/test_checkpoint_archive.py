@@ -9,9 +9,35 @@ from pathlib import Path
 
 import pytest
 
+from knowledgecenter.checkpoint_images import (
+    PREVIOUS_QDRANT_IMAGE,
+    QDRANT_IMAGE,
+    QDRANT_SOURCES,
+    source_qdrant_image,
+)
+
 spec = importlib.util.spec_from_file_location("restore_checkpoint", Path("tools/ops/restore_checkpoint.py"))
 restore_checkpoint = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(restore_checkpoint)
+
+
+def test_vector_checkpoint_sources_and_runtime_pins():
+    assert source_qdrant_image({}) == PREVIOUS_QDRANT_IMAGE
+    for source in QDRANT_SOURCES:
+        manifest = {"images": {"postgres:18.6-alpine": "pg", source: "index"}}
+        assert source_qdrant_image(manifest) == source
+    assert restore_checkpoint.QDRANT_IMAGE == QDRANT_IMAGE
+    assert f"image: {QDRANT_IMAGE}\n" in Path("deploy/compose.yml").read_text()
+    assert f'"{QDRANT_IMAGE}"' in Path("tools/ops/verify_nas_runtime.py").read_text()
+
+
+@pytest.mark.parametrize("images", [
+    None, {}, {"arbitrary/image:latest": "x"}, {"qdrant/qdrant:v9.0.0": "x"},
+    {PREVIOUS_QDRANT_IMAGE: "a", QDRANT_IMAGE: "b"},
+])
+def test_reject_unsupported_or_ambiguous_vector_checkpoint(images):
+    with pytest.raises(ValueError):
+        source_qdrant_image({"images": images})
 
 
 @pytest.mark.parametrize("fault", [None, "traversal", "symlink", "duplicate", "dump_checksum"])

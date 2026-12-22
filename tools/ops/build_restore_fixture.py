@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from knowledgecenter.backup_crypto import encrypt, keypair
+from knowledgecenter.checkpoint_images import QDRANT_IMAGE, QDRANT_SOURCES
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,6 +28,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--service-image", default="knowledgecenter/service:0.1.0")
+    parser.add_argument("--qdrant-image", choices=QDRANT_SOURCES, default=QDRANT_IMAGE)
     args = parser.parse_args()
     stage = args.directory.resolve()
     if stage.parent != ROOT / ".local/qa" or not stage.name.startswith("restore-fixture-"):
@@ -99,7 +102,7 @@ assert client.count(manifest["collection"], exact=True).count == len(rows)
                 "QDRANT__TELEMETRY_DISABLED=true",
                 "-v",
                 str(storage) + ":/qdrant/storage",
-                "qdrant/qdrant:v1.19.2",
+                args.qdrant_image,
             ]
         )
         run(
@@ -123,13 +126,20 @@ assert client.count(manifest["collection"], exact=True).count == len(rows)
                 "80",
                 "-v",
                 str(stage) + ":/fixture:ro",
-                "knowledgecenter/service:0.1.0",
+                args.service_image,
                 "python",
                 "-c",
                 seed_code,
             ]
         )
         run(["docker", "stop", qdrant])
+        image_id = subprocess.check_output(
+            ["docker", "container", "inspect", "--format", "{{.Image}}", qdrant], text=True
+        ).strip()
+        manifest_path = stage / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["images"] = {args.qdrant_image: image_id}
+        manifest_path.write_text(json.dumps(manifest, indent=2))
         (stage / "compose.yml").write_text(
             "# Synthetic restoration fixture; no deployable services\nservices: {}\n"
         )
