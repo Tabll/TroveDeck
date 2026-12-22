@@ -25,7 +25,7 @@ dependencies = [
   "nh3>=0.3.7,<0.4",
   "pillow>=13,<14",
   "beautifulsoup4>=4.15,<5",
-  "app-store-server-library>=3.1.2,<4",
+  "app-store-server-library>=3.1.2,<5",
 ]
 
 [project.optional-dependencies]
