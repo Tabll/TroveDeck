@@ -72,6 +72,11 @@ jobs:
           enable-cache: false
       - name: Audit every model pin and reject findings outside the reviewed baseline
         run: python3 -m tools.ci.audit_models --report-dir "$RUNNER_TEMP/model-audit"
+      - name: Check model constraints resolve together on Linux amd64
+        run: |
+          uv pip compile --python-version 3.14.8 --python-platform x86_64-manylinux_2_28 \
+            --only-binary :all: --no-annotate services/models/constraints.txt \
+            --output-file "$RUNNER_TEMP/model-audit/resolved-constraints.txt"
       - name: Retain model audit report and gate decision
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

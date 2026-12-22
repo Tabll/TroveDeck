@@ -40,14 +40,17 @@ def stamp(value):
 
 def verify_transaction(jws, config):
     try:
-        tx = verifier(config).verify_and_decode_signed_transaction(jws)
-        if not tx.transactionId or not tx.originalTransactionId or not tx.appAccountToken or not tx.productId:
+        tx = verifier(config).verify_and_decode_transaction(jws)
+        if not tx.transactionId or not tx.originalTransactionId or not tx.productId:
+            raise ValueError()
+        # SDK 4 structures the signed account token as a UUID. Keep it typed
+        # through ownership checks and only serialize at the JSON inbox boundary.
+        if not isinstance(tx.appAccountToken, UUID):
             raise ValueError()
         if getattr(tx.type, "value", tx.type) != "Auto-Renewable Subscription":
             raise ValueError()
         if tx.quantity != 1 or getattr(tx.inAppOwnershipType, "value", tx.inAppOwnershipType) != "PURCHASED":
             raise ValueError()
-        UUID(tx.appAccountToken)
         return tx
     except Exception:
         raise Problem("apple_transaction_invalid", "无法验证 Apple 沙盒购买记录或账户归属", 422) from None
@@ -71,7 +74,7 @@ def notification(jws):
             {
                 "transaction_id": tx.transactionId,
                 "subscription_id": tx.originalTransactionId,
-                "account_token": tx.appAccountToken,
+                "account_token": str(tx.appAccountToken),
             },
         )
     except Exception:
@@ -95,7 +98,7 @@ def current(transaction_id, *, expected_token=None, expected_original=None):
                 tx = verify_transaction(item.signedTransactionInfo, config)
                 if tx.originalTransactionId != item.originalTransactionId:
                     raise ValueError()
-                if expected_token and UUID(tx.appAccountToken) != UUID(expected_token):
+                if expected_token and tx.appAccountToken != UUID(expected_token):
                     raise Problem("purchase_account_mismatch", "购买记录不属于此项目账户", 409)
                 renewal = (
                     verifier(config).verify_and_decode_renewal_info(item.signedRenewalInfo)
@@ -124,7 +127,7 @@ def current(transaction_id, *, expected_token=None, expected_original=None):
             old = verify_transaction(
                 client(config).get_transaction_info(transaction_id).signedTransactionInfo, config
             )
-            if expected_token and UUID(old.appAccountToken) != UUID(expected_token):
+            if expected_token and old.appAccountToken != UUID(expected_token):
                 raise Problem("purchase_account_mismatch", "购买记录不属于此项目账户", 409)
             if expected_original and old.originalTransactionId != expected_original:
                 raise ValueError()
@@ -145,7 +148,7 @@ def current(transaction_id, *, expected_token=None, expected_original=None):
 def claim(jws, expected_token):
     config = integrations.get("apple")
     tx = verify_transaction(jws, config)
-    if UUID(tx.appAccountToken) != UUID(expected_token):
+    if tx.appAccountToken != UUID(expected_token):
         raise Problem("purchase_account_mismatch", "请登录购买时使用的项目账户", 409)
     return current(
         tx.transactionId, expected_token=expected_token, expected_original=tx.originalTransactionId
@@ -165,7 +168,7 @@ def fact_from_transaction(tx, status, observed, *, auto_renew=None, grace_end=No
         transaction_id=tx.transactionId,
         subscription_id=tx.originalTransactionId,
         product_id=tx.productId,
-        account_token=UUID(tx.appAccountToken),
+        account_token=tx.appAccountToken,
         amount=amount,
         currency=tx.currency,
         period_start=stamp(tx.purchaseDate),

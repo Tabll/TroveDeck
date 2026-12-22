@@ -25,11 +25,11 @@ dependencies = [
   "nh3>=0.3.7,<0.4",
   "pillow>=13,<14",
   "beautifulsoup4>=4.15,<5",
-  "app-store-server-library>=3.1.2,<4",
+  "app-store-server-library>=4.0.0,<5",
 ]
 
 [project.optional-dependencies]
-worker = ["pymupdf>=1.28.2,<2", "python-docx>=1.2,<2", "python-pptx>=1.0.2,<2",
+worker = ["pymupdf>=2.3,<3", "python-docx>=1.2,<2", "python-pptx>=1.0.2,<2",
           "openpyxl>=3.1.5,<4", "pytesseract>=0.3.13,<1"]
 
 [dependency-groups]

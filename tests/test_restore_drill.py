@@ -461,7 +461,7 @@ def test_real_encrypted_database_restore_and_fencing(
             "library_id": library,
             "running_todo_id": item["id"],
             "run": run,
-            "balances": {"恢复账户": "87.70"},
+            "balances": {"恢复账户": "87.70", "恢复工资卡": "99.00", "恢复公积金": "12.00"},
             "secret_id": secret["id"],
             "documents": {"restore.txt": document["id"]},
         }

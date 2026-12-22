@@ -103,7 +103,7 @@ services:
       retries: 3
   qdrant:
     <<: *common
-    image: qdrant/qdrant:v1.19.2
+    image: qdrant/qdrant:v1.20.4
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Set in the private compose environment file}
       QDRANT__TELEMETRY_DISABLED: "true"

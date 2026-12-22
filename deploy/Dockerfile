@@ -11,7 +11,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY web/dist ./web/dist
 # Local umask must not make packaged source unreadable to the runtime user.
-RUN chmod -R a+rX /app/src /app/migrations /app/web /app/alembic.ini
+RUN chmod -R a+rX /app/src /app/migrations /app/web /app/alembic.ini /app/pyproject.toml
 USER 10001:10001
 CMD ["uvicorn", "knowledgecenter.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
 FROM base AS worker

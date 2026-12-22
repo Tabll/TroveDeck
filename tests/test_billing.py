@@ -236,7 +236,7 @@ def test_apple_adapter_single_owner_money_and_revocation(monkeypatch):
     tx = SimpleNamespace(
         transactionId="1001",
         originalTransactionId="1000",
-        appAccountToken=token,
+        appAccountToken=UUID(token),
         productId="vip.monthly",
         type="Auto-Renewable Subscription",
         quantity=1,
@@ -248,7 +248,7 @@ def test_apple_adapter_single_owner_money_and_revocation(monkeypatch):
         revocationDate=timestamp,
         revocationPercentage=33333,
     )
-    verify = SimpleNamespace(verify_and_decode_signed_transaction=lambda _: tx)
+    verify = SimpleNamespace(verify_and_decode_transaction=lambda _: tx)
     monkeypatch.setattr(billing_apple, "verifier", lambda _: verify)
     assert billing_apple.verify_transaction("signed", {}) is tx
     f = billing_apple.fact_from_transaction(tx, "revoked", moment)
@@ -274,6 +274,77 @@ def test_apple_adapter_single_owner_money_and_revocation(monkeypatch):
         )
         with pytest.raises(Problem):
             billing_apple.current("1001", expected_token=token)
+
+
+def test_apple_sdk_transaction_renewal_and_notification_round_trip(user, monkeypatch):
+    from appstoreserverlibrary.models.LastTransactionsItem import LastTransactionsItem
+    from appstoreserverlibrary.models.StatusResponse import StatusResponse
+    from appstoreserverlibrary.models.SubscriptionGroupIdentifierItem import SubscriptionGroupIdentifierItem
+    from appstoreserverlibrary.models.TransactionInfoResponse import TransactionInfoResponse
+
+    _, token = seed(user)
+    config = {"bundle_id": "cn.tabll.knowledgecenter"}
+    app = {"bundleId": config["bundle_id"], "environment": "Sandbox"}
+    timestamp = int(now().timestamp() * 1000)
+    tx = {
+        **app,
+        "appAccountToken": token.upper(),
+        "originalTransactionId": "1000",
+        "transactionId": "1001",
+        "productId": "cn.tabll.knowledgecenter.vip.monthly",
+        "type": "Auto-Renewable Subscription",
+        "inAppOwnershipType": "PURCHASED",
+        "quantity": 1,
+        "price": 6000,
+        "currency": "CNY",
+        "purchaseDate": timestamp,
+        "expiresDate": timestamp + 3600000,
+    }
+    payloads = {
+        "purchase": tx,
+        "old": {**tx, "transactionId": "1000", "revocationDate": timestamp},
+        "renewal": {"environment": "Sandbox", "originalTransactionId": "1000", "autoRenewStatus": 1},
+        "notification": {
+            "notificationUUID": str(uuid4()),
+            "notificationType": "DID_RENEW",
+            "data": {**app, "signedTransactionInfo": "purchase"},
+        },
+    }
+    # Stub only the signed-envelope boundary and HTTP. Exercise Apple's public
+    # decoder, typed models, bundle and environment validation on every call.
+    monkeypatch.setattr(billing_apple.integrations, "get", lambda _: config)
+    monkeypatch.setattr(billing_apple.SignedDataVerifier, "_decode_signed_object", lambda self, jws: payloads[jws])
+    latest = LastTransactionsItem(
+        originalTransactionId="1000", rawStatus=1, signedTransactionInfo="purchase", signedRenewalInfo="renewal"
+    )
+    statuses = StatusResponse(
+        rawEnvironment="Sandbox", bundleId=config["bundle_id"],
+        data=[SubscriptionGroupIdentifierItem(lastTransactions=[latest])],
+    )
+    api = SimpleNamespace(
+        get_all_subscription_statuses=lambda _: statuses,
+        get_transaction_info=lambda _: TransactionInfoResponse(signedTransactionInfo="old"),
+    )
+    monkeypatch.setattr(billing_apple, "client", lambda _: api)
+    old, active = billing_apple.claim("old", token)
+    assert old.status == "revoked" and old.refunded_amount == Decimal("6")
+    assert active.account_token == UUID(token) and active.status == "active" and active.auto_renew
+    external_id, kind, facts = billing_apple.notification("notification")
+    assert external_id == payloads["notification"]["notificationUUID"] and kind == "DID_RENEW"
+    assert facts == {"transaction_id": "1001", "subscription_id": "1000", "account_token": token}
+    with transaction() as db:
+        event_id = billing.record_event(db, "apple", external_id, kind, facts).id
+    with transaction() as db:
+        persisted = db.get(BillingEvent, event_id).facts
+    assert billing_runtime.facts_for("apple", persisted)[0].account_token == UUID(token)
+    with pytest.raises(Problem) as error:
+        billing_apple.claim("purchase", str(uuid4()))
+    assert error.value.code == "purchase_account_mismatch"
+    for bad in ({"appAccountToken": "bad"}, {"bundleId": "other"}, {"environment": "Production"}):
+        payloads["purchase"] = {**tx, **bad}
+        with pytest.raises(Problem) as error:
+            billing_apple.claim("purchase", token)
+        assert error.value.code == "apple_transaction_invalid"
 
 
 def test_paddle_callback_before_checkout_response_binds_original_order(user):

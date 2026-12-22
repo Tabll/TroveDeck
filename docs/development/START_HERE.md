@@ -85,7 +85,7 @@ KB_PUBLIC_BASE_URL=http://127.0.0.1:18046 uv run --frozen uvicorn knowledgecente
 
 ## 代码入口与验证范围
 
-Android 原生客户端见 [Android 入口](../../android/README.md)。`tools/android/native.sh check` 执行单元/Lint/未签名 Release；`emulator.sh` 仅使用项目专用 AVD，`native.sh integration` 明确设备并连接 18066。独立库为 PG18/15440 的 `kc_android_preview_20261117`，启动 `.local/venv-deps/bin/python -m tools.dev.android_preview`，不交给 pytest、不连接正式数据。标准 SDK、JBR、Node 和 Compose/Gradle 版本以 Android 工程为准；本机可复用 `.local/android/tooling` 的已验证 Gradle 分发包。设备 PIN 验收须先核对专用 AVD，不能对真实用户设备设置测试密码。
+Android 原生客户端见 [Android 入口](../../android/README.md)。`tools/android/native.sh check` 执行单元测试和 Lint，构建仪器测试 APK 和未签名 Release；`emulator.sh` 仅使用项目专用 AVD，`native.sh integration` 明确设备并连接 18066。独立库为 PG18/15440 的 `kc_android_preview_20261117`，启动 `.local/venv-deps/bin/python -m tools.dev.android_preview`，不交给 pytest、不连接正式数据。标准 SDK、JBR、Node 和 Compose/Gradle 版本以 Android 工程为准；本机可复用 `.local/android/tooling` 的已验证 Gradle 分发包。设备 PIN 验收须先核对专用 AVD，不能对真实用户设备设置测试密码。
 
 iOS 移动体验与富文本：先准备项目 Node 和 `npm ci --prefix web`，Xcode 会打包共享移动编辑器。`tools/ios/test_mobile_integration.sh` 固定连接上述 18066 / `kc_android_preview_20261117`，验证私人草稿、跨设备冲突、账户隔离及主题保存并还原；不清空库。两端联调共用合成账户时避免密集重复登录：真实服务有 10 次 / 15 分钟限制，等待窗口，不修改生产限流。
 

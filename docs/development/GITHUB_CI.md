@@ -7,11 +7,11 @@
 | 完整检查名称 | 实际内容 |
 | --- | --- |
 | CI / Backend tests | Python 3.14.8、冻结 uv 依赖、Ruff、独立 PostgreSQL 18 与完整后端回归 |
-| CI / Frontend and container builds | Node 26.11.1、npm ci、前端测试、vue-tsc/Vite、Android 单元/Lint/Debug及未签名Release、主服务与 Worker 镜像构建、非 root 迁移入口检查 |
+| CI / Frontend and container builds | Node 26.11.1、npm ci、前端测试、vue-tsc/Vite、Android 单元/Lint/Debug/仪器测试 APK 及未签名 Release、主服务与 Worker 镜像构建、非 root 迁移入口检查 |
 | Repository policy / Repository policy | 英文带 scope 的 PR 标题、受限文件、校验器回归、actionlint |
 | Security / Secret scan | 完整可用 Git 历史的 Gitleaks 扫描与文件策略，报告脱敏 |
 | Security / Python dependency audit | 校验 uv.lock 同步性，按哈希扫描全部平台的应用、Worker 和开发依赖，检查临时例外条件 |
-| Security / Model dependency audit | 模型冻结依赖、CPU Torch 对应版本、精确告警基线与扫描完整性 |
+| Security / Model dependency audit | 模型冻结依赖、CPU Torch 对应版本、精确告警基线与扫描完整性、Linux amd64 冻结约束联合解析 |
 | Security / Frontend dependency audit | 前端运行及构建依赖；high / critical 阻断，其他等级仍报告 |
 
 工作流见 [.github/workflows](../../.github/workflows)。默认分支 push、PR 和手动触发均检查；Security 另在每周一 UTC 02:17（北京时间 10:17）重查漏洞库，PR 标题编辑重跑 Repository policy。没有路径过滤，文档 PR 也获得完整的必需检查；同一 PR 的过期运行会取消。
@@ -54,7 +54,7 @@ python3 -m unittest discover -s tools/ci/tests -v
 
 - CI 的 [测试 Compose](../../deploy/compose.test.yml) 在隔离执行器创建 PostgreSQL，结束只清理该任务资源。本机同一默认端口可能用于预览，必须遵守 [独立回归配置](START_HERE.md#回归数据库隔离)。
 - 后端 CI 包含业务、权限、加密及恢复回归。前端 CI 先生成 `web/dist` 再构建镜像；构建成功不代表线上更新。
-- 模型镜像需要 Git 之外的 `services/models/vendor` 和权重，不在每个 PR 重建。CI 审计其固定依赖；改动模型时另外运行推理对比与完整索引/恢复验证。
+- 模型镜像需要 Git 之外的 `services/models/vendor` 和权重，不在每个 PR 重建。完成全量模型审计后，CI 用 `uv pip compile` 在 Python 3.14.8、Linux amd64 下联合解析 `constraints.txt` 的全部二进制依赖，保留 `resolved-constraints.txt`，无法共同安装时阻断。单独固定的 Torch CPU wheel 纳入漏洞审计，完整安装兼容性由模型镜像的 `pip check` 验证。改动模型时还要做推理对比与完整索引/恢复验证。
 - 轻量审计不缓存不存在的项目 uv 目录，避免成功扫描被缓存收尾错误覆盖。安装完整应用依赖的后端任务仍保留缓存。
 - 全量历史秘密扫描不通过忽略整个 tests/docs 目录规避告警。合成测试值与真实凭据必须分开。
 
@@ -64,7 +64,7 @@ python3 -m unittest discover -s tools/ci/tests -v
 
 运行器使用 Standard GitHub runner。历史上无实际运行器的 `dependabot` 标签导致任务等待，处理方法见 [LESSONS](LESSONS.md)。Compose 仅排除三个本地构建产物 `knowledgecenter/service`、`knowledgecenter/worker`、`knowledgecenter/models`；PostgreSQL/Qdrant 仍检查，不为本地产物提供 Docker Hub 密码。
 
-模型 requirements 与 constraints 必须同步。镜像只安装清单内的包并运行 `pip check`，新增的传递依赖也必须固定并接受审计。升级步骤和明确保留的兼容版本见 [依赖复核](DEPENDENCY_UPGRADE.md#2026-12-22-公开仓库修复)。迁移前的历史 PR 编号不适用于当前公开仓库。
+模型 requirements 与 constraints 必须同步。镜像只安装清单内的包并运行 `pip check`，新增的传递依赖也必须固定并接受审计。升级步骤和明确保留的兼容版本见 [依赖复核](DEPENDENCY_UPGRADE.md#暂缓及重试条件)。迁移前的历史 PR 编号不适用于当前公开仓库。
 
 运行结果可在 GitHub 仓库的 Actions 与 Dependabot Updates 页面查看。GitHub 合并、部署与生产验收是不同证据。
 

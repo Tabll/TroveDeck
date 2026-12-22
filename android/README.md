@@ -68,7 +68,7 @@ bash tools/android/native.sh run
 ## 验证
 
 ```sh
-bash tools/android/native.sh check       # 单元、Lint、未签名 Release
+bash tools/android/native.sh check       # 单元、Lint、仪器测试 APK、未签名 Release
 bash tools/android/native.sh integration # 专用模拟器 + 18066 真实 REST/界面
 ```
 
@@ -80,6 +80,6 @@ KC_ANDROID_TEST_PIN_READY=yes bash tools/android/native.sh device-auth
 
 测试不设置或猜测真实设备的锁屏密码；普通集成测试跳过需要合成 PIN 的用例。Gradle 设备测试结束可能卸载测试包，再执行 `native.sh run` 即可留在模拟器展示。
 
-GitHub 现有 `Frontend and container builds` 门禁内增加 Android 单元、Lint 和 Debug/Release 构建，仍为七项必需检查。真实设备测试不在 CI 调用正式接口。架构与设计边界见 [Android 架构](../docs/architecture/ANDROID.md)。
+GitHub 的 `Frontend and container builds` 检查包含 Android 单元、Lint、Debug、仪器测试 APK 和未签名 Release 构建。设备用例在专用模拟器和合成服务上单独执行。架构与设计边界见 [Android 架构](../docs/architecture/ANDROID.md)。
 
 正式签名密钥、商店上架、真机麦克风音质/生物识别、OEM 后台策略与真实供应商识别质量尚需后续实测；未签名 Release 成功不代表已发布 Android 安装包。

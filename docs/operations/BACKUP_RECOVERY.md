@@ -84,6 +84,17 @@ KC_EXPORT_RESTORE_FIXTURE=1 KB_EMBEDDING_REVISION=5617a9f61b028005a4858fdac845db
   uv run --frozen pytest -q tests/test_restore_drill.py
 ```
 
+合成夹具导出成功后，`.local/qa/restore-fixture-path.txt` 指向独立目录。运行 `uv run --frozen python tools/ops/build_restore_fixture.py "$FIXTURE" --service-image "$SERVICE_IMAGE"` 构造测试包，其中 `FIXTURE` 为该目录，`SERVICE_IMAGE` 为本机已验证的应用镜像。可在另一份干净的夹具上追加 `--qdrant-image qdrant/qdrant:v1.19.2` 验证旧版。演练必须显式传入该夹具自己的合成恢复材料。
+
+```sh
+uv run --frozen python tools/ops/restore_checkpoint.py \
+  --checkpoint "$FIXTURE/fixture.kcb" --acceptance-state "$FIXTURE/state.json" \
+  --backup-key "$FIXTURE/envelope/backup-recovery.json" \
+  --vault-recovery "$FIXTURE/vault-recovery.json" --service-image "$SERVICE_IMAGE"
+```
+
+完整备份记录已停机 Qdrant 容器的实际标签与镜像 ID。恢复只在解包副本上启动本机固定的 1.20.4，接受 1.19.2 与 1.20.4 两种来源。早期没有 `images` 字段的格式 1 夹具沿用 1.19.2 假设。未知或相互矛盾的标签会阻止启动，清单不能指定任意待运行的镜像。现有实例升级见 [Qdrant 版本切换](DEPLOYMENT.md#qdrant-版本切换)。
+
 ## 灾难恢复顺序
 
 1. 保留故障现场，在受限目录用 `uv run --frozen python -m knowledgecenter.backup_crypto decrypt` 解密并校验检查点。

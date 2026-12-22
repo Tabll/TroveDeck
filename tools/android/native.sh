@@ -15,7 +15,7 @@ export ANDROID_SERIAL="$serial"
 adb=("$ANDROID_SDK_ROOT/platform-tools/adb" -s "$serial")
 case "${1:-build}" in
   build) "${gradle[@]}" -p android :app:assembleDebug --console=plain ;;
-  check) "${gradle[@]}" -p android :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --console=plain ;;
+  check) "${gradle[@]}" -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease --console=plain ;;
   integration)
     "${adb[@]}" get-state >/dev/null
     "${adb[@]}" reverse tcp:18066 tcp:18066

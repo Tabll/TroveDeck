@@ -22,7 +22,7 @@
 | Python / 包管理 | Python `3.14.8` / `uv 0.13.0` |
 | 前端运行时 | Node `26.11.1` / Vue 3.5.48 / Vite 8.4.4 / TypeScript ~6.0.3 |
 | 数据库与迁移 | PostgreSQL `18.6`（`public` + `vault` 双 schema，Alembic schema `0028`） |
-| 向量索引与模型 | Qdrant `1.19.2`，Torch 2.14.1+cpu / Transformers 5.27.1，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
+| 向量索引与模型 | Qdrant `1.20.4`（[已有实例切换](../operations/DEPLOYMENT.md#qdrant-版本切换)），Torch 2.14.1+cpu / Transformers 5.27.1，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
 | 服务拓扑 | 五服务 Compose：`kb-service`、`kb-worker`、`kb-models`、`qdrant`、`postgres` |
 | 移动端构建 | Android Gradle 8.13 / AGP 8.13.2 / Kotlin 2.2.21 / compileSdk 36.1；iOS Swift 6 / iOS 27+ |
 
