@@ -1,0 +1,6 @@
+<script setup lang="ts">
+import { metricLabels, tokenText } from '../assistant'
+import { dateText } from '../api'
+defineProps<{items:any[]}>()
+</script>
+<template><details class="assistant-usage"><summary>Token 用量 · {{items.length}} 次模型调用</summary><p class="footnote">按供应商实际报告记录；未提供的指标留空，不推算为零。缓存读写属于输入，思考属于输出，请勿重复相加。</p><div v-for="item in items" :key="item.id" class="assistant-usage-row"><strong>{{item.model}} · {{item.purpose==='capability'?'能力测试':item.purpose==='context'?'上下文整理':item.purpose==='memory'?'记忆建议':'回答 · 第 '+item.round+' 轮'}}</strong><small>{{dateText(item.created_at)}} · {{item.complete?'报告完整':'报告不完整或执行中断'}}</small><dl><div v-for="(label,key) in metricLabels" :key="key"><dt>{{label}}</dt><dd>{{tokenText(item[key])}}</dd></div></dl><details v-if="item.reservation?.estimated"><summary>本次预占估算 {{tokenText(item.reservation.total_tokens)}}</summary><p class="footnote">文字和工具 {{tokenText(item.reservation.text_tool_tokens)}} · {{item.reservation.image_count}} 张图片 {{tokenText(item.reservation.image_tokens)}} · 输出预留 {{tokenText(item.reservation.output_tokens)}}。{{item.reservation.notice}}</p></details><details><summary>供应商原始用量字段</summary><pre>{{JSON.stringify(item.raw_usage,null,2)}}</pre></details></div></details></template>

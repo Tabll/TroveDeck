@@ -1,0 +1,32 @@
+.admin-navigation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 28px; }
+.admin-navigation a { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 18px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--muted); transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
+.admin-navigation a > svg { flex-shrink: 0; }
+.admin-navigation strong { display: block; color: var(--text); font-size: 14px; font-weight: 600; }
+.admin-navigation small { display: block; margin-top: 5px; font-size: 11px; line-height: 1.5; }
+.admin-navigation a:hover { border-color: var(--control-hover); }
+.admin-navigation a.selected { border-color: var(--accent); background: var(--surface-selected); color: var(--accent); }
+.admin-navigation a:focus-visible { border-color: var(--control-focus); }
+.admin-scope { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.admin-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
+.admin-section-heading h2 { font-size: 18px; }
+.admin-section-heading p { margin: 7px 0 0; font-size: 13px; color: var(--muted); }
+.storage-status .status-line { gap: 16px; }
+.storage-status .status-line strong { text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .admin-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .admin-navigation { gap: 8px; margin-bottom: 22px; }
+  .admin-navigation a { gap: 9px; padding: 14px 11px; }
+  .admin-navigation strong { font-size: 13px; }
+  .admin-navigation small { font-size: 10px; }
+  .admin-scope { display: none; }
+  .admin-section-heading { align-items: flex-start; }
+}
+
+.web-usage-panel { margin-top: 24px; }
+.web-usage-filters { display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)) auto auto; align-items: end; gap: 12px; }
+.web-usage-summary { display: flex; flex-wrap: wrap; gap: 16px 32px; background: var(--surface-soft); font-size: 13px; }
+.web-usage-summary small { display: block; margin-top: 6px; }
+@media (max-width: 1100px) { .web-usage-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 500px) { .web-usage-panel .panel-head { flex-wrap: wrap; gap: 12px; } .web-usage-summary { gap: 16px; flex-direction: column; } }
+
+.web-tools-heading > .ui-button { flex-shrink: 0; white-space: nowrap; }

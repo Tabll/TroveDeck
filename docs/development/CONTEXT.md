@@ -1,0 +1,40 @@
+# 项目上下文
+
+本文记录 **TroveDeck** 当前的代码基线、运行时版本、核心边界与开发约束；后续待办见 [TODO](../../TODO.md)，开发与隔离测试命令见 [开发起步](START_HERE.md)。
+
+> 注：为保持容器、数据库迁移和既有自托管部署兼容，内部 Python 包名、Compose 项目名与服务名沿用 `knowledgecenter`。
+
+## 当前功能基线（Schema `0028`）
+
+- **文档知识库与工作区**：空间概览、父子页面树、标签收藏、模板、全文阅读与目录、图文 / Markdown 富文本编辑、私人草稿自动保存与故障缓冲、不可变原件版本对比与确认恢复、回收站批量操作、单篇「参与检索 / 仅阅读」围栏、NAS 扫描与中文 OCR。
+- **原件存储与独立加密备份**：支持本地目录、SMB / NAS、阿里云 OSS V4 与 S3 兼容存储，支持受控迁移（暂停 / 继续 / 逐文件校验 / 确认切换）与迁回；完整加密备份（KCB1）可独立配置 NAS 或 OSS / S3 目的地，支持队列化立即备份与历史副本同步。
+- **检索模型与迁移**：默认本地 CPU BGE-M3（`5617a9f61b028005a4858fdac845db406aefb181`，dense + sparse）；管理员可配置 OpenAI 兼容文本或 DashScope / Jina 图文 embedding，测试能力后在独立 collection 重建并确认切换。
+- **复式账本、日历与工资**：精确 `Decimal` / `NUMERIC` 复式分录、收入 / 支出 / 转账 / 退款冲销、CSV / XLSX 导入、独立统计总览（八类图表与期间对比）、月 / 周 / 日程视图、周期自动待办与记账（仅账本内业务）、工资提前预填与本人确认分配。
+- **内置加密凭据保险库**：注册 / 首次登录自动初始化与机器槽默认自动解锁，本人验证密码后下载独立恢复文件并确认离线保存，支持紧急暂停、DEK 轮换与多用户独立灾难恢复；MCP 仅开放单独授权的目录元数据，不返回明文。
+- **内置智能助手、联网与语音**：共享多协议模型（OpenAI Responses / Chat / Claude）、图片输入与独立图片 Token 预算、思考档位、SSE 批处理与断线快照续接、逐项写入审批、个人 / 共享 MCP、每轮资料范围与可追溯版本引用、成果提案与修改差异、默认关闭的本人加密长期记忆与自动整理、DeepSeek 网页搜索 / 抓取（逐次审批 + 快照引用）以及 DeepSeek ASR 语音输入与时长计量。
+- **会员、订阅沙盒与找回**：自主注册开关、免费 / VIP 套餐、周期 Token / 文档空间 / 附件 / 联网 / 语音额度、统一订阅与账单模型、Apple StoreKit 2 与 Paddle 网页沙盒、验证邮箱与一次性找回链接（正式收款默认关闭）。
+- **多端客户端与运行加固**：Vue / TypeScript 响应式网页与公开主页粒子保险库、原生 SwiftUI（iOS / iPadOS 27+）与 Kotlin / Jetpack Compose（Android 10+）客户端；主服务支持 `KB_TRUSTED_PROXY_CIDRS` 可信代理限流、SSE 批处理与周期 TTL 清理。
+
+## 运行时与组件基线
+
+| 项目 | 当前基准 |
+| --- | --- |
+| Python / 包管理 | Python `3.14.8` / `uv 0.13.0` |
+| 前端运行时 | Node `26.11.1` / Vue 3 / Vite 8 / TypeScript ~6.0.3 |
+| 数据库与迁移 | PostgreSQL `18.6`（`public` + `vault` 双 schema，Alembic schema `0028`） |
+| 向量索引与模型 | Qdrant `1.19.2`，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
+| 服务拓扑 | 五服务 Compose：`kb-service`、`kb-worker`、`kb-models`、`qdrant`、`postgres` |
+| 移动端构建 | Android Gradle 8.13 / AGP 8.13.2 / Kotlin 2.2.21 / compileSdk 36.1；iOS Swift 6 / iOS 27+ |
+
+## 关键架构与安全边界
+
+1. **角色分离**：PostgreSQL 分离管理角色 `kc_owner`、常驻应用角色 `kc_app` 与保险库角色 `kc_vault`；常驻应用角色不持有 DDL 权限。
+2. **密钥与隔离**：机器密钥仅挂载给 `kb-service`，不进入备份包与向量库；`kb-worker` 仅以只读方式挂载原件且无数据库连接或机器密钥。
+3. **单进程助手与幂等**：`kb-service` 默认单 Uvicorn worker 运行，启动时将中断的助手执行与审批标记为中断，不自动重放未知外部副作用。
+4. **恢复围栏**：恢复工具默认撤销旧会话与 MCP Token、作废 AI 租约并递增代次、暂停所有自动计划、停用全部模型 / MCP / 联网 / ASR / 支付与邮件外部连接，并切回本地备份目标。
+5. **测试库隔离**：`pytest` 会 `TRUNCATE` 指定测试库的全部业务表，运行前必须按 [开发起步](START_HERE.md#回归数据库隔离) 显式隔离 `KC_TEST_DATABASE`、`KC_TEST_PORT`、`KC_TEST_DB_CONTAINER`。
+
+## 协作与私有配置边界
+
+- 默认分支 `main`，功能分支经 PR 七项必需检查后 Squash 合入（见 [CONTRIBUTING](../../CONTRIBUTING.md) 与 [GITHUB_CI](GITHUB_CI.md)）。
+- 自托管运维所需的真实 SSH 配置、主机清单、登录凭据、机器密钥、恢复材料与私有运维笔记均保存在 Git 忽略的 `.local/` 目录，严禁提交到版本库。

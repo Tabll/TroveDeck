@@ -1,0 +1,187 @@
+import Foundation
+
+private enum Failure: Error { case assertion(String) }
+private func require(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+    guard try condition() else { throw Failure.assertion(message) }
+}
+private final class MockProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var captured: [URLRequest] = []
+    nonisolated(unsafe) static var attempt = 0
+    nonisolated(unsafe) static var malformedAttempt = 0
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "server.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.captured.append(request)
+        let path = request.url!.path
+        let body: String
+        var code = 200
+        var headers = ["Content-Type": "application/json"]
+        if path.hasSuffix("auth/login") {
+            body = "{\"csrf_token\":\"synthetic-csrf\"}"
+            headers["Set-Cookie"] = "kc_session=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Strict"
+        } else if path.hasSuffix("auth/me") { body = "{\"user_id\":\"synthetic-user\",\"username\":\"demo\"}" }
+        else if path.hasSuffix("/events") {
+            headers["Content-Type"] = "text/event-stream"
+            body = ": heartbeat\r\n\r\nid: 1\r\ndata: {\"seq\":1,\"kind\":\"delta\",\"payload\":{\"delta\":\"中文\"}}\r\n\r\n"
+        }
+        else if path.hasSuffix("commands/todo_create_item") {
+            Self.attempt += 1
+            code = Self.attempt == 1 ? 500 : 200
+            body = code == 500 ? "{\"error\":{\"message\":\"unknown result\"}}" : "{\"id\":\"synthetic-todo\"}"
+        } else if path.hasSuffix("commands/article_save_draft") {
+            Self.malformedAttempt += 1
+            body = Self.malformedAttempt == 1 ? "{truncated" : "{\"version\":1}"
+        } else { body = "{\"items\":[]}" }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
+        let bytes = Data(body.utf8); let pivot = bytes.count / 2
+        client?.urlProtocol(self, didLoad: Data(bytes.prefix(pivot)))
+        client?.urlProtocol(self, didLoad: Data(bytes.dropFirst(pivot)))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() { }
+}
+
+@main
+struct ContractTests {
+    @MainActor static func main() async throws {
+        var passed = 0
+        func check(_ description: String, _ operation: () throws -> Void) throws { try operation(); passed += 1; print("PASS \(description)") }
+        try check("only verified sandbox purchases can complete for the same account") {
+            let token = UUID()
+            try require(PurchasePolicy.canSubmit(environment: "Sandbox", accountToken: token, expectedToken: token, sameSession: true), "Sandbox denied")
+            for environment in ["Production", "Xcode", "LocalTesting", ""] {
+                try require(!PurchasePolicy.canSubmit(environment: environment, accountToken: token, expectedToken: token, sameSession: true), "Unsafe receipt submitted")
+            }
+            try require(!PurchasePolicy.canSubmit(environment: "Sandbox", accountToken: UUID(), expectedToken: token, sameSession: true), "Account transferred")
+            try require(!PurchasePolicy.canSubmit(environment: "Sandbox", accountToken: nil, expectedToken: nil, sameSession: true), "Unbound purchase accepted")
+            try require(!PurchasePolicy.canFinish(serverVerified: true, environment: "sandbox", sameSession: false), "Old session finished")
+            try require(!PurchasePolicy.canFinish(serverVerified: false, environment: "sandbox", sameSession: true), "Unverified purchase finished")
+            try require(!PurchasePolicy.canFinish(serverVerified: true, environment: "production", sameSession: true), "Live purchase finished")
+            try require(PurchasePolicy.canFinish(serverVerified: true, environment: "sandbox", sameSession: true), "Verified purchase not finished")
+        }
+        try check("money remains an exact decimal string") {
+            let data = Data("{\"amount\":\"9007199254740993.09\"}".utf8)
+            let decoded = try JSONDecoder().decode(JSONValue.self, from: data)
+            try require(decoded["amount"].string == "9007199254740993.09", "Money was coerced")
+            try require(Display.money("1234.56").contains("1,234.56"), "Money format mismatch")
+            try require(Display.money("1.234", currency: "KWD").contains("1.234"), "Three-decimal currency lost precision")
+        }
+        try check("timestamps use the user's zone and fixed format") {
+            try require(Display.timestamp("2026-10-22T04:30:02Z") == "2026-10-22 12:30:02", "Timezone mismatch")
+            try require(Display.timestamp("2026-10-22T04:30:02.123Z", timezone: "UTC") == "2026-10-22 04:30:02", "Fractional timestamp mismatch")
+        }
+        try check("reject insecure, credential-bearing and path-bearing servers") {
+            for server in ["http://example.com", "https://user:pass@example.com", "https://example.com/path", "https://example.com?q=key", "file:///tmp"] {
+                do { _ = try APIClient.validateServer(server); throw Failure.assertion("Invalid server accepted") }
+                catch is ClientError { }
+            }
+            _ = try APIClient.validateServer("https://server.example/")
+            _ = try APIClient.validateServer("http://127.0.0.1:18051")
+        }
+        try check("SSE buffers multiple data lines and ignores keepalive") {
+            var parser = SSEParser()
+            try require(try parser.feed(": keepalive") == nil, "Comment produced event")
+            _ = try parser.feed("data: {\"seq\":1,")
+            _ = try parser.feed("data: \"kind\":\"delta\",\"payload\":{\"delta\":\"你好\"}}")
+            let event = try parser.feed("")
+            try require(event?["seq"].int == 1 && event?["payload"]["delta"].string == "你好", "SSE corruption")
+            try require(try parser.feed("") == nil, "Empty dispatch duplicated event")
+        }
+        try check("SSE has a bounded event size") {
+            var parser = SSEParser()
+            do { _ = try parser.feed("data:" + String(repeating: "x", count: 2 * 1024 * 1024 + 1)); throw Failure.assertion("Unbounded event") }
+            catch is ClientError { }
+        }
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [MockProtocol.self]
+        let api = APIClient(server: "https://server.example", restore: false, persist: false, configuration: config)
+        let user = try await api.login(server: "https://server.example", username: "demo", password: "synthetic-password")
+        try check("native login reuses server cookies and CSRF without persistent passwords") {
+            try require(user["username"].string == "demo", "Login failed")
+            let r = try api.request("commands/todo_create_item", method: "POST", payload: ["title": "demo"])
+            try require(r.value(forHTTPHeaderField: "Origin") == "https://server.example", "Origin mismatch")
+            try require(r.value(forHTTPHeaderField: "Cookie") == "kc_session=synthetic-session", "Session missing")
+            try require(r.value(forHTTPHeaderField: "X-CSRF-Token") == "synthetic-csrf", "CSRF missing")
+        }
+        let payload: JSONValue = ["title": "same request", "list_id": "demo-list"]
+        do { _ = try await api.command("todo_create_item", payload); throw Failure.assertion("500 accepted") } catch is ClientError { }
+        _ = try await api.command("todo_create_item", payload)
+        try check("a retry after an unknown result retains its idempotency key") {
+            let writes = MockProtocol.captured.filter { $0.url!.path.hasSuffix("commands/todo_create_item") }
+            try require(writes.count == 2, "Unexpected write count")
+            try require(writes[0].value(forHTTPHeaderField: "Idempotency-Key") != nil, "Missing idempotency key")
+            try require(writes[0].value(forHTTPHeaderField: "Idempotency-Key") == writes[1].value(forHTTPHeaderField: "Idempotency-Key"), "Retry key changed")
+        }
+        var streamed: [JSONValue] = []
+        do { _ = try await api.command("article_save_draft", payload); throw Failure.assertion("Malformed success accepted") } catch is ClientError { }
+        _ = try await api.command("article_save_draft", payload)
+        try check("malformed success responses preserve the original write identity") {
+            let writes = MockProtocol.captured.filter { $0.url!.path.hasSuffix("commands/article_save_draft") }
+            try require(writes.count == 2 && writes[0].value(forHTTPHeaderField: "Idempotency-Key") == writes[1].value(forHTTPHeaderField: "Idempotency-Key"), "Malformed response cleared write identity")
+        }
+        try await api.stream(run: "test", after: 0) { streamed.append($0) }
+        try check("URLSession byte streaming preserves CRLF frame boundaries and Unicode") {
+            try require(streamed.count == 1 && streamed[0]["payload"]["delta"].string == "中文", "SSE byte framing lost an event")
+        }
+        let workspace = Workspace(); await workspace.enterDemo()
+        try check("demo data is isolated and includes all modules") {
+            try require(workspace.isDemo && workspace.documents.count == 3 && workspace.todos.count == 4 && workspace.accounts.count == 1, "Demo modules unavailable")
+        }
+        let id = "state-machine-test"
+        workspace.runs = [["id": .string(id), "event_seq": 0, "state": "running", "blocks": []]]
+        let event: JSONValue = ["seq": 1, "kind": "delta", "payload": ["key": "answer", "type": "text", "delta": "One"]]
+        workspace.applyEvent(event, runID: id); workspace.applyEvent(event, runID: id)
+        try check("replayed SSE events never duplicate assistant text") {
+            try require(workspace.runs[0]["blocks"].array.first?["text"].string == "One", "Duplicate delta")
+        }
+        workspace.applyEvent(["seq": 3, "kind": "delta", "payload": ["key": "answer", "type": "text", "delta": "wrong"]], runID: id)
+        try check("a missing SSE event requests snapshot recovery") {
+            try require(workspace.streamNotice != nil && workspace.runs[0]["event_seq"].int == 1, "Gap was accepted")
+        }
+        let draftWorkspace = Workspace()
+        await draftWorkspace.enterDemo()
+        draftWorkspace.draft = "new conversation draft"
+        await draftWorkspace.openConversation(["id": "demo-history"])
+        draftWorkspace.draft = "history draft"
+        draftWorkspace.newConversation()
+        try check("conversation switching preserves unsent drafts without sharing them") {
+            try require(draftWorkspace.draft == "new conversation draft", "New draft was lost")
+        }
+        await draftWorkspace.openConversation(["id": "demo-history"])
+        try check("returning to a conversation restores only its own draft") {
+            try require(draftWorkspace.draft == "history draft", "Draft leaked across conversations")
+            draftWorkspace.draft = String(repeating: "a", count: 16001)
+            try require(!draftWorkspace.canSend, "Oversized prompt accepted")
+        }
+        try check("SSE snapshots retain known usage when the snapshot omits it") {
+            draftWorkspace.runs = [["id": "usage-run", "usage": [["id": "usage", "input_tokens": 12]]]]
+            draftWorkspace.replaceRun(["id": "usage-run", "state": "completed"])
+            try require(draftWorkspace.runs[0]["usage"].array.first?["input_tokens"].int == 12, "Snapshot lost usage")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kc-drafts-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProtectedDrafts(root: root, key: Data(repeating: 42, count: 32))
+        let draft = ArticleDraftSession(workspace: draftWorkspace, store: store)
+        draft.change("title", "private synthetic buffer")
+        draft.change("body", "<p>Never leave plaintext on disk</p>")
+        let closed = await draft.close()
+        let buffers = try await store.read(scope: draftWorkspace.accountScope)
+        let other = try await store.read(scope: "other-account")
+        try check("private recovery buffers persist and isolate accounts") {
+            try require(closed && buffers.count == 1 && other.isEmpty, "Draft store lost isolation")
+            let file = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)[0]
+            try require(!String(decoding: Data(contentsOf: file), as: UTF8.self).contains("plaintext"), "Draft was not encrypted")
+        }
+        let recovered = ArticleDraftSession(workspace: draftWorkspace, restored: buffers[0], store: store)
+        let synchronized = await recovered.sync()
+        try check("recovered edits preserve body, identity and version acknowledgements") {
+            try require(recovered.id == draft.id && recovered.value["body"] == draft.value["body"], "Recovery altered draft")
+            try require(synchronized && recovered.value["expected_version"].int == 1, "Saved before acknowledgement")
+        }
+        try await store.clear(scope: draftWorkspace.accountScope)
+        draftWorkspace.user = nil
+        let staleSave = await recovered.sync()
+        try check("a departed account cannot save a stale editor") { try require(!staleSave, "Stale draft saved") }
+        passed += try await SpeechTests.run()
+        print("\(passed) iOS contract tests passed; no real server was contacted.")
+    }
+}

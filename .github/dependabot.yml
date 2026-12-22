@@ -1,0 +1,98 @@
+version: 2
+
+updates:
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:30'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    commit-message: {prefix: build, include: scope}
+    groups:
+      android-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    commit-message: {prefix: build, include: scope}
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:15'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    commit-message: {prefix: build, include: scope}
+    groups:
+      frontend-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directories: [/services/models, /tools/ci]
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:30'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    commit-message: {prefix: build, include: scope}
+    groups:
+      python-tools-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/deploy, /services/models]
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:45'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 2
+    commit-message: {prefix: build, include: scope}
+    groups:
+      base-images-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 2
+    commit-message: {prefix: build, include: scope}
+    # Built locally from this repository; these are not Docker Hub dependencies.
+    ignore:
+      - dependency-name: knowledgecenter/service
+      - dependency-name: knowledgecenter/worker
+      - dependency-name: knowledgecenter/models
+    groups:
+      services-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:15'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 2
+    commit-message: {prefix: ci, include: scope}
+    groups:
+      actions:
+        patterns: ['*']

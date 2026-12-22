@@ -1,0 +1,179 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRight, BookOpen, ChevronRight, FilePenLine, FileText, FolderOpen, LayoutTemplate, Menu, Plus, RefreshCw, Search, SearchCheck, SearchX, Settings2, Star, Trash2, Upload, X } from '@lucide/vue'
+import DocumentTree from '../components/DocumentTree.vue'
+import DocumentReader from '../components/DocumentReader.vue'
+import DocumentMenu from '../components/DocumentMenu.vue'
+import DocumentSettingsDialog from '../components/DocumentSettingsDialog.vue'
+import DocumentHistoryDialog from '../components/DocumentHistoryDialog.vue'
+import ArticleDraftsDialog from '../components/ArticleDraftsDialog.vue'
+import DocumentUploadDialog from '../components/DocumentUploadDialog.vue'
+import DocumentDeleteDialog from '../components/DocumentDeleteDialog.vue'
+import DocumentSelectionBar from '../components/DocumentSelectionBar.vue'
+import { canSelectDocument, lifecyclePayload, useDocumentSelection } from '../documentSelection'
+import { documentTemplates, documentStatus, formatKind, type DocumentItem } from '../documentWorkspace'
+import { api, attempt, command, dateText, query, ui } from '../api'
+import { useReadState } from '../readState'
+const ArticleComposer = defineAsyncComponent(() => import('../components/ArticleComposer.vue'))
+const route=useRoute(), router=useRouter()
+const {state:readState,run:readPage}=useReadState(), {state:contentState,run:readContent}=useReadState()
+type View='overview'|'all'|'favorites'|'trash'|'search'
+const libraries=ref<any[]>([]), library=ref(''), view=ref<View>('overview'), documents=ref<DocumentItem[]>([])
+const total=ref(0),offset=ref(0),text=ref(''),sort=ref('updated'),filter=ref('all'),label=ref(''),summary=ref<any>(null)
+const canvas=ref<HTMLElement|null>(null)
+const busy=ref(false),mobileNav=ref(false),treeRevision=ref(0),selectionNotice=ref('')
+const selected=ref<DocumentItem|null>(null),article=ref<any>(null),chunks=ref<any[]>([]),cursor=ref<number|null>(null)
+const ancestors=ref<any[]>([]),children=ref<DocumentItem[]>([]),childrenTotal=ref(0),relatedVersion=ref(0)
+const hits=ref<any[]>([]),searching=ref(false),searchNotice=ref(''),searched=ref(false)
+const settingsDocument=ref<DocumentItem|null>(null),historyDocument=ref<DocumentItem|null>(null)
+const deletion=ref<{documents:DocumentItem[];permanent:boolean}|null>(null),policy=ref<{documents:DocumentItem[];enabled:boolean}|null>(null)
+const composerMounted=ref(false),composing=ref(false),editing=ref(''),composeParent=ref<string|null>(null),template=ref('blank')
+const composer=ref<InstanceType<typeof ArticleComposer>|null>(null),draftsOpen=ref(false),draftId=ref(''),localKey=ref('')
+const spaceDialog=ref<'new'|'edit'|null>(null),spaceName=ref(''),spaceDescription=ref('')
+const fileInput=ref<HTMLInputElement|null>(null),replacementInput=ref<HTMLInputElement|null>(null),replacement=ref<DocumentItem|null>(null),uploads=ref<File[]>([]),uploadParent=ref<string|null>(null)
+const {choices,ids:choiceIds,clear:clearChoices,toggle:toggleChoice,selectPage,reconcile}=useDocumentSelection()
+const selectable=computed(()=>documents.value.filter(canSelectDocument)), trashView=computed(()=>view.value==='trash')
+const space=computed(()=>libraries.value.find(item=>item.id===library.value)),spaceTitle=computed(()=>space.value?.name||'全部空间')
+const hasReader=computed(()=>!!route.query.id&&!composing.value)
+const viewTitle=computed(()=>({overview:spaceTitle.value,all:'全部文档',favorites:'我的收藏',trash:'回收站',search:'全文搜索'})[view.value])
+const navItems=[{id:'overview',name:'空间概览',icon:FolderOpen},{id:'all',name:'全部文档',icon:BookOpen},{id:'favorites',name:'我的收藏',icon:Star},{id:'trash',name:'回收站',icon:Trash2}] as const
+let routeGeneration=0,searchGeneration=0,initialized=false,timer:number
+function clearSelection(){clearChoices();selectionNotice.value=''}
+function navigate(id?:string,revision?:string){mobileNav.value=false;return router.push({path:'/knowledge',query:{space:library.value,view:view.value,...(id?{id}:{}),...(revision?{revision}:{}),...(view.value==='search'&&text.value?{q:text.value}:{})}})}
+function home(){composing.value=false;void navigate()}
+function open(doc:DocumentItem|string,revision?:string){const id=typeof doc==='string'?doc:doc.document_id||doc.id;void navigate(id,revision||(typeof doc==='string'?undefined:doc.revision))}
+async function changeView(next:View){const prior=route.fullPath;view.value=next;text.value='';label.value='';filter.value='all';clearSelection();await navigate();if(prior===route.fullPath)await applyRoute()}
+function changeSpace(){label.value='';filter.value='all';view.value='overview';text.value='';void navigate()}
+async function load(quiet=false){
+  const chosenLibrary=library.value,currentOffset=offset.value,inTrash=trashView.value,currentView=view.value
+  const params:any={offset:currentOffset,limit:20,query:currentView==='search'?'':text.value.trim()}
+  if(!inTrash){params.sort=sort.value;if(currentView==='favorites')params.favorite=true;if(filter.value!=='all')params.search_enabled=filter.value==='on';if(label.value)params.label=label.value}
+  await readPage(async()=>{
+    const spaces=await query('kb_list_libraries'),nextLibrary=chosenLibrary||spaces.items[0]?.id||''
+    params.library_id=nextLibrary&&nextLibrary!=='*'?nextLibrary:null
+    const [data,stats]=await Promise.all([query(inTrash?'kb_list_trash':'kb_list_documents',params),params.library_id?query('kb_workspace_summary',{library_id:params.library_id}):Promise.resolve(null)])
+    const nextOffset=currentOffset&&!data.items.length?Math.max(0,Math.floor((data.total-1)/20)*20):currentOffset
+    const page=nextOffset!==currentOffset?await query(inTrash?'kb_list_trash':'kb_list_documents',{...params,offset:nextOffset}):data
+    return{spaces,nextLibrary,page,stats,nextOffset}
+  },data=>{libraries.value=data.spaces.items;library.value=data.nextLibrary;documents.value=data.page.items;total.value=data.page.total;summary.value=data.stats;offset.value=data.nextOffset;if(reconcile(data.page.items))selectionNotice.value='部分所选文档已变化，已取消对应选择，请重新核对。'},quiet)
+}
+async function readDocument(id:string,revision?:string,quiet=false){
+  const epoch=routeGeneration,inTrash=trashView.value
+  if(!quiet){selected.value=null;article.value=null;ancestors.value=[]}
+  await readContent(async()=>{
+    const data=await query(inTrash?'kb_read_trashed_document':'kb_read_document',{document_id:id,revision:revision||null})
+    const [rich,nav]=await Promise.all([
+      !inTrash&&/\.(html?|md|txt)$/i.test(data.source_path)?query('kb_read_article',{document_id:id,revision:revision||null}):Promise.resolve(data.article||null),
+      inTrash?Promise.resolve({ancestors:[],children:{items:[],total:0}}):query('kb_document_navigation',{document_id:id})
+    ])
+    return{data,rich,nav}
+  },({data,rich,nav})=>{
+    if(epoch!==routeGeneration)return
+    selected.value={...data,original_revision:rich?revision||null:data.revision};article.value=rich;chunks.value=data.items;cursor.value=data.next_cursor
+    ancestors.value=nav.ancestors;children.value=nav.children.items;childrenTotal.value=nav.children.total
+    if(library.value!==data.library_id){library.value=data.library_id;void load()}
+  },quiet)
+}
+async function more(){if(!selected.value||busy.value)return;const doc=selected.value,epoch=routeGeneration;busy.value=true;await attempt(async()=>{const data=await query(doc.trashed_at?'kb_read_trashed_document':'kb_read_document',{document_id:doc.id,revision:doc.revision,cursor:cursor.value});if(epoch===routeGeneration){chunks.value.push(...data.items);cursor.value=data.next_cursor}});busy.value=false}
+async function searchBody(){
+  const epoch=++searchGeneration;searched.value=false;hits.value=[];searchNotice.value=''
+  if(!text.value.trim()){searching.value=false;return}searching.value=true
+  try{const data=await query('kb_search',{query:text.value,library_ids:library.value&&library.value!=='*'?[library.value]:null,top_k:20});if(epoch===searchGeneration){hits.value=data.items;searchNotice.value=data.notice||'';searched.value=true}}
+  catch(e){if(epoch===searchGeneration)searchNotice.value=e instanceof Error?e.message:'搜索失败，请重试'}finally{if(epoch===searchGeneration)searching.value=false}
+}
+async function applyRoute(){
+  const epoch=++routeGeneration;searchGeneration++;searching.value=false;clearSelection();offset.value=0;composing.value=false;selected.value=null
+  const requested=String(route.query.view||(route.query.q?'search':'overview'))
+  view.value=['overview','all','favorites','trash','search'].includes(requested)?requested as View:'overview'
+  library.value=String(route.query.space||library.value||(route.query.q?'*':''));text.value=String(route.query.q||'')
+  const id=String(route.query.id||''),revision=route.query.revision?String(route.query.revision):undefined
+  await load();if(epoch!==routeGeneration)return
+  if(route.query.draft){await attempt(async()=>{const row=await query('article_read_draft',{draft_id:String(route.query.draft),account_id:ui.user.user_id});if(epoch===routeGeneration&&row.state==='active')recoverDraft(row)});}else if(id)await readDocument(id,revision);else if(view.value==='search')await searchBody()
+  await nextTick();if(epoch===routeGeneration&&canvas.value)canvas.value.scrollTop=0
+}
+async function find(){clearSelection();offset.value=0;if(view.value==='search'){const prior=route.fullPath;await navigate();if(prior===route.fullPath)await searchBody()}else await load()}
+function changeFilter(){clearSelection();offset.value=0;void load()}
+function page(step:number){clearSelection();offset.value+=step;void load()}
+function selectLabel(value:string){label.value=value;view.value='all';text.value='';void navigate();void load()}
+function compose(doc?:DocumentItem,kind='blank',parent:string|null=null){mobileNav.value=false;draftId.value='';localKey.value='';composerMounted.value=true;editing.value=doc?.id||'';composeParent.value=parent;template.value=kind;composing.value=true;if(doc)library.value=doc.library_id}
+async function showDrafts(){await composer.value?.preserve();composing.value=false;composerMounted.value=false;mobileNav.value=false;draftsOpen.value=true}
+function recoverDraft(row:{id:string;localKey?:string;document_id?:string;library_id:string}){draftsOpen.value=false;draftId.value=row.id;localKey.value=row.localKey||'';editing.value=row.document_id||'';library.value=row.library_id;composeParent.value=null;template.value='blank';composerMounted.value=true;composing.value=true}
+async function saved(libraryId:string,id:string){composing.value=false;library.value=libraryId;view.value='all';text.value='';clearSelection();treeRevision.value++;await navigate(id);await load();await readDocument(id)}
+async function refresh(){treeRevision.value++;await load(true);if(hasReader.value&&route.query.id)await readDocument(String(route.query.id),route.query.revision?String(route.query.revision):undefined,true);else if(view.value==='search')await searchBody()}
+async function updated(){settingsDocument.value=null;clearSelection();ui.message='文档设置已保存。';await refresh()}
+function askDelete(docs:DocumentItem[],permanent=false){ui.error='';deletion.value={documents:docs.map(doc=>({...doc})),permanent}}
+async function deleteConfirmed(){
+  if(!deletion.value||busy.value)return;const{documents:docs,permanent}=deletion.value;busy.value=true
+  await attempt(async()=>{await command(permanent?'kb_purge_documents':'kb_trash_documents',{documents:docs.map(lifecyclePayload),...(permanent?{confirmed:true}:{})});deletion.value=null;clearSelection();ui.message=permanent?'已确认删除，清理完成后会从回收站移除。':'文档已移入回收站；子页面保持原样。';if(selected.value&&docs.some(d=>d.id===selected.value?.id)){selected.value=null;await navigate()}await refresh()});busy.value=false
+}
+async function restore(docs:DocumentItem[]){if(busy.value)return;busy.value=true;await attempt(async()=>{await command('kb_restore_documents',{documents:docs.map(lifecyclePayload)});clearSelection();ui.message=`已恢复 ${docs.length} 份文档。`;if(selected.value&&docs.some(d=>d.id===selected.value?.id)){selected.value=null;await navigate()}await refresh()});busy.value=false}
+function askPolicy(docs:DocumentItem[],enabled:boolean){policy.value={documents:docs.map(doc=>({...doc})),enabled};ui.error=''}
+async function savePolicy(){if(!policy.value||busy.value)return;const data=policy.value;busy.value=true;await attempt(async()=>{await command('kb_update_documents',{documents:data.documents.map(lifecyclePayload),search_enabled:data.enabled});policy.value=null;clearSelection();ui.message=data.enabled?'已开启检索，正在后台重建索引。':'已设为仅阅读，正文已从检索和 AI 读取中排除。';await refresh()});busy.value=false}
+async function action(name:string,doc:DocumentItem){
+  if(busy.value)return
+  if(name==='edit')return compose(doc)
+  if(name==='child')return compose(undefined,'blank',doc.id)
+  if(name==='settings'){settingsDocument.value=doc;return}
+  if(name==='history'){historyDocument.value=doc;return}
+  if(name==='trash'||name==='purge')return askDelete([doc],name==='purge')
+  if(name==='restore')return restore([doc])
+  if(name==='policy')return askPolicy([doc],!doc.search_enabled)
+  if(name==='replace'){replacement.value=doc;replacementInput.value?.click();return}
+  busy.value=true
+  await attempt(async()=>{
+    if(name==='favorite')await command('kb_update_document',{...lifecyclePayload(doc),favorite:!doc.favorite})
+    else if(name==='retry')await command('kb_retry_document',{document_id:doc.id})
+    else if(name==='todo'){const lists=await query('todo_list_lists');if(!lists.items.length)throw Error('请先创建一个待办清单。');await command('todo_from_document',{list_id:lists.items[0].id,document_id:doc.id});relatedVersion.value++;ui.message='已添加阅读待办。'}
+    await refresh()
+  });busy.value=false
+}
+function pickFiles(event:Event){uploads.value=Array.from((event.target as HTMLInputElement).files||[]);uploadParent.value=selected.value&&!selected.value.trashed_at?selected.value.id:null;if(fileInput.value)fileInput.value.value=''}
+async function replaceOriginal(event:Event){const file=(event.target as HTMLInputElement).files?.[0],doc=replacement.value;if(!file||!doc)return;busy.value=true;await attempt(async()=>{const form=new FormData();form.append('file',file);form.append('replace_document_id',doc.id);form.append('expected_hash',doc.content_hash);await api('libraries/'+doc.library_id+'/upload',{method:'POST',body:form,headers:{'Idempotency-Key':crypto.randomUUID()}});ui.message='新原件已保存，正在后台处理。';await refresh()});busy.value=false;if(replacementInput.value)replacementInput.value.value=''}
+function editSpace(mode:'new'|'edit'){spaceDialog.value=mode;spaceName.value=mode==='edit'?space.value?.name||'':'';spaceDescription.value=mode==='edit'?space.value?.description||'':''}
+async function saveSpace(){busy.value=true;await attempt(async()=>{const data=await command(spaceDialog.value==='edit'?'kb_update_library':'kb_create_library',{name:spaceName.value,description:spaceDescription.value,...(spaceDialog.value==='edit'?{library_id:library.value,expected_version:space.value.version}:{})});library.value=data.id;spaceDialog.value=null;view.value='overview';await navigate();await load();treeRevision.value++});busy.value=false}
+watch(()=>route.fullPath,()=>{if(initialized)void applyRoute()})
+onMounted(async()=>{await applyRoute();initialized=true;timer=window.setInterval(()=>{if(document.hidden||busy.value||composing.value||settingsDocument.value||deletion.value||policy.value||spaceDialog.value||uploads.value.length||readState.pending)return;if(hasReader.value&&selected.value&&['queued','processing'].includes(selected.value.status))void readDocument(selected.value.id,route.query.revision?String(route.query.revision):undefined,true);else if(!hasReader.value&&view.value!=='search')void load(true)},15000)})
+onUnmounted(()=>{clearInterval(timer);routeGeneration++;searchGeneration++})
+</script>
+
+<template>
+  <section class="document-workspace">
+    <header class="document-workspace-bar"><div class="document-workspace-name"><UiButton class="icon-button document-mobile-nav" aria-label="切换空间导航" :aria-expanded="mobileNav" @click="mobileNav=!mobileNav"><Menu :size="19"/></UiButton><BookOpen :size="19"/><strong>文档</strong><ChevronRight :size="14"/><span>{{spaceTitle}}</span></div><div class="inline-actions"><UiButton class="icon-button" aria-label="全文搜索" @click="changeView('search')"><Search :size="18"/></UiButton><UiButton :disabled="busy||!space" @click="fileInput?.click()"><Upload :size="15"/><span>上传</span></UiButton><UiButton class="primary" :disabled="busy||!space" @click="compose()"><Plus :size="17"/><span>新建文档</span></UiButton></div></header>
+    <div class="document-workspace-body">
+      <button v-if="mobileNav" class="document-nav-scrim" aria-label="关闭空间导航" @click="mobileNav=false"/>
+      <aside @keydown.esc.stop="mobileNav=false" class="document-space-nav" :class="{'is-open':mobileNav}">
+        <div class="document-space-picker"><UiSelect v-model="library" aria-label="文档空间" :disabled="busy" :options="[{value:'*',label:'全部空间'},...libraries.map(item=>({value:item.id,label:item.name}))]" @change="changeSpace"/><UiButton class="icon-button" aria-label="新建空间" @click="editSpace('new')"><Plus :size="16"/></UiButton></div>
+        <nav class="document-space-views" aria-label="文档视图"><UiButton v-for="item in navItems" :key="item.id" :class="{'is-active':view===item.id&&!hasReader&&!composing}" :aria-current="view===item.id&&!hasReader&&!composing?'page':undefined" @click="changeView(item.id)"><component :is="item.icon" :size="17"/><span>{{item.name}}</span><small v-if="item.id==='favorites'&&summary?.favorites">{{summary.favorites}}</small></UiButton><UiButton @click="showDrafts"><FilePenLine :size="17"/><span>草稿箱</span></UiButton></nav>
+        <DocumentTree :library="library" :selected="selected?.id" :revision="treeRevision" :ancestors="ancestors" @open="open" @create="compose(undefined,'blank',$event?.id||null)"/>
+        <div class="document-space-footer"><UiButton v-if="space" class="text-button" @click="editSpace('edit')"><Settings2 :size="16"/>空间设置</UiButton><small>记录、整理，让知识持续生长。</small></div>
+      </aside>
+      <div ref="canvas" :inert="mobileNav" class="document-canvas" :class="{'is-editing':composing}">
+        <ArticleComposer ref="composer" v-if="composerMounted" :draft-id="draftId" :local-key="localKey" :open="composing" embedded :libraries="libraries" :initial-library="library" :document-id="editing" :initial-parent="composeParent" :initial-template="template" @close="composing=false" @saved="saved"/>
+        <UiLoadState v-if="hasReader" :state="contentState" loading-text="正在打开文档…" @retry="readDocument(String(route.query.id),route.query.revision?String(route.query.revision):undefined)"><DocumentReader v-if="selected" :document="selected" :article="article" :chunks="chunks" :cursor="cursor" :ancestors="ancestors" :children="children" :children-total="childrenTotal" :library-name="spaceTitle" :busy="busy" :related-version="relatedVersion" @open="open" @home="home" @action="action" @more="more" @label="selectLabel"/></UiLoadState>
+        <div v-else-if="!composing" class="document-space-content">
+          <div class="document-space-heading"><div><p class="document-eyebrow">{{view==='overview'?'你的知识空间':'空间文档'}}</p><h1>{{viewTitle}}</h1><p v-if="view==='overview'">{{space?.description||'把想法写下来，让经验与资料在这里有条理地积累。'}}</p><p v-else-if="view==='trash'">文档可随时恢复；彻底删除前需要再次确认。</p><p v-else-if="view==='search'">搜索参与检索的文档正文。仅阅读文档可在“全部文档”中按标题查找。</p></div><UiButton class="icon-button" aria-label="刷新文档" :disabled="busy||readState.pending" @click="refresh"><RefreshCw :size="17"/></UiButton></div>
+          <template v-if="view==='overview'"><div class="document-template-grid"><UiButton v-for="item in documentTemplates" :key="item.id" :disabled="!space" @click="compose(undefined,item.id)"><span class="document-template-icon"><Plus v-if="item.id==='blank'" :size="20"/><LayoutTemplate v-else :size="20"/></span><strong>{{item.name}}</strong><small>{{item.description}}</small><ArrowUpRight :size="15"/></UiButton></div><div v-if="summary" class="document-space-stats"><span><b>{{summary.total}}</b> 份文档</span><span><b>{{summary.favorites}}</b> 份收藏</span><span><b>{{summary.searchable}}</b> 份参与检索</span></div></template>
+          <form class="document-filter-bar" @submit.prevent="find"><div class="document-title-search"><Search :size="17"/><UiInput v-model="text" :placeholder="view==='search'?'输入想了解的问题或正文关键词…':'按标题查找文档…'" :aria-label="view==='search'?'搜索文档正文':'查找文档标题'"/></div><UiButton type="submit" :disabled="busy||searching">{{view==='search'?'搜索':'查找'}}</UiButton><template v-if="view!=='search'&&view!=='trash'"><UiSelect v-model="filter" class="document-filter-select" aria-label="检索范围筛选" :options="[{value:'all',label:'全部检索设置'},{value:'on',label:'参与检索'},{value:'off',label:'仅阅读'}]" @change="changeFilter"/><UiSelect v-model="sort" class="document-sort-select" aria-label="文档排序" :options="[{value:'updated',label:'最近更新'},{value:'title',label:'标题排序'}]" @change="changeFilter"/></template></form>
+          <div v-if="view!=='search'&&view!=='trash'&&summary?.labels?.length" class="document-tags document-filter-tags"><UiButton :class="{active:!label}" @click="label='';changeFilter()">全部标签</UiButton><UiButton v-for="tag in summary.labels" :key="tag" :class="{active:label===tag}" @click="label=tag;changeFilter()">{{tag}}</UiButton></div>
+          <template v-if="view==='search'"><p v-if="searchNotice" class="document-reading-notice" role="status">{{searchNotice}}</p><div v-if="searching" class="empty" role="status">正在检索文档…</div><div v-else-if="!hits.length" class="document-list-empty"><Search :size="30"/><h3>{{searched?'没有找到匹配内容':'从一个问题开始'}}</h3><p>{{searched?'试试其他关键词，或确认文档已开启检索并完成处理。':'输入关键词，在可检索文档中找到相关内容与来源。'}}</p></div><article v-for="hit in hits" :key="hit.chunk_id" class="document-search-hit"><UiButton class="text-button" @click="open(hit)"><FileText :size="17"/>{{hit.title}}<ArrowUpRight :size="14"/></UiButton><p>{{hit.text}}</p><small>历史片段可追溯到对应的文档版本</small></article></template>
+          <UiLoadState v-else :state="readState" loading-text="正在读取文档…" @retry="load()"><section class="document-list-section"><div class="document-list-heading"><h2>{{view==='overview'?'最近更新':view==='favorites'?'收藏的文档':view==='trash'?'已移入回收站':'文档'}}<span>{{total}}</span></h2><UiButton v-if="view==='overview'" class="text-button" @click="changeView('all')">查看全部<ChevronRight :size="14"/></UiButton></div>
+            <DocumentSelectionBar v-if="documents.length" :count="choices.length" :selectable="selectable.length" :trash="trashView" :busy="busy||readState.pending" :notice="selectionNotice" :cleaning="documents.some(doc=>!!doc.purge_requested_at)" @select-page="selectPage(documents,$event)" @clear="clearSelection" @trash="askDelete(choices as DocumentItem[])" @restore="restore(choices as DocumentItem[])" @purge="askDelete(choices as DocumentItem[],true)"><template #actions><UiButton v-if="!trashView" :disabled="busy" @click="askPolicy(choices as DocumentItem[],true)"><SearchCheck :size="15"/>参与检索</UiButton><UiButton v-if="!trashView" :disabled="busy" @click="askPolicy(choices as DocumentItem[],false)"><SearchX :size="15"/>仅阅读</UiButton></template></DocumentSelectionBar>
+            <div v-if="!documents.length" class="document-list-empty"><component :is="trashView?Trash2:view==='favorites'?Star:BookOpen" :size="32"/><h3>{{text||label||filter!=='all'?'没有匹配的文档':trashView?'回收站是空的':view==='favorites'?'把常用文档收藏在这里':'从第一份文档开始'}}</h3><p>{{text||label||filter!=='all'?'试试其他标题或筛选条件。':trashView?'暂时不用的文档会在这里保留。':view==='favorites'?'点击文档旁的星标，之后就能快速找到。':'写下想法、使用模板，或上传已有资料。'}}</p><UiButton v-if="!libraries.length" class="primary" @click="editSpace('new')">创建第一个空间</UiButton><UiButton v-else-if="!trashView&&view!=='favorites'&&!text&&!label&&filter==='all'" :disabled="!space" @click="compose()"><Plus :size="16"/>新建文档</UiButton></div>
+            <article v-for="doc in documents" :key="doc.id" class="document-list-row" :class="{'is-selected':choiceIds.has(doc.id)}"><UiCheckbox :model-value="choiceIds.has(doc.id)" :disabled="busy||readState.pending||!canSelectDocument(doc)" :aria-label="'选择 '+doc.title" @update:model-value="toggleChoice(doc,!!$event)"/><span class="document-format-icon"><FileText :size="20"/></span><div class="document-row-content"><UiButton class="text-button document-row-title" @click="open(doc)">{{doc.title}}</UiButton><div class="document-row-subtitle"><span>{{formatKind(doc.source_path)}}</span><span v-if="library==='*'">{{libraries.find(item=>item.id===doc.library_id)?.name}}</span><span v-for="tag in doc.labels.slice(0,3)" :key="tag" class="document-mini-tag">{{tag}}</span><span v-if="doc.status!=='ready'">{{documentStatus(doc)}}</span></div><small v-if="doc.error_code&&!trashView" class="document-row-warning">正文处理需要检查，可在文档中下载原件或重试。</small><small v-if="doc.purge_error" class="document-row-warning">清理尚未完成，原件保留，可在菜单中重试。</small></div><div class="document-row-meta"><UiButton v-if="!trashView" class="document-policy-button" :class="{'is-off':!doc.search_enabled}" :disabled="busy" :aria-label="doc.title+'：'+(doc.search_enabled?'参与检索':'仅阅读')" @click="askPolicy([doc],!doc.search_enabled)"><SearchCheck v-if="doc.search_enabled" :size="13"/><SearchX v-else :size="13"/><span>{{doc.search_enabled?'参与检索':'仅阅读'}}</span></UiButton><time>{{dateText(trashView?doc.trashed_at:doc.updated_at)}}</time></div><UiButton v-if="!trashView" class="icon-button document-row-star" :class="{'is-starred':doc.favorite}" :aria-label="(doc.favorite?'取消收藏 ':'收藏 ')+doc.title" :aria-pressed="doc.favorite" :disabled="busy" @click="action('favorite',doc)"><Star :size="16" :fill="doc.favorite?'currentColor':'none'"/></UiButton><DocumentMenu :document="doc" :busy="busy" @action="action($event,doc)"/></article>
+            <div v-if="total>20" class="pagination"><UiButton :disabled="offset===0||busy||readState.pending" @click="page(-20)">上一页</UiButton><span>{{offset+1}}–{{Math.min(offset+20,total)}} / {{total}}</span><UiButton :disabled="offset+20>=total||busy||readState.pending" @click="page(20)">下一页</UiButton></div>
+          </section></UiLoadState>
+          <p class="document-space-note">文档原件与检索索引独立保存。关闭检索不会影响文档的阅读和编辑。</p>
+        </div>
+      </div>
+    </div>
+    <input ref="fileInput" type="file" multiple class="screen-reader" tabindex="-1" @change="pickFiles"><input ref="replacementInput" type="file" class="screen-reader" tabindex="-1" @change="replaceOriginal">
+    <DocumentSettingsDialog v-if="settingsDocument" :document="settingsDocument" @close="settingsDocument=null" @saved="updated"/>
+    <ArticleDraftsDialog v-if="draftsOpen" @close="draftsOpen=false" @open="recoverDraft"/>
+    <DocumentHistoryDialog v-if="historyDocument" :document="historyDocument" @close="historyDocument=null" @restored="saved(historyDocument!.library_id,historyDocument!.id);historyDocument=null"/>
+    <DocumentUploadDialog v-if="uploads.length" :files="uploads" :library="library" :library-name="spaceTitle" :parent="uploadParent" @close="uploads=[]" @saved="refresh"/>
+    <DocumentDeleteDialog v-if="deletion" :documents="deletion.documents" :permanent="deletion.permanent" :busy="busy" :error="ui.error" @close="deletion=null" @confirm="deleteConfirmed"/>
+    <div v-if="policy" class="modal-backdrop" @click.self="!busy&&(policy=null)"><UiDialog as="form" class="document-settings-dialog" aria-label="调整文档检索设置" @submit.prevent="savePolicy"><div class="modal-head"><h2>{{policy.enabled?'开启文档检索':'设为仅阅读'}}</h2><UiButton type="button" class="icon-button" aria-label="关闭检索设置" :disabled="busy" @click="policy=null"><X :size="20"/></UiButton></div><div class="modal-body"><p>将对 {{policy.documents.length}} 份文档应用此设置。</p><ul class="document-policy-names"><li v-for="doc in policy.documents" :key="doc.id">{{doc.title}}</li></ul><p v-if="policy.enabled">正文与支持的图片将交给管理员配置的检索模型，并允许 AI 工具读取。后台完成索引后即可检索。</p><template v-else><p>继续保留阅读、编辑、下载和按标题查找。正文将从全文检索及后续 AI 工具读取中排除。</p><p class="muted">此设置不连带修改子页面，也不能收回已经发送给模型的内容或已有对话记录。</p></template><p v-if="ui.error" role="alert" class="inline-error">{{ui.error}}</p></div><div class="modal-foot"><UiButton type="button" :disabled="busy" @click="policy=null">取消</UiButton><UiButton type="submit" class="primary" :disabled="busy">{{busy?'正在保存…':'确认设置'}}</UiButton></div></UiDialog></div>
+    <div v-if="spaceDialog" class="modal-backdrop" @click.self="!busy&&(spaceDialog=null)"><UiDialog as="form" class="document-settings-dialog" aria-label="空间设置" @submit.prevent="saveSpace"><div class="modal-head"><h2>{{spaceDialog==='new'?'新建空间':'空间设置'}}</h2><UiButton type="button" class="icon-button" aria-label="关闭空间设置" :disabled="busy" @click="spaceDialog=null"><X :size="20"/></UiButton></div><div class="modal-body"><UiField><template #label>空间名称</template><UiInput v-model="spaceName" required maxlength="120" :disabled="busy"/></UiField><UiField><template #label>空间说明</template><UiInput as="textarea" v-model="spaceDescription" maxlength="600" :rows="4" placeholder="这个空间用来记录什么？" :disabled="busy"/></UiField></div><div class="modal-foot"><UiButton type="button" :disabled="busy" @click="spaceDialog=null">取消</UiButton><UiButton type="submit" class="primary" :disabled="busy||!spaceName.trim()">{{busy?'正在保存…':'保存空间'}}</UiButton></div></UiDialog></div>
+  </section>
+</template>

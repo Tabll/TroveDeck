@@ -1,0 +1,973 @@
+package cn.tabll.knowledgecenter.ui
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewModelScope
+import cn.tabll.knowledgecenter.core.*
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.*
+
+@Composable
+fun TodosScreen(w: Workspace) {
+    var filter by remember { mutableStateOf("active") }
+    var query by remember { mutableStateOf("") }
+    val visible =
+        w.todos.filter { item ->
+            (filter == "all" ||
+                if (filter == "done") item.str("status") == "done"
+                else item.str("status") !in listOf("done", "canceled")) &&
+                (query.isBlank() || item.str("title").contains(query, ignoreCase = true))
+        }
+    var creating by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<Obj?>(null) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("让事情，有条不紊", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Caption("最近 100 条待办，按服务端权限读取")
+                }
+                FilledIconButton(onClick = { creating = true }) { Icon(Icons.Outlined.Add, "新建待办") }
+            }
+        }
+        item {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("active" to "待处理", "done" to "已完成", "all" to "全部").forEach { (key, label) ->
+                    FilterChip(
+                        selected = filter == key,
+                        onClick = { filter = key },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                query,
+                { query = it },
+                label = { Text("筛选已加载的待办") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        items(visible, key = { it.id }) { item ->
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        item.str("status") == "done",
+                        { done ->
+                            w.task {
+                                w.api.command(
+                                    "todo_set_status",
+                                    obj(
+                                        "item_id" to item.id,
+                                        "expected_version" to item.int("version"),
+                                        "status" to if (done) "done" else "todo",
+                                    ),
+                                )
+                                w.refresh()
+                            }
+                        },
+                    )
+                    Column(
+                        Modifier.weight(1f).clickable {
+                            w.task {
+                                detail = w.api.query("todo_get_item", obj("item_id" to item.id))
+                            }
+                        }
+                    ) {
+                        Text(item.str("title"), fontWeight = FontWeight.Medium)
+                        Caption(
+                            listOf(
+                                    item.str("due_date"),
+                                    item.str("assignee_type").let {
+                                        if (it == "ai") "交给 AI" else "由我处理"
+                                    },
+                                )
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" · ")
+                        )
+                        if (item.str("description").isNotBlank())
+                            Text(item.str("description"), fontSize = 13.sp, maxLines = 2)
+                    }
+                }
+            }
+        }
+        if (visible.isEmpty()) item { EmptyState("把想法，变成下一步", "创建一个待办，为今天留一点清晰。") }
+    }
+    if (creating) {
+        var title by remember { mutableStateOf("") }
+        var description by remember { mutableStateOf("") }
+        var list by remember { mutableStateOf(w.lists.firstOrNull()?.id.orEmpty()) }
+        var date by remember { mutableStateOf("") }
+        var ai by remember { mutableStateOf(false) }
+        var discard by remember { mutableStateOf(false) }
+        val close: () -> Unit = {
+            if (title.isNotEmpty() || description.isNotEmpty()) discard = true else creating = false
+        }
+        if (discard)
+            ConfirmDialog("放弃未提交的待办？", "已输入的内容将丢失。", { discard = false }, { creating = false })
+        if (!discard)
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text("新建待办") },
+                text = {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            title,
+                            { title = it },
+                            label = { Text("待办标题") },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(description, { description = it }, label = { Text("说明") })
+                        Choice("清单", list, w.lists.map { it.id to it.str("name") }, { list = it })
+                        DayField("截止日期（可选）", date) { date = it }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(ai, { ai = it })
+                            Text("分配给 AI")
+                        }
+                        if (ai) Caption("由获准的运行中 MCP 客户端领取，不自动启动执行器。")
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            w.task {
+                                w.api.command(
+                                    "todo_create_item",
+                                    obj(
+                                        "list_id" to list,
+                                        "title" to title,
+                                        "description" to description,
+                                        "due_date" to date.ifBlank { null },
+                                        "assignee_type" to if (ai) "ai" else "human",
+                                        "timezone" to w.timezone,
+                                    ),
+                                )
+                                w.refresh()
+                                creating = false
+                            }
+                        },
+                        enabled = title.isNotBlank() && list.isNotEmpty() && w.busy == 0,
+                    ) {
+                        Text("创建")
+                    }
+                },
+                dismissButton = { TextButton(onClick = close) { Text("取消") } },
+            )
+    }
+    detail?.let { value ->
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = { Text(value.str("title").ifBlank { value.child("item").str("title") }) },
+            text = {
+                Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
+                    Caption(value.str("status"))
+                    Text(value.str("description"))
+                    value.items("events").forEach {
+                        Text(
+                            it.str("text").ifBlank { it.str("kind") },
+                            Modifier.padding(vertical = 8.dp),
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayField(label: String, value: String, onChange: (String) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { show = true }) {
+        Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(value.ifBlank { label })
+    }
+    if (show) {
+        val state =
+            rememberDatePickerState(
+                initialSelectedDateMillis = runCatching {
+                        LocalDate.parse(value)
+                            .atStartOfDay(ZoneId.of("UTC"))
+                            .toInstant()
+                            .toEpochMilli()
+                    }
+                        .getOrNull()
+            )
+        DatePickerDialog(
+            onDismissRequest = { show = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.selectedDateMillis?.let {
+                            onChange(
+                                java.time.Instant.ofEpochMilli(it)
+                                    .atZone(ZoneId.of("UTC"))
+                                    .toLocalDate()
+                                    .toString()
+                            )
+                        }
+                        show = false
+                    }
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("取消") } },
+        ) {
+            DatePicker(state)
+        }
+    }
+}
+
+@Composable
+fun FinanceScreen(w: Workspace) {
+    var entry by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<Obj?>(null) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("每一笔，都清楚", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Caption("账户余额由服务端完整统计")
+                }
+                FilledIconButton(onClick = { entry = true }) { Icon(Icons.Outlined.Add, "记一笔") }
+            }
+        }
+        items(w.accounts, key = { it.id }) { account ->
+            Panel {
+                Caption(account.str("name"))
+                Text(
+                    "${account.str("currency")} ${money(account.str("balance"))}",
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        item { SectionLabel("最近交易 · 最多 100 条") }
+        items(w.transactions, key = { it.id }) { row ->
+            OutlinedCard(
+                onClick = {
+                    w.task {
+                        detail =
+                            w.api.query("finance_get_transaction", obj("transaction_id" to row.id))
+                    }
+                },
+                colors =
+                    CardDefaults.outlinedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.str("merchant").ifBlank { row.str("category") }.ifBlank { "账本记录" },
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Caption(row.str("business_date") + " · " + row.str("status"))
+                    }
+                    Text(money(row.str("amount")), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (w.transactions.isEmpty())
+            item { EmptyState("还没有交易", "记录收支，仅记账，不进行实际划款。", Icons.Outlined.AccountBalanceWallet) }
+    }
+    if (entry) EntryDialog(w) { entry = false }
+    detail?.let { value ->
+        val tx = value.child("transaction").ifEmpty { value }
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = { Text("交易详情") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("${tx.str("currency")} ${money(tx.str("amount"))}", fontSize = 26.sp)
+                    Caption(tx.str("business_date"))
+                    Text(tx.str("note"))
+                    SectionLabel("复式分录")
+                    value.items("postings").forEach { row ->
+                        Text("${row.str("account_name")}   ${row.str("amount")}", fontSize = 14.sp)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+        )
+    }
+}
+
+@Composable
+private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
+    var book by remember { mutableStateOf(w.books.firstOrNull()?.id.orEmpty()) }
+    var account by remember { mutableStateOf(w.accounts.firstOrNull()?.id.orEmpty()) }
+    var kind by remember { mutableStateOf("expense") }
+    var amount by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("日常") }
+    var merchant by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now(ZoneId.of(w.timezone)).toString()) }
+    var confirm by remember { mutableStateOf(false) }
+    var discard by remember { mutableStateOf(false) }
+    val close: () -> Unit = {
+        if (amount.isNotEmpty() || merchant.isNotEmpty()) discard = true else dismiss()
+    }
+    if (discard) ConfirmDialog("放弃未提交的账目？", "已输入的内容将丢失，尚未记入账本。", { discard = false }, dismiss)
+    if (!discard && !confirm)
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("记一笔") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Choice("类型", kind, listOf("expense" to "支出", "income" to "收入"), { kind = it })
+                    OutlinedTextField(
+                        amount,
+                        { amount = it },
+                        label = { Text("金额") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    Choice(
+                        "账本",
+                        book,
+                        w.books.map { it.id to it.str("name") },
+                        {
+                            book = it
+                            account =
+                                w.accounts.firstOrNull { it.str("book_id") == book }?.id.orEmpty()
+                        },
+                    )
+                    Choice(
+                        "资金账户",
+                        account,
+                        w.accounts
+                            .filter { it.str("book_id") == book }
+                            .map { it.id to it.str("name") },
+                        { account = it },
+                    )
+                    OutlinedTextField(category, { category = it }, label = { Text("类别") })
+                    OutlinedTextField(merchant, { merchant = it }, label = { Text("商家 / 来源") })
+                    DayField("业务日期", date) { date = it }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirm = true },
+                    enabled =
+                        validAmount(amount) &&
+                            account.isNotEmpty() &&
+                            category.isNotBlank() &&
+                            w.busy == 0,
+                ) {
+                    Text("记账")
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        )
+    if (confirm)
+        ConfirmDialog(
+            "确认记入账本？",
+            "${if(kind=="expense")"支出" else "收入"} $amount，仅记录账本，不实际转账。",
+            { confirm = false },
+            {
+                confirm = false
+                w.task {
+                    val currency = w.accounts.first { it.id == account }.str("currency")
+                    w.api.command(
+                        "finance_create_entry",
+                        obj(
+                            "book_id" to book,
+                            "account_id" to account,
+                            "kind" to kind,
+                            "amount" to amount,
+                            "currency" to currency,
+                            "category" to category,
+                            "merchant" to merchant,
+                            "business_date" to date,
+                        ),
+                    )
+                    w.refresh()
+                    dismiss()
+                }
+            },
+        )
+}
+
+@Composable
+fun CalendarScreen(w: Workspace) {
+    var date by remember { mutableStateOf(LocalDate.now(ZoneId.of(w.timezone)).toString()) }
+    var items by remember { mutableStateOf<List<Obj>>(emptyList()) }
+    LaunchedEffect(date) {
+        try {
+            items =
+                w.api
+                    .query(
+                        "calendar_events",
+                        obj(
+                            "start_date" to date,
+                            "end_date" to LocalDate.parse(date).plusDays(1).toString(),
+                            "timezone" to w.timezone,
+                        ),
+                    )
+                    .items()
+        } catch (e: Exception) {
+            w.fail(e)
+        }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            DayField("日期", date) { date = it }
+            Caption("待办、交易与日程，在同一天汇合。")
+        }
+        items(items, key = { it.id }) { value ->
+            Panel {
+                Text(value.str("title"), fontWeight = FontWeight.SemiBold)
+                Caption(
+                    value.str("start_at").let {
+                        if (it.isEmpty()) "全天" else timestamp(it, w.timezone)
+                    }
+                )
+                if (value.str("amount").isNotBlank()) Text(value.str("amount"))
+            }
+        }
+        if (items.isEmpty())
+            item { EmptyState("这一天，还很宽敞", "有日期的记录会出现在这里。", Icons.Outlined.CalendarMonth) }
+    }
+}
+
+@Composable
+fun VaultScreen(w: Workspace) {
+    val context = LocalContext.current
+    val activity = context as FragmentActivity
+    var target by remember { mutableStateOf("") }
+    var ticket by remember { mutableStateOf("") }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var newSecret by remember { mutableStateOf(false) }
+    val credential =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
+            ->
+            if (result.resultCode == Activity.RESULT_OK) w.reveal(target, ticket)
+            else authError = "设备验证已取消，未读取凭据正文。"
+        }
+    var prompt by remember { mutableStateOf<BiometricPrompt?>(null) }
+    DisposableEffect(Unit) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            prompt?.cancelAuthentication()
+            w.revealed = null
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+    LaunchedEffect(Unit) { w.loadVault() }
+    fun authenticate(item: Obj) {
+        prompt?.cancelAuthentication()
+        val authScope = w.api.scope
+        target = item.id
+        ticket = authScope
+        authError = null
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isDeviceSecure) {
+            authError = "请先为设备设置锁屏密码，再查看凭据。"
+            return
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            credential.launch(keyguard.createConfirmDeviceCredentialIntent("验证设备身份", "验证后读取所选凭据"))
+            return
+        }
+        val allowed =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        prompt =
+            BiometricPrompt(
+                    activity,
+                    ContextCompat.getMainExecutor(context),
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(
+                            result: BiometricPrompt.AuthenticationResult
+                        ) {
+                            w.reveal(item.id, authScope)
+                        }
+
+                        override fun onAuthenticationError(code: Int, message: CharSequence) {
+                            authError = "设备验证未完成，未读取凭据正文。"
+                        }
+                    },
+                )
+                .also {
+                    it.authenticate(
+                        BiometricPrompt.PromptInfo.Builder()
+                            .setTitle("验证设备身份")
+                            .setSubtitle("查看 ${item.str("name")}")
+                            .setAllowedAuthenticators(allowed)
+                            .build()
+                    )
+                }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Panel {
+                Icon(
+                    Icons.Outlined.Shield,
+                    null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("安全，始于恰到好处的保护。", fontWeight = FontWeight.SemiBold)
+                Caption("目录不预取秘密。设备认证后读取，离开后台或 45 秒后隐藏。")
+            }
+        }
+        item {
+            OutlinedButton(onClick = { newSecret = true }) {
+                Icon(Icons.Outlined.Add, null)
+                Text("添加凭据")
+            }
+            authError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                TextButton(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                ) {
+                    Text("打开设备安全设置")
+                }
+            }
+        }
+        items(w.secrets, key = { it.id }) { value ->
+            OutlinedCard(
+                onClick = { authenticate(value) },
+                colors =
+                    CardDefaults.outlinedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(value.str("name"), fontWeight = FontWeight.Medium)
+                        Caption(value.str("category"))
+                    }
+                    Icon(Icons.Outlined.Fingerprint, "验证后查看")
+                }
+            }
+        }
+        item { RecoveryPanel(w) }
+    }
+    w.revealed?.let { value ->
+        var show by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { w.revealed = null },
+            title = { Text(value.str("name")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Caption("用户名")
+                    Text(value.str("username"))
+                    SectionLabel("密码")
+                    Text(if (show) value.str("password") else "••••••••••••", fontSize = 17.sp)
+                    Row {
+                        TextButton(onClick = { show = !show }) { Text(if (show) "隐藏" else "显示") }
+                        TextButton(
+                            onClick = {
+                                val manager = context.getSystemService(ClipboardManager::class.java)
+                                val clip =
+                                    ClipData.newPlainText("KnowledgeCenter", value.str("password"))
+                                clip.description.extras =
+                                    PersistableBundle().apply {
+                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                    }
+                                manager.setPrimaryClip(clip)
+                                w.viewModelScope.launch {
+                                    delay(30_000)
+                                    runCatching {
+                                        if (
+                                            manager.primaryClip?.getItemAt(0)?.text?.toString() ==
+                                                value.str("password")
+                                        )
+                                            manager.clearPrimaryClip()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("复制 30 秒")
+                        }
+                    }
+                    if (value.str("url").isNotEmpty()) {
+                        Caption("地址")
+                        Text(value.str("url"))
+                    }
+                    if (value.str("notes").isNotEmpty()) {
+                        SectionLabel("备注")
+                        Text(value.str("notes"))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { w.revealed = null }) { Text("完成") } },
+        )
+    }
+    if (newSecret) SecretEditor(w) { newSecret = false }
+}
+
+@Composable
+private fun SecretEditor(w: Workspace, dismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("添加凭据") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(name, { name = it }, label = { Text("名称") })
+                OutlinedTextField(username, { username = it }, label = { Text("用户名") })
+                OutlinedTextField(
+                    password,
+                    { password = it },
+                    label = { Text("密码") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                OutlinedTextField(url, { url = it }, label = { Text("地址") })
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    w.task {
+                        w.api.command(
+                            "secrets_create",
+                            obj(
+                                "name" to name,
+                                "username" to username,
+                                "password" to password,
+                                "url" to url,
+                            ),
+                        )
+                        password = ""
+                        w.loadVault()
+                        dismiss()
+                    }
+                },
+                enabled = name.isNotBlank() && w.busy == 0,
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun RecoveryPanel(w: Workspace) {
+    val recovery = w.vaultStatus.child("recovery")
+    if (recovery.str("state") != "pending") return
+    var password by remember { mutableStateOf("") }
+    var material by remember { mutableStateOf<ByteArray?>(null) }
+    var exported by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var account by remember { mutableStateOf("") }
+    var delivery by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        onDispose {
+            material?.fill(0)
+            material = null
+            password = ""
+        }
+    }
+    val output =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            val data = material
+            material = null
+            if (uri != null && data != null && account == w.api.scope)
+                w.task {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri, "wt")!!.use {
+                                it.write(data)
+                            }
+                        }
+                    } finally {
+                        data.fill(0)
+                    }
+                    exported = true
+                }
+            else data?.fill(0)
+        }
+    Panel {
+        Text("保存保险库恢复材料", fontWeight = FontWeight.SemiBold)
+        Caption("恢复文件可解密保险库，请下载到你自己保管的位置。")
+        OutlinedTextField(
+            password,
+            { password = it },
+            label = { Text("当前登录密码") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextButton(
+            onClick = {
+                w.task {
+                    account = w.api.scope
+                    delivery = recovery.str("delivery_id")
+                    val value =
+                        w.api.call(
+                            "vault/recovery/download",
+                            "POST",
+                            obj("delivery_id" to delivery, "current_password" to password),
+                        )
+                    password = ""
+                    material = value.toString().toByteArray()
+                    output.launch("knowledgecenter-recovery.json")
+                }
+            },
+            enabled = password.isNotBlank() && w.busy == 0,
+        ) {
+            Text("下载恢复文件")
+        }
+        if (exported)
+            Button(
+                onClick = {
+                    w.task {
+                        w.api.call(
+                            "vault/recovery/confirm",
+                            "POST",
+                            obj("delivery_id" to delivery, "saved" to true),
+                        )
+                        w.loadVault()
+                    }
+                },
+                enabled = w.busy == 0,
+            ) {
+                Text("我已独立保存恢复材料")
+            }
+    }
+}
+
+@Composable
+fun SettingsScreen(w: Workspace) {
+    val context = LocalContext.current
+    var color by remember(w.user) { mutableStateOf(w.user?.str("theme_color").orEmpty()) }
+    var logout by remember { mutableStateOf(false) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Panel {
+                Text(w.name, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Caption(w.user?.str("username").orEmpty())
+                Caption(w.api.server)
+            }
+        }
+        item {
+            Panel {
+                SectionLabel("外观")
+                Choice(
+                    "外观模式",
+                    w.user?.str("theme_mode") ?: "system",
+                    listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统"),
+                    { w.appearance(color, it) },
+                )
+                OutlinedTextField(
+                    color,
+                    { color = it },
+                    label = { Text("主题色 · #RRGGBB") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = { w.appearance(color, w.user?.str("theme_mode") ?: "system") },
+                    enabled = color.matches(Regex("#[0-9a-fA-F]{6}")),
+                ) {
+                    Text("保存主题色")
+                }
+                Caption("设置按账户保存，与网页共用。")
+            }
+        }
+        item {
+            Panel {
+                SectionLabel("账户与服务")
+                TextButton(onClick = { w.page = "会员与用量" }) { Text("会员与用量") }
+                TextButton(onClick = { openBrowser(context, w.api.server + "/app/") }) {
+                    Text("打开完整网页工作台")
+                }
+                if (w.user?.bool("admin") == true)
+                    TextButton(onClick = { openBrowser(context, w.api.server + "/app/admin") }) {
+                        Text("打开网页管理后台")
+                    }
+                Caption("模型、检索、存储和语音连接由管理员统一管理。网页使用独立登录会话。")
+            }
+        }
+        item {
+            OutlinedButton(onClick = { logout = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("退出登录")
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+    if (logout)
+        ConfirmDialog(
+            "退出当前账户？",
+            "本机保存的会话与临时内容会清除。已同步的文档草稿保留在服务器。",
+            { logout = false },
+            {
+                logout = false
+                w.logout()
+            },
+        )
+}
+
+@Composable
+fun MembershipScreen(w: Workspace) {
+    val value = w.membership
+    val ent = value.child("entitlement")
+    val limits = ent.child("limits")
+    LaunchedEffect(Unit) {
+        try {
+            w.membership = w.api.call("membership")
+        } catch (e: Exception) {
+            w.fail(e)
+        }
+    }
+    fun quota(key: String, bytes: Boolean = false): String =
+        when (val limit = limits[key]) {
+            null -> "—"
+            JsonNull -> "不限"
+            else -> if (bytes) "%.1f MiB".format(limits.long(key) / 1048576.0) else limit.toString()
+        }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Panel {
+                Text(
+                    ent.child("plan").str("name").ifBlank { "当前套餐" },
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(8.dp))
+                Caption(
+                    "有效期：" +
+                        if (ent.str("expires_at").isBlank()) "长期有效"
+                        else timestamp(ent.str("expires_at"), w.timezone)
+                )
+                Caption(
+                    "当前周期：" +
+                        timestamp(ent.str("period_start"), w.timezone) +
+                        " 至 " +
+                        timestamp(ent.str("period_end"), w.timezone)
+                )
+                Caption("额度每 ${limits.int("cycle_days")} 天重置，服务端实时核对。")
+            }
+        }
+        item {
+            Panel {
+                SectionLabel("本周期用量")
+                val rows =
+                    listOf(
+                        "Token" to
+                            "${value.child("tokens").long("used")} / ${quota("token_limit")}",
+                        "语音识别（秒）" to
+                            "${value.child("speech").long("used")} / ${quota("asr_seconds_limit")}",
+                        "网页搜索（次）" to
+                            "${value.child("web").child("search").long("used")} / ${quota("web_search_limit")}",
+                        "网页抓取（次）" to
+                            "${value.child("web").child("fetch").long("used")} / ${quota("web_fetch_limit")}",
+                        "文档空间" to
+                            ("%.1f MiB".format(value.child("storage").long("bytes") / 1048576.0) +
+                                " / " +
+                                quota("storage_bytes", true)),
+                        "助手附件" to
+                            ("%.1f MiB"
+                                .format(value.child("attachments").long("bytes") / 1048576.0) +
+                                " / " +
+                                quota("assistant_storage_bytes", true)),
+                    )
+                rows.forEach { (label, used) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+                        Text(used, fontSize = 13.sp)
+                    }
+                }
+                Caption("用量包含已结算与仍在预占的部分，避免重复消费额度。")
+            }
+        }
+        item {
+            Panel {
+                SectionLabel("空间权益")
+                Caption("资料库：${quota("library_limit")} 个 · 文档：${quota("document_limit")} 份")
+                Caption("单文件上限：${quota("file_bytes",true)}")
+                Caption("长期记忆：${quota("memory_limit")} 条")
+            }
+        }
+    }
+}

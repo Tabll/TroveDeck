@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.13.0'
+          python-version: '3.14.8'
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --all-extras
+      - name: Lint application, tests and CI tools
+        run: uv run --frozen ruff check src tests tools/ci
+      - name: Start isolated synthetic database
+        run: docker compose -f deploy/compose.test.yml up -d --wait --wait-timeout 90
+      - name: Run business and encrypted restore regressions
+        run: uv run --frozen pytest -q
+      - name: Remove synthetic database
+        if: always()
+        run: docker compose -f deploy/compose.test.yml down --volumes --remove-orphans
+
+  frontend:
+    name: Frontend and container builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.11.1'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run test --prefix web
+      - name: Typecheck and build the web application
+        run: npm run build --prefix web
+      - name: Build and verify Android client
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36.1' 'build-tools;36.1.0'
+          ./android/gradlew -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain
+      - name: Build service image with generated web assets
+        run: docker build --file deploy/Dockerfile --target service --tag knowledgecenter/service:ci .
+      - name: Read packaged migrations as the runtime user
+        run: docker run --rm --network none --read-only --tmpfs /tmp knowledgecenter/service:ci alembic heads
+      - name: Build OCR worker image
+        run: docker build --file deploy/Dockerfile --target worker --tag knowledgecenter/worker:ci .

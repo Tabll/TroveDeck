@@ -1,0 +1,4 @@
+title = "KnowledgeCenter secret detection"
+
+[extend]
+useDefault = true

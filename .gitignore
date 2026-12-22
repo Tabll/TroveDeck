@@ -1,0 +1,62 @@
+# Local credentials, infrastructure evidence and migration manifests
+/.local/
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# Environments, builds and tooling caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.coverage
+htmlcov/
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Runtime data must never be checked in
+/data/
+/models/
+/backups/
+/runtime/
+*.dump
+*.snapshot
+*.sqlite
+*.sqlite3
+*.log
+.DS_Store
+.ruff_cache/
+.playwright/
+# Xcode user state and local derived products
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+DerivedData/
+# Locally verified build inputs; restored by the download scripts
+/services/models/vendor/
+# Android local settings, credentials and generated packages
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/local.properties
+/android/app/src/main/assets/editor/
+*.jks
+*.keystore
+*.apk
+*.aab

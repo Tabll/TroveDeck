@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling>=1.32.4,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowledgecenter"
+version = "0.1.0"
+description = "TroveDeck: self-hosted personal knowledge base, double-entry ledger, encrypted vault, and human/AI tasks"
+license = {file = "LICENSE"}
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "fastapi>=0.143,<1",
+  "uvicorn>=0.54,<1",
+  "pydantic-settings>=2.15,<3",
+  "sqlalchemy>=2.1.4,<2.2",
+  "psycopg[binary]>=3.3.6,<4",
+  "alembic>=1.20,<2",
+  "argon2-cffi>=25.1,<26",
+  "cryptography>=50.0.2,<51",
+  "httpx>=0.28.1,<1",
+  "openpyxl>=3.1.5,<4",
+  "mcp>=2.3,<3",
+  "python-multipart>=0.0.32,<1",
+  "qdrant-client>=1.19.1,<2",
+  "nh3>=0.3.7,<0.4",
+  "pillow>=13,<14",
+  "beautifulsoup4>=4.15,<5",
+  "app-store-server-library>=3.1.2,<4",
+]
+
+[project.optional-dependencies]
+worker = ["pymupdf>=1.28.2,<2", "python-docx>=1.2,<2", "python-pptx>=1.0.2,<2",
+          "openpyxl>=3.1.5,<4", "pytesseract>=0.3.13,<1"]
+
+[dependency-groups]
+dev = ["pytest>=9.1.1,<10", "pytest-asyncio>=1.4,<2", "ruff>=0.17,<1"]
+
+[project.scripts]
+knowledgecenter = "knowledgecenter.cli:main"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.uv]
+cache-dir = ".local/uv-cache"

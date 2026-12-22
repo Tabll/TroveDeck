@@ -1,0 +1,98 @@
+# 部署与维护
+
+本文档说明 **TroveDeck**（Compose 项目名 `knowledgecenter`）在 Linux 自托管服务器上的部署、更新、迁移与反向代理配置。当前运行时与功能基线见 [CONTEXT](../development/CONTEXT.md)。
+
+## 服务与目录布局
+
+Compose 文件位于 [deploy/compose.yml](../../deploy/compose.yml)，宿主机环境变量文件建议保存在 `/srv/knowledgecenter/private/compose.env`（权限 `0600`）。
+
+| 服务 | 默认限额 | 职责 |
+| --- | --- | --- |
+| `kb-service` | 1536 MiB / 0.75 CPU | 网页静态资源、REST / MCP、认证、四模块、助手执行与日历调度 |
+| `kb-worker` | 2 GiB / 0.5 CPU | 文件扫描、受限子进程解析 / OCR、向量索引发布 |
+| `kb-models` | 6 GiB / 2 CPU | 本地 CPU BGE-M3（dense + sparse）单队列推理 |
+| `qdrant` | 2 GiB / 0.25 CPU | 可由原件与解析缓存重建的混合检索索引 |
+| `postgres` | 2 GiB / 0.5 CPU | PostgreSQL 18 业务权威数据与 `vault` 密文 |
+
+三个自建镜像均以非 root 用户、只读根文件系统与受限 tmpfs 运行。只有 `kb-service` 加入外部 `nginx_bridge` 网络；其余服务仅在内部网络通信，不暴露数据库、模型或 Qdrant 宿主端口。`kb-worker` 不挂载数据库凭据或保险库机器密钥。
+
+| `/srv/knowledgecenter/` 路径 | 用途 |
+| --- | --- |
+| `app` | 发布的源码与已构建的 `web/dist` |
+| `source` / `nas/source` | 本地或 SMB 挂载的原件目录（含 `.versions` 历史归档） |
+| `backups` / `nas/backup` | 本地与可选 NAS 加密备份包 |
+| `data/postgres18` | PostgreSQL 18 数据目录（挂载至 `/var/lib/postgresql`） |
+| `data/qdrant` | Qdrant 活跃向量存储 |
+| `model` | 公开 BGE-M3 模型权重及校验 manifest（目录 `0755`、文件 `0444`） |
+| `private` | `0700` 受限目录：数据库连接、机器密钥、NAS 凭据与 `compose.env` |
+
+## 必填环境变量与首次初始化
+
+在 `/srv/knowledgecenter/private/compose.env` 中至少配置：
+
+```env
+KB_PUBLIC_BASE_URL=https://kb.example.com
+QDRANT_API_KEY=<随机强密钥>
+KB_STORAGE_MODE=local-pilot
+KB_NAS_BACKUP_CONFIGURED=false
+KB_TRUSTED_PROXY_CIDRS=172.18.0.0/16,172.17.0.0/16,127.0.0.0/8,::1/128
+```
+
+首次部署在目标服务器依次准备目录、唯一随机凭据（含 `kc_owner` / `kc_app` / `kc_vault` 分权连接、机器密钥和备份公钥）、初始化数据库和启动服务（参见 `tools/ops/prepare_paths.py`、`prepare_secrets.py`、`install_base.py`、`install_application.py`、`initialize_database.py`、`start_services.py`）。这些脚本仅用于首次冷启动，不能用于重复初始化已有生产库或覆盖已有机器密钥。
+
+## 构建与常规应用更新
+
+构建前确认源码干净、CI 检查通过，并已完成一次可验证的完整加密备份。按 [开发起步](../development/START_HERE.md) 准备好 Node 与 Docker 后执行：
+
+```sh
+npm ci --prefix web
+npm run build --prefix web
+docker build --platform linux/amd64 --target service -t knowledgecenter/service:0.1.0 -f deploy/Dockerfile .
+docker build --platform linux/amd64 --target worker -t knowledgecenter/worker:0.1.0 -f deploy/Dockerfile .
+docker run --rm --network none --read-only --tmpfs /tmp knowledgecenter/service:0.1.0 alembic heads
+docker save --platform linux/amd64 -o .local/kc-application-amd64.tar knowledgecenter/service:0.1.0 knowledgecenter/worker:0.1.0
+python3 tools/ops/push.py
+scp -F .local/access/ssh_config .local/kc-application-amd64.tar kc-local:kc-application-amd64.tar
+```
+
+- [push.py](../../tools/ops/push.py) 按白名单打包，绝不包含 `.local/`、真实 `.env`、凭据、原件、模型权重或 `.git`；可用 `--prepare-only` 仅生成本地发布包。
+- 在多架构开发机（如 Apple Silicon Mac）上必须显式指定 `--platform linux/amd64`，载入目标服务器后核对架构与 Image ID。
+- [install_update.py](../../tools/ops/install_update.py) 默认从当前运维用户的家目录（或环境变量 `KC_STAGE_DIR` 指定目录）读取发布包与镜像包，保存旧源码回滚包与旧镜像标签后更新 `kb-service` 和 `kb-worker`，并持有与备份/索引维护相同的互斥锁：
+
+```sh
+python3 tools/ops/remote.py tools/ops/install_update.py --sudo
+```
+
+查看运行状态：
+
+```sh
+docker compose --env-file /srv/knowledgecenter/private/compose.env -f /srv/knowledgecenter/app/deploy/compose.yml ps
+```
+
+> `/readyz` 仅验证 SQL 连通性，不能代替模型、原件挂载、HTTPS 静态资源和核心业务验证。
+
+## 数据库迁移、模型与调度边界
+
+- **显式相邻迁移**：`install_update.py` 仅接受显式相邻版本参数（如 `--migrate-from 0027 --migrate-to 0028`），要求源库版本精确匹配且近一小时内已有通过校验的完整检查点，随后使用一次性 `kc_owner` 连接执行 Alembic 升级；常驻 `kc_app` 角色不提升权限。主服务与 Worker 必须同步更新。
+- **发布前隔离探针**：`tools/ops/verify_assistant_runtime.py --component <module> --image <candidate>` 可在服务器临时内部网络与一次性 PostgreSQL 18 容器中验证非空相邻迁移和 `kc_app` / `kc_vault` 权限隔离，不挂载生产目录。探针脚本默认从运维用户家目录（或 `KC_STAGE_DIR`）读取。
+- **禁止盲目降级**：包含不可变版本目录、附件、记忆围栏、会员计量或订阅账单的新写入后，不要直接 `alembic downgrade` 或仅回退旧镜像；确需回滚时按 [备份恢复](BACKUP_RECOVERY.md) 从配套检查点恢复。
+- **单进程运行约束**：`kb-service` 默认保持单 Uvicorn worker 进程，重启时自动将未完成的助手执行与审批标为中断，不自动重放未知外部副作用。
+- **调度开关**：`KB_SCHEDULER_ENABLED` 在 `test` / `restore` 环境强制禁用；生产环境如需显式透传关闭，请参考 [配置说明](../../config/README.md)。
+- **Worker 背压保护**：宿主机磁盘空闲低于 40 GiB、`MemAvailable` 低于 10 GiB，或 memory/IO PSI avg10 超过 10% 时，Worker 暂停领取新扫描/解析任务。
+
+## 反向代理与可信代理配置
+
+反向代理参考模板见 [deploy/nginx.conf](../../deploy/nginx.conf)（部署前将 `server_name` 替换为你的域名，并由上游网关或同一 Nginx 终结 TLS）：
+
+- 必须拒绝外部访问 `/internal/`（返回 `404`）。
+- 透传 `Host`、`Authorization`、`X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto`。
+- 关闭代理响应缓冲（`proxy_buffering off`）以支持 MCP 与助手 SSE 流式输出；语音路由 `/api/v1/assistant/speech/` 额外关闭 `proxy_request_buffering` 并限制请求体为 `4m`。
+- 在主服务配置精确的 `KB_TRUSTED_PROXY_CIDRS`，应用从右向左解析最右非受信任 IP 用于限流，防止直连伪造代理头或所有用户共享同一容器网段限流桶。
+- 如使用容器化 Nginx，可用参数化脚本校验并热加载配置：
+
+```sh
+python3 tools/ops/remote.py tools/ops/configure_nginx.py --sudo \
+  --script-arg=--nginx-dir --script-arg=/path/to/nginx \
+  --script-arg=--container --script-arg=<nginx-container-name> \
+  --script-arg=--domain --script-arg=kb.example.com
+```

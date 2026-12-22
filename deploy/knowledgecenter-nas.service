@@ -1,0 +1,13 @@
+[Unit]
+Description=Bind KnowledgeCenter applications after NAS is mounted
+Requires=docker.service srv-knowledgecenter-nas-source.mount
+After=docker.service srv-knowledgecenter-nas-source.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/flock --wait 300 /srv/knowledgecenter/private/backup.lock /usr/bin/python3 /srv/knowledgecenter/app/deploy/activate_nas.py
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

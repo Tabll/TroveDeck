@@ -1,0 +1,17 @@
+*
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!alembic.ini
+!migrations/
+!migrations/**
+!deploy/
+!deploy/Dockerfile
+!web/
+!web/dist/
+!web/dist/**
+!services/
+!services/models/
+!services/models/**
+**/__pycache__

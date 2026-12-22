@@ -1,0 +1,59 @@
+.storage-settings { margin:24px 0; scroll-margin-top:24px }
+.storage-settings .panel-head .footnote { margin-bottom:0 }
+.storage-current { display:flex; align-items:center; gap:16px; padding:6px 0 25px; border-bottom:1px solid var(--border) }
+.storage-current h3 { margin:4px 0; font-size:20px; font-weight:600 }
+.storage-current .footnote { margin:4px 0 0 }
+.storage-current>.badge { margin-left:auto; flex-shrink:0 }
+.storage-icon { display:grid; place-items:center; width:52px; height:52px; border-radius:15px; background:var(--surface-selected); color:var(--accent); flex-shrink:0 }
+.storage-section-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:24px 0 14px }
+.storage-section-heading h3 { display:flex; align-items:center; gap:8px; margin:0; font-size:14px; font-weight:600 }
+.storage-connections { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px }
+.storage-connection { padding:18px; border:1px solid var(--border); border-radius:var(--radius-control); min-width:0 }
+.storage-connection .storage-section-heading { margin:0 0 10px }
+.storage-location { font-size:13px; overflow-wrap:anywhere; margin:8px 0 }
+.storage-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:16px }
+.storage-actions small { margin-left:auto }
+.storage-empty { padding:28px 20px; display:flex; flex-direction:column; align-items:center; border:1px dashed var(--control-border); border-radius:14px; color:var(--muted); text-align:center }
+.storage-empty p { margin:12px 0 6px; color:var(--text) }
+.storage-start { margin-top:24px; padding-top:24px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap }
+.storage-start h3 { margin:0; font-size:14px }
+.storage-start .footnote { margin:6px 0 0 }
+.storage-start-controls { display:flex; align-items:center; gap:10px; flex:1; max-width:480px; min-width:280px }
+.storage-start-controls>.ui-select { flex:1; min-width:0 }
+.storage-start-controls>.ui-button { flex-shrink:0 }
+.storage-boundary { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; line-height:1.7; margin:22px 0 0 }
+.storage-boundary svg { flex-shrink:0 }
+.storage-migration { margin-top:22px; padding:20px; background:var(--surface-soft); border:1px solid var(--border); border-radius:14px }
+.storage-migration .storage-section-heading { margin-top:0 }
+.storage-route { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px; margin:12px 0 }
+.storage-migration progress { display:block; width:100%; height:5px; border:0; border-radius:6px; overflow:hidden; accent-color:var(--accent); background:var(--border) }
+.storage-migration progress::-webkit-progress-bar { background:var(--border) }
+.storage-migration progress::-webkit-progress-value { background:var(--accent) }
+.storage-migration progress::-moz-progress-bar { background:var(--accent) }
+.storage-migration .inline-error small { display:block; margin-top:8px; overflow-wrap:anywhere }
+.storage-history { margin-top:22px; font-size:12px }
+.storage-history summary { cursor:pointer; color:var(--muted); padding:10px 0 }
+.storage-history-row { display:flex; gap:14px; justify-content:space-between; align-items:center; padding:14px 0; border-top:1px solid var(--border) }
+.storage-history-row small { display:block; color:var(--muted); margin-top:6px }
+.storage-history-row>span { white-space:nowrap; color:var(--muted) }
+.backup-settings { margin-top:24px; padding:24px 0; border-bottom:1px solid var(--border) }
+.backup-settings .storage-current { padding-bottom:0; border-bottom:0 }
+.backup-configure { margin-left:auto; flex-shrink:0 }
+.backup-picker { margin-top:20px; padding:20px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface-soft) }
+.backup-picker .ui-field { max-width:440px }
+.backup-result { margin-top:18px; padding:16px 20px; background:var(--surface-soft); border:1px solid var(--border); border-radius:var(--radius-control) }
+.backup-result .storage-section-heading { margin:0 0 8px }
+.backup-result .footnote { margin:6px 0 0 }
+.backup-result .inline-error small { display:block; overflow-wrap:anywhere; margin-top:6px }
+@media(max-width:600px) {
+ .backup-configure { margin-left:0 }
+ .backup-picker, .backup-result { padding:14px }
+ .storage-current { flex-wrap:wrap; gap:12px }
+ .storage-current>.badge { margin-left:0 }
+ .storage-current h3 { font-size:17px }
+ .storage-connections { grid-template-columns:1fr }
+ .storage-start-controls { min-width:0; max-width:none; width:100%; flex-wrap:wrap }
+ .storage-start-controls>.ui-select { flex-basis:100% }
+ .storage-actions small { width:100%; margin:4px 0 0 }
+ .storage-migration { padding:16px }
+}

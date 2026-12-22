@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-10-13",
+  "approval": "No exceptions remain. The dependency refresh to Torch 2.14.1 and Transformers 5.19.0 produced a complete clean audit; all 14 obsolete entries were removed.",
+  "scope": "Exact package, version and advisory ID only. Aliases and fix versions are informational, not matching rules.",
+  "findings": []
+}

@@ -1,0 +1,101 @@
+/* Public identity is independent of private, account-scoped appearance preferences. */
+.public-home {
+  --canvas: #070a11; --surface: #10151e; --surface-soft: #141b26;
+  --surface-hover: #1a2230; --surface-selected: #222e40;
+  --text: #f0f1f4; --text-secondary: #bbc2ce; --muted: #929baa; --placeholder: #7d8796;
+  --border: #252d3a; --control-border: #364153; --control-hover: #70819a; --control-focus: #b6c9e6;
+  --accent: #dae5f7; --accent-hover: #f0f4fc; --accent-pressed: #bdcee7; --on-accent: #101723;
+  --danger: #f2aaa2; --danger-soft: #342028; --overlay: #02050be0; --shadow-modal: 0 24px 96px #0008;
+  --control-height: 44px; --nr-subtle: #939cac;
+  position: relative; isolation: isolate; overflow: clip; min-height: 100svh;
+  display: flex; flex-direction: column; color-scheme: dark; background: var(--canvas); color: var(--text);
+  font: 400 14px/1.6 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.public-home svg { stroke-width: 1.5; }
+.public-home .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.public-home button { font-weight: 400; border-width: 1px; box-shadow: none; transition: color .25s, background-color .25s, border-color .25s; }
+.public-header { min-height: 82px; margin: 0 6%; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid #ffffff0b; }
+.public-home .public-brand { display: flex; gap: 9px; padding: 6px 0; letter-spacing: -.3px; font-size: 14px; font-weight: 500; white-space: nowrap; color: #f1f1f3; border-color: transparent; background: transparent; }
+.public-brand svg { color: #babec7; }
+.public-header nav { display: flex; gap: 22px; margin-left: auto; margin-right: 34px; }
+.public-home .public-quiet { font-size: 12px; padding: 8px 7px; background: transparent; border-color: transparent; color: #a3a8b3; }
+.public-home .public-brand:hover, .public-home .public-quiet:hover, .public-home .public-modules button:hover, .public-home .public-trust:hover { background: #ffffff04; color: #eef1f6; border-color: var(--control-hover); }
+.public-home .public-brand:focus-visible, .public-home .public-quiet:focus-visible, .public-home .public-modules button:focus-visible, .public-home .public-trust:focus-visible { background: #ffffff08; color: #fff; border-color: var(--control-focus); }
+.public-home .public-login { display: flex; gap: 14px; font-size: 12px; border-color: #ffffff25; border-radius: 7px; padding: 7px 13px; color: #d0d1d5; background: transparent; }
+.public-home .public-login:hover { border-color: var(--control-hover); background: #ffffff07; }
+.public-home .public-login:focus-visible, .public-home .public-login:active { border-color: var(--control-focus); }
+.public-hero { flex: 1; display: grid; grid-template-columns: 42% 58%; align-items: center; min-height: 545px; padding: 20px 2% 20px 7%; background: radial-gradient(ellipse at 73% 40%, #1b202923, transparent 51%); }
+.public-copy { position: relative; padding: 16px 0 12px; z-index: 1; }
+.public-eyebrow { font-size: 11px; letter-spacing: 1.9px; color: var(--nr-subtle); }
+.public-home h1 { font-size: 35px; font-weight: 500; line-height: 1.55; letter-spacing: -.6px; margin: 24px 0; color: #f0f1f4; }
+.public-home h1 span { color: #c7cbd4; }
+.public-copy > p { font-size: 13px; line-height: 1.95; color: #a0a6b1; margin: 0; letter-spacing: .05px; }
+.public-actions { display: flex; align-items: center; gap: 15px; margin-top: 32px; }
+.public-home .public-primary { background: #ecedf1; color: #1d2028; border-color: #aeb9cc; border-radius: 7px; padding: 10px 17px; display: flex; align-items: center; gap: 26px; font-size: 12px; }
+.public-home .public-primary:hover { background: #fff; color: #1d2028; border-color: #667b9a; }
+.public-home .public-primary:focus-visible, .public-home .public-primary:active { background: #dbe5f5; color: #1d2028; border-color: #2a486f; }
+.public-explore { margin-top: 33px; }
+.public-modules { display: flex; gap: 8px; align-items: center; margin-left: -7px; }
+.public-modules > span { color: #606978; font-size: 11px; }
+.public-home .public-modules button { font-size: 12px; color: #a2aab8; padding: 4px 7px 7px; min-width: 44px; border-radius: 4px; background: transparent; border-color: transparent; }
+.public-home .public-modules button[aria-pressed=true] { color: #eef2fb; border-bottom-color: #e4eaf5; }
+.public-description { font-size: 11px; color: var(--nr-subtle); margin: 3px 0 0; min-height: 21px; }
+.public-product { min-width: 0; position: relative; }
+.public-scene { height: 490px; position: relative; isolation: isolate; border: 1px solid transparent; border-radius: 12px; }
+.public-scene:focus-visible { border-color: var(--control-focus); }
+.public-canvas { position: absolute; inset: 0; overflow: hidden; }
+.public-canvas canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.public-canvas canvas:active { cursor: grabbing; }
+.public-scene-status { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 18px; align-items: center; justify-content: center; color: var(--nr-subtle); background: var(--canvas); font-size: 12px; z-index: 2; padding: 20px; text-align: center; }
+.public-scene-status small { font-size: 12px; }
+.public-drag-hint { position: absolute; bottom: 7px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--nr-subtle); font-size: 11px; pointer-events: none; margin: 0; }
+.public-drag-hint > span { color: #606978; }
+.public-scene-controls { margin: 8px 14% 0 12%; display: flex; align-items: center; gap: 11px; min-height: 44px; }
+.public-motion-state { font-size: 11px; color: var(--nr-subtle); white-space: nowrap; }
+.public-view-controls { display: flex; align-items: center; gap: 1px; margin-left: auto; }
+.public-home .public-view-controls button { width: 36px; min-height: 44px; padding: 0; display: grid; place-items: center; border-radius: 5px; color: #a1acbe; border-color: transparent; background: transparent; }
+.public-home .public-view-controls button:hover:not(:disabled) { color: #e1e7f2; background: #bccfea0b; border-color: var(--control-hover); }
+.public-home .public-view-controls button:focus-visible { border-color: var(--control-focus); color: #fff; }
+.public-footer { margin: 0 6%; padding: 12px 0; border-top: 1px solid #ffffff0c; display: flex; align-items: center; justify-content: space-between; gap: 24px; font-size: 11px; color: var(--nr-subtle); }
+.public-home .public-trust { display: flex; gap: 29px; padding: 0 6px; font-size: 11px; color: var(--nr-subtle); border-color: transparent; background: transparent; }
+.public-backdrop { backdrop-filter: blur(12px); padding: 24px; }
+.public-dialog { width: 460px; max-height: calc(100dvh - 48px); border: 1px solid #354155; border-radius: 18px; }
+.public-dialog-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 0 28px; color: var(--muted); font-size: 12px; flex: none; }
+.public-dialog .modal-body { padding: 18px 32px 30px; }
+.public-dialog .login-card { width: 100%; max-width: 100%; margin: 0; }
+.public-dialog .login-card h2 { font-size: 24px; font-weight: 500; margin: 10px 0 8px; }
+.public-dialog .login-card form { margin-top: 25px; gap: 18px; }
+.public-dialog .login-card .eyebrow { color: var(--muted); }
+.public-dialog .login-foot { color: var(--muted); margin-bottom: 0; }
+.public-dialog .registration-plan { background: var(--surface-soft); border-color: var(--border); }
+.public-auth-status { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 20px 0; }
+.public-security h2 { font-size: 24px; font-weight: 500; line-height: 1.6; margin: 12px 0 28px; }
+.public-security dl { margin: 0 0 28px; }
+.public-security dt { color: var(--text); font-weight: 500; font-size: 13px; margin-top: 22px; }
+.public-security dd { color: var(--muted); font-size: 12px; line-height: 1.9; margin: 6px 0 0; }
+@media (min-width: 1600px) { .public-hero { grid-template-columns: 42% 58%; padding-left: max(7%, calc((100vw - 1400px) / 2)); padding-right: max(2%, calc((100vw - 1480px) / 2)); } .public-scene { height: 570px; } }
+@media (max-width: 1100px) { .public-hero { grid-template-columns: 43% 57%; padding-left: 6%; padding-right: 1%; } .public-home h1 { font-size: 32px; } .public-scene { height: 445px; } .public-scene-controls { margin-left: 9%; margin-right: 8%; } .public-eyebrow { letter-spacing: 1.5px; } }
+@media (max-width: 760px) {
+  .public-header { min-height: 72px; gap: 12px; } .public-header nav { display: none; }
+  .public-hero { display: flex; flex-direction: column; padding: 45px 5% 28px; gap: 6px; }
+  .public-copy { padding: 0; text-align: center; } .public-actions, .public-modules { justify-content: center; }
+  .public-home h1 { font-size: 32px; margin-top: 20px; margin-bottom: 19px; }
+  .public-explore { margin-top: 22px; } .public-description { margin-top: 2px; }
+  .public-product { width: 100%; max-width: 550px; } .public-scene { height: 410px; }
+  .public-scene-controls { margin: 5px 9% 0; } .public-home .public-view-controls button { width: 44px; }
+  .public-footer { flex-direction: column; gap: 4px; padding: 22px 0; }
+  .public-backdrop { padding: 14px; align-items: center; }
+  .public-dialog { width: 460px; max-height: calc(100dvh - 28px); border: 1px solid #354155; border-radius: 16px; }
+  .public-dialog .modal-body { padding: 14px 24px 24px; }
+}
+@media (max-width: 460px) {
+  .public-home .public-brand { font-size: 12px; gap: 7px; } .public-brand svg { width: 18px; height: 18px; }
+  .public-home .public-login { font-size: 12px; gap: 10px; padding: 6px 10px; }
+  .public-hero { padding: 38px 4% 27px; } .public-home h1 { font-size: 28px; }
+  .public-eyebrow { font-size: 10px; letter-spacing: 1.3px; } .public-copy > p { font-size: 12px; }
+  .public-actions { margin-top: 25px; gap: 14px; } .public-explore { margin-top: 20px; }
+  .public-scene { height: 300px; } .public-scene-controls { margin: 6px 3% 0; gap: 5px; }
+  .public-home .public-trust { gap: 22px; }
+  .public-dialog-top { padding-left: 22px; } .public-dialog .modal-body { padding: 14px 20px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .public-home *, .public-home *::before, .public-home *::after { transition: none !important; scroll-behavior: auto !important; } }

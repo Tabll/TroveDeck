@@ -1,0 +1,13 @@
+[Unit]
+Description=KnowledgeCenter encrypted backup
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+ExecStart=/usr/bin/python3 /srv/knowledgecenter/app/deploy/backup.py --scheduled
+User=root
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

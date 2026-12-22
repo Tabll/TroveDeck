@@ -1,0 +1,28 @@
+# Template only; no real token and no global client configuration changes.
+# Replace the URL below with your own TroveDeck HTTPS deployment.
+# Official config reference: https://learn.chatgpt.com/docs/extend/mcp
+[mcp_servers.knowledgecenter]
+url = "https://kb.example.com/mcp"
+bearer_token_env_var = "KB_MCP_TOKEN"
+startup_timeout_sec = 20
+tool_timeout_sec = 60
+enabled_tools = [
+  "kb_list_libraries",
+  "kb_search",
+  "kb_read_document",
+  "kb_read_chunk",
+  "kb_status",
+  "finance_list_books",
+  "finance_list_accounts",
+  "finance_list_transactions",
+  "finance_summarize",
+  "finance_get_transaction",
+  "todo_list_lists",
+  "todo_list_items",
+  "todo_get_item",
+  "todo_summary",
+  "todo_create_item",
+  "todo_update_item",
+  "todo_set_status",
+  "todo_add_note",
+]

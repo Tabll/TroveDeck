@@ -1,0 +1,401 @@
+package cn.tabll.knowledgecenter.core
+
+import androidx.compose.runtime.*
+import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+
+fun lifecycle(value: Obj) =
+    obj(
+        "document_id" to value.id,
+        "expected_hash" to value["content_hash"],
+        "expected_version" to value["lifecycle_version"],
+    )
+
+class DocumentsState(private val w: Workspace, private val scope: CoroutineScope) {
+    var items by mutableStateOf<List<Obj>>(emptyList())
+    var total by mutableIntStateOf(0)
+    var library by mutableStateOf("")
+    var trash by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var article by mutableStateOf<Obj?>(null)
+    var editor by mutableStateOf<Obj?>(null)
+    var editorKey by mutableStateOf("")
+        private set
+
+    var drafts by mutableStateOf<List<Obj>>(emptyList())
+    var versions by mutableStateOf<List<Obj>>(emptyList())
+    var comparison by mutableStateOf<Obj?>(null)
+    var saveStatus by mutableStateOf("")
+    var localBuffers by mutableStateOf<List<Obj>>(emptyList())
+    var saving by mutableStateOf(false)
+    var capture: (suspend () -> Pair<String, Int>)? = null
+    private var autosave: Job? = null
+    private var maximumWait: Job? = null
+    private var changes = 0L
+    private val mutex = Mutex()
+    private val localMutex = Mutex()
+    private var pendingSave: Obj? = null
+    private val backupName
+        get() = "article-buffer:" + w.accountScope
+
+    fun clear() {
+        capture = null
+        autosave?.cancel()
+        maximumWait?.cancel()
+        editor = null
+        article = null
+        items = emptyList()
+        drafts = emptyList()
+        versions = emptyList()
+        comparison = null
+        pendingSave = null
+        localBuffers = emptyList()
+        library = ""
+        query = ""
+        trash = false
+        total = 0
+        editorKey = UUID.randomUUID().toString()
+    }
+
+    suspend fun reload(more: Boolean = false) {
+        val context = "${library}|${trash}|${query}"
+        val input =
+            obj("limit" to 50, "offset" to if (more) items.size else 0).let {
+                if (library.isNotEmpty()) it.with("library_id" to library) else it
+            }
+        val result = w.api.query(if (trash) "kb_list_trash" else "kb_list_documents", input)
+        if (context != "${library}|${trash}|${query}") return
+        items = (if (more) items else emptyList()) + result.items()
+        total = result.int("total")
+    }
+
+    fun open(value: Obj) = w.task {
+        article = null
+        versions = emptyList()
+        comparison = null
+        val path = value.str("source_path").substringAfterLast('.').lowercase()
+        if (path in listOf("html", "htm", "md", "txt"))
+            article = w.api.query("kb_read_article", obj("document_id" to value.id))
+        else {
+            val result = w.api.query("kb_read_document", obj("document_id" to value.id))
+            article =
+                value.with(
+                    "body" to result.items().joinToString("\n\n") { it.str("text") },
+                    "format" to "text",
+                    "editable" to false,
+                    "parsed_preview" to true,
+                    "preview_cursor" to result["next_cursor"],
+                    "preview_revision" to result["revision"],
+                )
+        }
+    }
+
+    fun moreArticle() = w.task {
+        val value = article ?: return@task
+        val result =
+            w.api.query(
+                "kb_read_document",
+                obj(
+                    "document_id" to value.id,
+                    "revision" to value["preview_revision"],
+                    "cursor" to value["preview_cursor"],
+                ),
+            )
+        if (article?.id == value.id && article?.get("preview_cursor") == value["preview_cursor"])
+            article =
+                value.with(
+                    "body" to
+                        (value.str("body") +
+                            "\n\n" +
+                            result.items().joinToString("\n\n") { it.str("text") }),
+                    "preview_cursor" to result["next_cursor"],
+                )
+    }
+
+    fun edit(value: Obj? = null) {
+        capture = null
+        require(w.libraries.isNotEmpty()) { "请先创建资料库" }
+        autosave?.cancel()
+        maximumWait?.cancel()
+        changes = 0
+        pendingSave = null
+        editorKey = UUID.randomUUID().toString()
+        editor =
+            obj(
+                "draft_id" to UUID.randomUUID().toString(),
+                "account_id" to w.account,
+                "library_id" to
+                    (value?.str("library_id") ?: library.ifEmpty { w.libraries.first().id }),
+                "document_id" to value?.id,
+                "title" to (value?.str("title") ?: ""),
+                "body" to (value?.str("body") ?: ""),
+                "format" to (value?.str("format") ?: "html"),
+                "source_url" to (value?.str("source_url") ?: ""),
+                "search_enabled" to (value?.bool("search_enabled") ?: true),
+                "base_hash" to value?.get("content_hash"),
+                "base_version" to value?.get("lifecycle_version"),
+                "expected_version" to 0,
+            )
+        saveStatus = "私人草稿 · 编辑后自动保存"
+    }
+
+    fun change(vararg fields: Pair<String, Any?>) {
+        val current = editor ?: return
+        if (saving) return
+        editor = current.with(*fields)
+        changes++
+        saveStatus = "正在保存草稿…"
+        scope.launch {
+            try {
+                persist()
+            } catch (e: Exception) {
+                saveStatus = "本机保存未完成：${e.message}"
+            }
+        }
+        autosave?.cancel()
+        autosave = scope.launch {
+            delay(900)
+            try {
+                do {
+                    save()
+                } while (saveStatus == "有新改动待保存")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                saveStatus = "保存在本机，尚未同步：${e.message}"
+            }
+        }
+        if (maximumWait?.isActive != true) {
+            val token = editorKey
+            maximumWait = scope.launch {
+                delay(5000)
+                if (token == editorKey && !saveStatus.startsWith("草稿已保存")) {
+                    autosave?.cancelAndJoin()
+                    try {
+                        do {
+                            save()
+                        } while (saveStatus == "有新改动待保存")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        saveStatus = "保存在本机，尚未同步：${e.message}"
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun persist() = localMutex.withLock {
+        val content = editor ?: return@withLock
+        val name = backupName
+        val account = w.api.scope
+        val buffer = obj("editor" to content, "pending" to pendingSave)
+        withContext(Dispatchers.IO) {
+            if (account == w.api.scope) {
+                val entries =
+                    readBuffers(name).filterNot {
+                        it.child("editor").str("draft_id") == content.str("draft_id")
+                    } + buffer
+                val data = obj("items" to entries).toString().toByteArray()
+                require(data.size <= 32 * 1024 * 1024) { "本机草稿缓存已满，请发布或清理旧草稿后重试" }
+                w.privateStore.write(name, data)
+            }
+        }
+    }
+
+    private fun readBuffers(name: String): List<Obj> {
+        val value =
+            w.privateStore.read(name)?.let {
+                wire.parseToJsonElement(it.decodeToString()).jsonObject
+            } ?: return emptyList()
+        return if (value.containsKey("editor")) listOf(value) else value.items()
+    }
+
+    suspend fun removeLocal(id: String) = localMutex.withLock {
+        val name = backupName
+        localBuffers =
+            withContext(Dispatchers.IO) {
+                readBuffers(name)
+                    .filterNot { it.child("editor").str("draft_id") == id }
+                    .also {
+                        w.privateStore.write(name, obj("items" to it).toString().toByteArray())
+                    }
+            }
+    }
+
+    suspend fun save() = mutex.withLock {
+        val token = editorKey
+        val account = w.api.scope
+        if (editor == null) return@withLock
+        // A lost response must be reconciled with the identical payload/key before newer edits are
+        // sent.
+        val payload = pendingSave ?: editor!!
+        pendingSave = payload
+        persist()
+        val result = w.api.command("article_save_draft", payload)
+        if (token != editorKey || account != w.api.scope) return@withLock
+        editor = editor?.with("expected_version" to result.int("version"))
+        pendingSave = null
+        persist()
+        saveStatus =
+            if (editor == payload.with("expected_version" to result.int("version")))
+                "草稿已保存 · ${timestamp(result.str("updated_at"), w.timezone)}"
+            else "有新改动待保存"
+    }
+
+    fun saveNow() = w.task {
+        autosave?.cancelAndJoin()
+        save()
+        if (saveStatus == "有新改动待保存") save()
+    }
+
+    private suspend fun captureLatest(): Int {
+        val captured = capture?.invoke() ?: return 0
+        editor = editor?.with("body" to captured.first)
+        return captured.second
+    }
+
+    fun closeEditor() = w.task {
+        captureLatest()
+        maximumWait?.cancelAndJoin()
+        autosave?.cancelAndJoin()
+        persist()
+        editor = null
+        editorKey = UUID.randomUUID().toString()
+        loadDrafts()
+    }
+
+    fun publish() = w.task {
+        require(captureLatest() == 0) { "请等待图片归档完成或移除失败图片" }
+        maximumWait?.cancelAndJoin()
+        autosave?.cancelAndJoin()
+        saving = true
+        try {
+            save()
+            if (saveStatus == "有新改动待保存") save()
+            val value = editor ?: return@task
+            val result =
+                w.api.command(
+                    "kb_publish_draft",
+                    obj(
+                        "draft_id" to value.str("draft_id"),
+                        "account_id" to w.account,
+                        "expected_version" to value.int("expected_version"),
+                    ),
+                )
+            removeLocal(value.str("draft_id"))
+            pendingSave = null
+            editor = null
+            editorKey = UUID.randomUUID().toString()
+            article =
+                w.api.query("kb_read_article", obj("document_id" to result.child("document").id))
+            reload()
+            w.notice = "文章已发布，新版本已保留"
+        } finally {
+            saving = false
+        }
+    }
+
+    suspend fun loadDrafts() {
+        val name = backupName
+        localBuffers = withContext(Dispatchers.IO) { readBuffers(name).reversed() }
+        try {
+            drafts = w.api.query("article_list_drafts", obj("limit" to 30)).items()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            w.error = "服务器草稿暂不可读，本机备份仍可恢复：${e.message}"
+        }
+    }
+
+    fun recoverLocal(data: Obj) {
+        val value = data.child("editor")
+        require(value.str("account_id") == w.account) { "草稿不属于当前账户" }
+        autosave?.cancel()
+        maximumWait?.cancel()
+        editor = value
+        pendingSave = data["pending"] as? Obj
+        editorKey = UUID.randomUUID().toString()
+        saveStatus = "已恢复本机草稿，请核对后同步"
+    }
+
+    fun openDraft(id: String) = w.task {
+        val value =
+            w.api.query("article_read_draft", obj("draft_id" to id, "account_id" to w.account))
+        autosave?.cancel()
+        maximumWait?.cancel()
+        pendingSave = null
+        editorKey = UUID.randomUUID().toString()
+        editor =
+            obj(
+                "draft_id" to id,
+                "account_id" to w.account,
+                "library_id" to value["library_id"],
+                "document_id" to value["document_id"],
+                "title" to value["title"],
+                "body" to value["body"],
+                "format" to value["format"],
+                "source_url" to value["source_url"],
+                "base_hash" to value["base_hash"],
+                "base_version" to value["base_version"],
+                "expected_version" to value["version"],
+                "parent_id" to value["parent_id"],
+                "search_enabled" to value["search_enabled"],
+            )
+        saveStatus = if (value.bool("base_changed")) "原文已有新版本；内容保留，发布时会核对冲突" else "已恢复私人草稿"
+    }
+
+    fun lifecycleAction(value: Obj, operation: String) = w.task {
+        w.api.command(
+            operation,
+            lifecycle(value).let {
+                if (operation == "kb_purge_document") it.with("confirmed" to true) else it
+            },
+        )
+        article = null
+        reload()
+    }
+
+    fun discardDraft(value: Obj) = w.task {
+        w.api.command(
+            "article_discard_draft",
+            obj(
+                "draft_id" to value.id,
+                "account_id" to w.account,
+                "library_id" to value.str("library_id"),
+                "expected_version" to value.int("version"),
+            ),
+        )
+        removeLocal(value.id)
+        loadDrafts()
+    }
+
+    fun loadVersions() = w.task {
+        val id = article?.id ?: return@task
+        versions =
+            w.api.query("kb_list_source_versions", obj("document_id" to id, "limit" to 100)).items()
+    }
+
+    fun compare(id: String) = w.task {
+        comparison =
+            w.api.query(
+                "kb_compare_source_versions",
+                obj("document_id" to article?.id, "before" to id, "after" to "current"),
+            )
+    }
+
+    fun restoreVersion(id: String) = w.task {
+        val doc = comparison?.child("document") ?: article ?: return@task
+        w.api.command(
+            "kb_restore_source_version",
+            lifecycle(doc).with("version_id" to id, "confirmed" to true),
+        )
+        article = w.api.query("kb_read_article", obj("document_id" to doc.id))
+        comparison = null
+        loadVersions()
+        reload()
+    }
+}
