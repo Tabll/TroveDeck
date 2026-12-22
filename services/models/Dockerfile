@@ -1,4 +1,4 @@
-FROM python:3.14.8-slim-bookworm
+FROM python:3.15.2-slim-bookworm
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 COPY services/models/requirements.txt services/models/constraints.txt ./
