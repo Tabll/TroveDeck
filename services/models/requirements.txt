@@ -1,5 +1,5 @@
 torch @ https://download.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl#sha256=35103e180214793207f95d7e12e100ecba3ace6f5fb37e1fcefbb07e096ed180
-transformers==5.19.0
-fastapi==0.143.0
-uvicorn==0.54.0
-sentencepiece==0.2.2
+transformers==5.27.1
+fastapi==0.168.3
+uvicorn==0.58.0
+sentencepiece==0.2.3
