@@ -404,7 +404,7 @@ private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
                 Icon(if (details) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
             }
             work.forEach { block ->
-                if (block.str("state") == "pending" || details) {
+                if (block.str("state") in setOf("pending", "unknown") || details) {
                     if (block.str("kind") == "tool") ToolCard(w, block)
                     else {
                         Caption(if (block.str("kind") == "reasoning") "思考摘要" else "工具参数")
@@ -443,6 +443,8 @@ private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
                 Caption("正在组织回答…")
             }
         }
+        if (run.str("notice").isNotEmpty())
+            Caption(run.str("notice"))
         if (run.str("error").isNotEmpty())
             Text(run.str("error"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         FlowRow(verticalArrangement = Arrangement.Center) {
@@ -506,10 +508,25 @@ private fun stateName(state: String) =
         "completed" to "已完成",
         "failed" to "未完成",
         "canceled" to "已停止",
+        "interrupted" to "已中断",
+        "proposed" to "准备调用",
+        "pending" to "等待审批",
+        "approved" to "已允许",
+        "executing" to "正在调用",
+        "denied" to "已拒绝",
+        "expired" to "已过期",
+        "unknown" to "结果待核对",
     )[state] ?: state
 
 @Composable
 private fun ToolCard(w: Workspace, value: Obj) {
+    val preview = value.child("preview")
+    val state = value.str("state")
+    val label = preview.str("label").ifBlank { preview.str("summary").ifBlank { value.str("name") } }
+    val risk = preview.str("risk")
+    val targets = preview.items("targets")
+    val diffBlocks = preview.child("diff").items("blocks").filter { it.str("kind") != "equal" }
+    val expiresAt = value.str("approval_expires_at")
     OutlinedCard(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         colors =
@@ -524,16 +541,45 @@ private fun ToolCard(w: Workspace, value: Obj) {
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(value.str("name"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Caption(stateName(state))
             }
-            Spacer(Modifier.height(8.dp))
-            Caption(value.child("preview").str("summary").ifBlank { value.str("state") })
+            if (risk.isNotEmpty() && state == "pending") {
+                Spacer(Modifier.height(8.dp))
+                Text(risk, fontSize = 13.sp)
+            }
+            if (targets.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                targets.forEach { target ->
+                    Caption("• ${target.str("title").ifBlank { target.id }}")
+                }
+            }
+            if (diffBlocks.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                diffBlocks.take(10).forEach { block ->
+                    block.strings("before").forEach {
+                        Text("− $it", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    block.strings("after").forEach {
+                        Text("+ $it", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (expiresAt.isNotEmpty() && state == "pending") {
+                Spacer(Modifier.height(6.dp))
+                Caption("仅允许这一次操作 · 有效期至 ${timestamp(expiresAt, w.timezone)}")
+            }
             Text(
                 value["arguments"]?.toString().orEmpty(),
                 fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
-            if (value.str("state") == "pending")
+            if (state == "pending")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { w.assistant.approve(value, false) },
@@ -542,9 +588,15 @@ private fun ToolCard(w: Workspace, value: Obj) {
                         Text("拒绝")
                     }
                     Button(onClick = { w.assistant.approve(value, true) }, enabled = w.busy == 0) {
-                        Text("允许本次操作")
+                        Text(if (value.str("name").contains("purge")) "允许彻底删除" else "允许本次操作")
                     }
                 }
+            if (state == "unknown")
+                Text(
+                    "操作可能已经生效。请到对应服务核对结果，不要直接重复执行。",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp,
+                )
         }
     }
 }
@@ -588,21 +640,34 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                     { a.reasoning = it },
                 )
                 SectionLabel("工具范围")
+                val restrictedScope = a.sourceScope.str("mode") != "all"
                 listOf(
                         "knowledge" to "文档知识库",
                         "todos" to "待办",
                         "finance" to "账本",
                         "calendar" to "日历",
+                        "secret_metadata" to "凭据目录（无明文）",
                     )
                     .forEach { (id, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 id in a.modules,
                                 { a.modules = if (it) a.modules + id else a.modules - id },
+                                enabled = !restrictedScope || id in setOf("knowledge", "todos"),
                             )
                             Text(label)
                         }
                     }
+                if (a.webAvailable) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            "web" in a.modules && !restrictedScope,
+                            { a.modules = if (it) a.modules + "web" else a.modules - "web" },
+                            enabled = !restrictedScope,
+                        )
+                        Text(if (restrictedScope) "联网搜索与网页读取（指定资料时不联网）" else "联网搜索与网页读取")
+                    }
+                }
                 w.connections
                     .filter { it.str("kind") == "mcp" && it.bool("enabled") }
                     .forEach { tool ->
@@ -789,8 +854,10 @@ private fun ArtifactsPanel(w: Workspace) {
                     w.task {
                         detail = w.api.call("assistant/artifacts/${value.id}")
                         val document = detail!!.str("kind") == "document"
+                        val lockedLibrary = detail!!.child("payload").str("library_id")
                         destination =
-                            (if (document) w.libraries else w.lists).firstOrNull()?.id.orEmpty()
+                            if (document && lockedLibrary.isNotEmpty()) lockedLibrary
+                            else (if (document) w.libraries else w.lists).firstOrNull()?.id.orEmpty()
                         selected = detail!!.child("payload").items().indices.toSet()
                     }
                 }
@@ -805,12 +872,33 @@ private fun ArtifactsPanel(w: Workspace) {
         val payload = value.child("payload")
         val document = value.str("kind") == "document"
         val proposed = value.str("state") == "proposed"
+        val conflict = value.str("conflict")
+        val sourceUnavailable = value.bool("source_unavailable")
+        val diffTruncated = value.child("diff").bool("truncated")
+        val expired =
+            runCatching {
+                    java.time.Instant.parse(value.str("expires_at")) <= java.time.Instant.now()
+                }
+                .getOrDefault(false)
+        val canAdopt =
+            proposed && conflict.isEmpty() && !sourceUnavailable && !diffTruncated && !expired
+        val editingDocument = document && payload.str("document_id").isNotEmpty()
         AlertDialog(
             onDismissRequest = { detail = null },
             title = { Text(value.str("title")) },
             text = {
                 Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
                     Caption(if (proposed) "请审阅内容并选择保存位置。" else "这份成果已经处理。")
+                    if (proposed && (conflict.isNotEmpty() || sourceUnavailable || expired)) {
+                        Text(
+                            conflict.ifEmpty {
+                                if (expired) "此提案已超过 7 天有效期，请重新生成。"
+                                else "部分来源已不可访问，请重新生成提案。"
+                            },
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 13.sp,
+                        )
+                    }
                     if (document) {
                         ContentView(
                             w,
@@ -859,7 +947,7 @@ private fun ArtifactsPanel(w: Workspace) {
                                 }
                             }
                         }
-                    if (proposed)
+                    if (proposed && !editingDocument)
                         Choice(
                             if (document) "保存资料库" else "待办清单",
                             destination,
@@ -875,14 +963,43 @@ private fun ArtifactsPanel(w: Workspace) {
                     TextButton(
                         onClick = { confirmation = true },
                         enabled =
-                            destination.isNotEmpty() &&
+                            canAdopt &&
+                                destination.isNotEmpty() &&
                                 (document || selected.isNotEmpty()) &&
                                 w.busy == 0,
                     ) {
                         Text(if (document) "保存为草稿" else "创建待办")
                     }
             },
-            dismissButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (proposed)
+                        TextButton(
+                            onClick = {
+                                w.task {
+                                    w.api.call(
+                                        "assistant/artifacts/${value.id}/decision",
+                                        "POST",
+                                        obj(
+                                            "expected_version" to value.int("version"),
+                                            "fingerprint" to value.str("fingerprint"),
+                                            "confirmed" to false,
+                                            "operation" to "reject",
+                                        ),
+                                        idempotent = true,
+                                    )
+                                    w.assistant.loadArtifacts()
+                                    detail = null
+                                    w.notice = "已拒绝提案"
+                                }
+                            },
+                            enabled = w.busy == 0,
+                        ) {
+                            Text("拒绝提案")
+                        }
+                    TextButton(onClick = { detail = null }) { Text("关闭") }
+                }
+            },
         )
         if (confirmation)
             ConfirmDialog(

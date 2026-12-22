@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import hashlib
 import json
 import threading
 import time
@@ -16,7 +17,7 @@ from . import assistant_config as catalog
 from . import assistant_images as images
 from . import assistant_mcp as remote
 from . import assistant_providers as providers
-from .actions import invoke
+from .actions import invoke, registry
 from .assistant_tools import (
     MODULES,
     bounded_result,
@@ -56,8 +57,41 @@ relaunch = set()
 stopping = False
 DELTA_FLUSH_SECONDS = 0.12
 DELTA_FLUSH_CHARS = 128
+MAX_ROUNDS = 12
+MAX_PARALLEL_READS = 4
+RECOVERABLE_TOOL_ERRORS = {
+    "tool_arguments_invalid",
+    "invalid_web_url",
+    "mcp_arguments_invalid",
+    "not_found",
+    "version_conflict",
+    "format_changed",
+    "preview_too_large",
+}
 _subscriber_lock = threading.Lock()
 _subscribers: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Event]]] = {}
+_slot_waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
+
+
+def notify_slots():
+    with _subscriber_lock:
+        targets = list(_slot_waiters)
+    for loop, wake in targets:
+        if not loop.is_closed():
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(wake.set)
+
+
+@contextmanager
+def subscribe_slots():
+    entry = (asyncio.get_running_loop(), asyncio.Event())
+    with _subscriber_lock:
+        _slot_waiters.add(entry)
+    try:
+        yield entry[1]
+    finally:
+        with _subscriber_lock:
+            _slot_waiters.discard(entry)
 
 
 def notify(run_id: str):
@@ -91,11 +125,14 @@ def _notify_committed(session):
     if run_ids:
         for run_id in run_ids:
             notify(run_id)
+    if session.info.pop("kc_notify_slots", False):
+        notify_slots()
 
 
 @sa_event.listens_for(Session, "after_rollback")
 def _clear_uncommitted(session):
     session.info.pop("kc_notify_runs", None)
+    session.info.pop("kc_notify_slots", None)
 
 
 def owned_conversation(db, actor, conversation_id, lock=False):
@@ -424,8 +461,11 @@ def claim_run(run_id):
 
 @asynccontextmanager
 async def execution_slot(run_id):
-    while (claimed := await asyncio.to_thread(claim_run, run_id)) is None:
-        await asyncio.sleep(.3)
+    with subscribe_slots() as wake:
+        while (claimed := await asyncio.to_thread(claim_run, run_id)) is None:
+            wake.clear()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), timeout=0.5)
     yield claimed
 
 
@@ -460,6 +500,7 @@ def finish_run(run_id, state, message=None, error_code=None):
             run.context_info = {**run.context_info, "state": "failed"}
             emit(db, run, "context", run.context_info)
         run.generation += 1
+        db.info["kc_notify_slots"] = True
         emit(
             db, run, "status", {"state": state, "error": message, "finished_at": run.finished_at.isoformat()}
         )
@@ -469,7 +510,11 @@ def model_history(run_id, prepared=None):
     if prepared is None:
         from .assistant_context import prepare_snapshot
         run = snapshot(run_id)
-        prepared = prepare_snapshot(run_id, catalog.get_connection(run.connection_id), internal_tools(run.modules, run.source_scope))
+        prepared = prepare_snapshot(
+            run_id,
+            catalog.get_connection(run.connection_id),
+            internal_tools(run.modules, run.source_scope, expanded_groups=(run.context_info or {}).get("tool_groups")),
+        )
         if prepared.get("compact"):
             raise Problem("compaction_required", "需要先整理上下文", 409)
     with transaction() as db:
@@ -478,8 +523,8 @@ def model_history(run_id, prepared=None):
         assert_fresh(db, run)
         history = prepared["history"]
         run.round_count += 1
-        if run.round_count > 8:
-            raise Problem("step_limit", "已达到本次 8 轮模型调用上限，请核对结果后继续提问", 409)
+        if run.round_count > MAX_ROUNDS:
+            raise Problem("step_limit", f"已达到本次 {MAX_ROUNDS} 轮模型调用上限，请核对结果后继续提问", 409)
         usage = AssistantUsage(
             id=uid(),
             run_id=run.id,
@@ -563,28 +608,90 @@ def save_response(run_id, message, tools, round_number):
         used = set(
             db.scalars(select(AssistantToolCall.provider_id).where(AssistantToolCall.run_id == run.id))
         )
+        prior_validation_errors = db.scalar(
+            select(func.count())
+            .select_from(AssistantToolCall)
+            .where(AssistantToolCall.run_id == run.id, AssistantToolCall.state == "failed")
+        )
         for index, value in enumerate(message["tool_calls"]):
             tool = by_name.get(value["name"])
             if not tool or value["id"] in used:
                 raise Problem("tool_forbidden", "模型请求了未授权或重复的工具，未执行", 403)
-            arguments = json.loads(value["arguments"])
-            if tool["source"] == "internal":
-                arguments = validate_arguments(tool["name"], arguments)
-                preview = preview_targets(db, run, tool["name"], arguments)
-            elif tool.get("web"):
-                from .assistant_web import validate
-                arguments = validate(tool["name"], arguments)
-                preview = {"label": tool["label"], "targets": [],
-                    "risk": "将向系统配置的联网服务发送以下搜索词或网址。成功取得非空结果计 1 次，结果不明会保留预占。不要发送隐私或密钥。"}
-            else:
-                remote.validate_external(tool, arguments)
-                preview = {
-                    "label": tool["label"],
-                    "targets": [],
-                    "risk": "将把下面的参数发送给此外部 MCP，并可能修改外部数据。请核对内容和服务。",
-                    "original_name": tool["original_name"],
+            used.add(value["id"])
+            stream_key = f"{round_number}:tool:{value.get('index', index)}"
+            raw_args = {}
+            try:
+                raw_args = json.loads(value["arguments"])
+                if not isinstance(raw_args, dict):
+                    raise Problem("tool_arguments_invalid", "工具参数必须是 JSON 对象，未执行", 422)
+                if tool["source"] == "internal":
+                    arguments = validate_arguments(tool["name"], raw_args)
+                    preview = preview_targets(db, run, tool["name"], arguments)
+                elif tool.get("web"):
+                    from .assistant_web import validate
+                    arguments = validate(tool["name"], raw_args)
+                    preview = {"label": tool["label"], "targets": [],
+                        "risk": "将向系统配置的联网服务发送以下搜索词或网址。成功取得非空结果计 1 次，结果不明会保留预占。不要发送隐私或密钥。"}
+                else:
+                    arguments = raw_args
+                    remote.validate_external(tool, arguments)
+                    preview = {
+                        "label": tool["label"],
+                        "targets": [],
+                        "risk": "将把下面的参数发送给此外部 MCP，并可能修改外部数据。请核对内容和服务。",
+                        "original_name": tool["original_name"],
+                    }
+            except ValueError:
+                error = Problem("tool_arguments_invalid", "工具参数不是有效 JSON，未执行", 422)
+                if prior_validation_errors >= 4:
+                    raise error from None
+                prior_validation_errors += 1
+                failed = AssistantToolCall(
+                    id=uid(),
+                    run_id=run.id,
+                    ordinal=ordinal + index + 1,
+                    provider_id=value["id"],
+                    name=tool["name"],
+                    source=tool["source"],
+                    connection_version=tool.get("connection_version"),
+                    schema_hash=tool["schema_hash"],
+                    arguments={},
+                    preview={"label": tool["label"], "targets": [], "risk": "", "stream_key": stream_key, "approval": tool["approval"], "validation_error": True},
+                    fingerprint=fingerprint([tool["name"], {}, tool["schema_hash"], tool.get("connection_version")]),
+                    state="failed",
+                )
+                db.add(failed)
+                complete_call(db, run, failed, {"error": error.message, "code": error.code, "notice": "参数校验未通过，未执行任何写入。请按参数定义修正后重试。"}, "failed")
+                continue
+            except Problem as error:
+                if error.code not in RECOVERABLE_TOOL_ERRORS or prior_validation_errors >= 4:
+                    raise
+                prior_validation_errors += 1
+                safe_args = raw_args if isinstance(raw_args, dict) else {}
+                failed = AssistantToolCall(
+                    id=uid(),
+                    run_id=run.id,
+                    ordinal=ordinal + index + 1,
+                    provider_id=value["id"],
+                    name=tool["name"],
+                    source=tool["source"],
+                    connection_version=tool.get("connection_version"),
+                    schema_hash=tool["schema_hash"],
+                    arguments=safe_args,
+                    preview={"label": tool["label"], "targets": [], "risk": "", "stream_key": stream_key, "approval": tool["approval"], "validation_error": True},
+                    fingerprint=fingerprint([tool["name"], safe_args, tool["schema_hash"], tool.get("connection_version")]),
+                    state="failed",
+                )
+                db.add(failed)
+                payload = {
+                    "error": error.message,
+                    "code": error.code,
+                    **({"fields": error.details["fields"]} if error.details.get("fields") else {}),
+                    "notice": "参数或目标校验未通过，未执行任何写入。请根据错误说明修正参数或重新读取后再试。",
                 }
-            preview["stream_key"] = f"{round_number}:tool:{value.get('index', index)}"
+                complete_call(db, run, failed, payload, "failed")
+                continue
+            preview["stream_key"] = stream_key
             preview["approval"] = tool["approval"]
             call = AssistantToolCall(
                 id=uid(),
@@ -607,23 +714,56 @@ def save_response(run_id, message, tools, round_number):
 
 
 def next_call(run_id):
+    batch = next_call_batch(run_id)
+    return batch[0] if batch else None
+
+
+def next_call_batch(run_id):
     with transaction() as db:
         run = checked_run(db, run_id)
-        call = db.scalar(
-            select(AssistantToolCall)
-            .where(
-                AssistantToolCall.run_id == run.id,
-                AssistantToolCall.state.in_(["proposed", "pending", "approved"]),
+        rows = list(
+            db.scalars(
+                select(AssistantToolCall)
+                .where(
+                    AssistantToolCall.run_id == run.id,
+                    AssistantToolCall.state.in_(["proposed", "pending", "approved"]),
+                )
+                .order_by(AssistantToolCall.ordinal)
+                .limit(MAX_PARALLEL_READS)
             )
-            .order_by(AssistantToolCall.ordinal)
-            .limit(1)
         )
-        if call and call.preview["approval"] and call.state == "proposed":
-            call.state, call.approval_expires_at = "pending", now() + timedelta(minutes=15)
+        if not rows:
+            return []
+        first = rows[0]
+        if first.preview["approval"] and first.state == "proposed":
+            first.state, first.approval_expires_at = "pending", now() + timedelta(minutes=15)
             run.state = "awaiting_approval"
-            emit(db, run, "tool", public_tool(call))
+            db.info["kc_notify_slots"] = True
+            emit(db, run, "tool", public_tool(first))
             emit(db, run, "status", {"state": run.state})
-        return call
+            return [first]
+        if (
+            first.source != "internal"
+            or first.preview["approval"]
+            or first.state != "proposed"
+            or first.name == "assistant_load_tools"
+            or (first.name in registry and registry[first.name].write)
+        ):
+            return [first]
+        batch = []
+        for row in rows:
+            if (
+                row.source == "internal"
+                and not row.preview["approval"]
+                and row.state == "proposed"
+                and row.name != "assistant_load_tools"
+                and row.name in registry
+                and not registry[row.name].write
+            ):
+                batch.append(row)
+            else:
+                break
+        return batch
 
 
 def complete_call(db, run, call, result, state="completed"):
@@ -719,7 +859,18 @@ def internal_call(run_id, call_id):
             != call.fingerprint
         ):
             raise Problem("approval_changed", "审批内容不匹配，未执行", 409)
-        tool = next((t for t in internal_tools(run.modules, run.source_scope) if t["name"] == call.name), None)
+        tool = next(
+            (
+                t
+                for t in internal_tools(
+                    run.modules,
+                    run.source_scope,
+                    expanded_groups=(run.context_info or {}).get("tool_groups"),
+                )
+                if t["name"] == call.name
+            ),
+            None,
+        )
         if not tool or tool["schema_hash"] != call.schema_hash:
             raise Problem("tool_changed", "工具定义已变化，请重新发起请求", 409)
         # Metadata reads use the separate vault role; no assistant tool can read plaintext.
@@ -788,11 +939,73 @@ def check_external_dispatch(run_id, call_id):
         raise Problem("external_not_dispatched", "授权或执行状态已变化，未调用外部工具", 409) from None
 
 
+def _prepare_read_specs(run_id, call_ids):
+    specs = []
+    with transaction() as db:
+        run = checked_run(db, run_id)
+        available = {
+            t["name"]: t
+            for t in internal_tools(
+                run.modules,
+                run.source_scope,
+                expanded_groups=(run.context_info or {}).get("tool_groups"),
+            )
+        }
+        for call_id in call_ids:
+            call = db.get(AssistantToolCall, call_id, with_for_update=True)
+            if not call or call.state != "proposed" or call.preview["approval"]:
+                raise Problem("approval_required", "操作尚未得到审批", 403)
+            if fingerprint([call.name, call.arguments, call.schema_hash, call.connection_version]) != call.fingerprint:
+                raise Problem("approval_changed", "审批内容不匹配，未执行", 409)
+            tool = available.get(call.name)
+            if not tool or tool["schema_hash"] != call.schema_hash:
+                raise Problem("tool_changed", "工具定义已变化，请重新发起请求", 409)
+            actor = delegated_actor(db, run, call.name)
+            specs.append((call.id, call.name, copy.deepcopy(call.arguments), actor))
+    return specs
+
+
+def _execute_read_spec(spec):
+    call_id, name, arguments, actor = spec
+    try:
+        if name.startswith("secrets_"):
+            with transaction(vault=True) as vault_db:
+                return (call_id, name, actor, invoke(vault_db, actor, name, arguments), None)
+        with transaction(repeatable_read=name == "finance_statistics") as db:
+            return (call_id, name, actor, invoke(db, actor, name, arguments), None)
+    except Problem as error:
+        return (call_id, name, actor, None, error)
+    except Exception:
+        return (call_id, name, actor, None, Problem("tool_read_failed", "读取工具执行失败，请核对后重试", 500))
+
+
+def _commit_read_batch(run_id, outcomes):
+    from .assistant_sources import capture
+
+    with transaction() as db:
+        run = checked_run(db, run_id)
+        for call_id, name, actor, result, error in outcomes:
+            call = db.get(AssistantToolCall, call_id, with_for_update=True)
+            if not call or call.result is not None:
+                continue
+            if error is not None:
+                complete_call(db, run, call, {"error": error.message}, "failed")
+                continue
+            try:
+                captured = capture(db, run, name, result)
+            except Problem as cap_error:
+                complete_call(db, run, call, {"error": cap_error.message}, "failed")
+                continue
+            complete_call(db, run, call, captured)
+            audit(db, actor, "assistant.tool_completed", call.id, tool=name, approval_id=None)
+
+
 async def process_calls(run_id):
     while True:
-        call = await asyncio.to_thread(next_call, run_id)
-        if not call:
+        batch = await asyncio.to_thread(next_call_batch, run_id)
+        if not batch:
             return True
+        call = batch[0]
         if call.state == "pending":
             return False
         run = await asyncio.to_thread(snapshot, run_id)
@@ -802,6 +1015,11 @@ async def process_calls(run_id):
             version=run.connection_version,
             allow_disabled=run.model.get("probe", False),
         )
+        if len(batch) > 1:
+            specs = await asyncio.to_thread(_prepare_read_specs, run_id, [c.id for c in batch])
+            outcomes = await asyncio.gather(*(asyncio.to_thread(_execute_read_spec, spec) for spec in specs))
+            await asyncio.to_thread(_commit_read_batch, run_id, outcomes)
+            continue
         if call.source == "internal":
             try:
                 completed = await asyncio.to_thread(internal_call, run_id, call.id)
@@ -886,7 +1104,11 @@ async def execute(run_id):
                         version=run.connection_version,
                         allow_disabled=run.model.get("probe", False),
                     )
-                    tools = internal_tools(run.modules, run.source_scope)
+                    tools = internal_tools(
+                        run.modules,
+                        run.source_scope,
+                        expanded_groups=(run.context_info or {}).get("tool_groups"),
+                    )
                     if "web" in run.modules:
                         from .assistant_web import tools as web_tools
                         selected_web = run.model["web_connection"]
@@ -900,8 +1122,10 @@ async def execute(run_id):
                         )
                     if len(tools) > 100:
                         raise Problem("tool_limit", "所选工具超过 100 个，请缩小外部工具范围", 422)
+                    final_round = run.round_count + 1 >= MAX_ROUNDS
+                    effective_tools = [] if final_round else tools
                     from .assistant_context import prepare, suggest_memory
-                    prepared = await prepare(run_id, connection, tools)
+                    prepared = await prepare(run_id, connection, effective_tools)
                     if run.context_info.get("force_compact"):
                         refreshed = await asyncio.to_thread(snapshot, run_id)
                         message = "上下文已整理，原始消息仍保留；你保存的对话重点会原样带入后续请求。" if refreshed.context_info.get("compacted") else "当前上下文无需整理，原始消息和对话重点仍保留。"
@@ -911,17 +1135,29 @@ async def execute(run_id):
                         await asyncio.to_thread(finish_run, run_id, "completed")
                         return
                     history, round_number, usage_id, timezone = await asyncio.to_thread(model_history, run_id, prepared)
+                    if final_round:
+                        history = [
+                            *history,
+                            {
+                                "role": "user",
+                                "content": "系统提示：本次执行已达到工具调用轮次上限，请直接基于以上已取得的资料与工具结果给出完整总结；如有尚未完成的步骤请明确说明，供用户继续确认。",
+                            },
+                        ]
                     connection["user_timezone"] = timezone
+                    connection["turn_times"] = prepared.get("turn_times") or {}
+                    connection["cache_key"] = hashlib.sha256(
+                        f"{run.owner_id}:{run.conversation_id}".encode()
+                    ).hexdigest()[:32]
                     accumulator = providers.ResponseAccumulator(
                         connection["protocol"], connection["id"], model=connection["config"]["model"]
                     )
                     from .metering import reserve_assistant
-                    await asyncio.to_thread(reserve_assistant, run_id, usage_id, connection, history, tools, run.reasoning)
+                    await asyncio.to_thread(reserve_assistant, run_id, usage_id, connection, history, effective_tools, run.reasoning)
                     valid = False
                     pending, buffered_chars, last_flush, sent_first = [], 0, 0.0, False
                     try:
                         async for kind, payload in providers.stream_model(
-                            connection, history, tools, run.reasoning, accumulator
+                            connection, history, effective_tools, run.reasoning, accumulator
                         ):
                             if kind == "tool_delta":
                                 key, typ = f"{round_number}:tool:{payload['index']}", "tool_stream"
@@ -951,7 +1187,7 @@ async def execute(run_id):
                         raise
                     finally:
                         await asyncio.shield(asyncio.to_thread(save_usage, usage_id, accumulator, valid))
-                    await asyncio.to_thread(save_response, run_id, message, tools, round_number)
+                    await asyncio.to_thread(save_response, run_id, message, effective_tools, round_number)
                     if not message["tool_calls"]:
                         await suggest_memory(run_id, connection)
                         await asyncio.to_thread(finish_run, run_id, "completed")

@@ -32,7 +32,7 @@ class ReferenceTarget(Input):
     target_id: str
 
 
-@action("link_references", ReferenceTarget, "todo:read", mcp=False)
+@action("link_references", ReferenceTarget, "todo:read", mcp=False, description="查询指向指定文档、交易或凭据目录的反向关联待办与交易")
 def references(db, actor, data):
     target(db, actor, data.target_type, data.target_id)
     result = []
@@ -63,7 +63,7 @@ def references(db, actor, data):
     return {"items": result}
 
 
-@action("todo_from_document", TodoFromDocument, "todo:write", write=True, mcp=False)
+@action("todo_from_document", TodoFromDocument, "todo:write", write=True, mcp=False, description="从文档快速创建一条带文档关联的待办（需同时开放知识库权限）")
 def todo_from_document(db, actor, data):
     document = document_get(db, actor, data.document_id)
     item = create_item(
@@ -91,7 +91,7 @@ def target(db, actor, kind, item_id):
         return {"title": metadata(row)["name"], "page": "secrets"}
 
 
-@action("link_create", NewLink, "todo:write", write=True, mcp=False)
+@action("link_create", NewLink, "todo:write", write=True, mcp=False, description="为待办建立到文档、交易或凭据目录的关联（需对应模块读权限）")
 def create(db, actor, data):
     item = get_item(db, actor, data.todo_id, "todo:write", lock=True)
     target(db, actor, data.target_type, data.target_id)
@@ -108,7 +108,7 @@ def create(db, actor, data):
     return fields(row, "id", "todo_id", "target_type", "target_id")
 
 
-@action("link_list", TodoID, "todo:read", mcp=False)
+@action("link_list", TodoID, "todo:read", mcp=False, description="列出指定待办已关联的文档、交易与凭据目录")
 def list_links(db, actor, data):
     get_item(db, actor, data.item_id)
     result = []
@@ -121,7 +121,7 @@ def list_links(db, actor, data):
     return {"items": result}
 
 
-@action("link_delete", RemoveLink, "todo:write", write=True, mcp=False)
+@action("link_delete", RemoveLink, "todo:write", write=True, mcp=False, description="移除一条待办的跨模块关联")
 def delete(db, actor, data):
     row = db.get(Link, data.link_id)
     if not row:
@@ -137,7 +137,7 @@ class AttachmentInput(Input):
     expected_version: int
 
 
-@action("finance_attach_document", AttachmentInput, "finance:write", write=True, mcp=False)
+@action("finance_attach_document", AttachmentInput, "finance:write", write=True, mcp=False, description="将知识库文档作为凭证关联到账本交易，expected_version 为交易当前版本")
 def attach_document(db, actor, data):
     from .common import expected
     from .models import LedgerAttachment

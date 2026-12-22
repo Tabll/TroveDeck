@@ -50,16 +50,44 @@ def seal(owner, namespace, identity, value):
 def unseal(owner, namespace, identity, envelope, default=None):
     if not envelope:
         return default
+    return unseal_many(owner, namespace, [(identity, envelope)])[identity]
+
+
+def unseal_many(owner, namespace, items):
+    """Decrypt multiple envelopes for one owner in a single vault transaction, caching DEKs per call."""
+    if not items:
+        return {}
+    vault_ids = {env["vault"] for _, env in items if env}
+    if not vault_ids:
+        return {identity: None for identity, _ in items}
     with transaction(vault=True) as db:
-        vault = db.scalar(select(Vault).where(Vault.owner_id == owner, Vault.id == envelope["vault"]))
-        if not vault:
-            raise Problem("memory_key_unavailable", "记忆恢复密钥不可用", 503)
-        try:
-            return json.loads(AESGCM(unlock(db, vault, envelope["key"])).decrypt(
-                base64.b64decode(envelope["nonce"]), base64.b64decode(envelope["body"]),
-                aad("assistant_private", namespace, owner, identity, envelope["key"])))
-        except (InvalidTag, ValueError, KeyError):
-            raise Problem("memory_integrity", "记忆认证失败，未返回内容", 503) from None
+        vaults = {
+            row.id: row
+            for row in db.scalars(select(Vault).where(Vault.owner_id == owner, Vault.id.in_(vault_ids)))
+        }
+        keys = {}
+        results = {}
+        for identity, envelope in items:
+            if not envelope:
+                results[identity] = None
+                continue
+            vault = vaults.get(envelope.get("vault"))
+            if not vault:
+                raise Problem("memory_key_unavailable", "记忆恢复密钥不可用", 503)
+            cache_key = (vault.id, envelope.get("key"))
+            if cache_key not in keys:
+                keys[cache_key] = unlock(db, vault, envelope["key"])
+            try:
+                results[identity] = json.loads(
+                    AESGCM(keys[cache_key]).decrypt(
+                        base64.b64decode(envelope["nonce"]),
+                        base64.b64decode(envelope["body"]),
+                        aad("assistant_private", namespace, owner, identity, envelope["key"]),
+                    )
+                )
+            except (InvalidTag, ValueError, KeyError):
+                raise Problem("memory_integrity", "记忆认证失败，未返回内容", 503) from None
+        return results
 
 
 def preferences(db, owner):
@@ -105,17 +133,52 @@ def document_dependencies(db, owner, run_ids):
         for identity in identities}
 
 
-def documents_valid(db, owner, dependencies):
+def documents_valid(db, owner, dependencies, *, preloaded=None):
     if not dependencies:
         return True
+    if preloaded is not None:
+        return all(preloaded.get(doc_id) == expected_meta for doc_id, expected_meta in dependencies.items())
     rows = list(db.scalars(select(Document).join(Library).where(Document.id.in_(dependencies),
         Library.owner_id == owner, Document.search_enabled.is_(True), Document.deleted_at.is_(None))))
     return len(rows) == len(dependencies) and all({"lifecycle_version": row.lifecycle_version, "content_hash": row.content_hash} == dependencies[row.id] for row in rows)
 
 
-def valid_memory(db, row):
-    scope_allowed = not row.library_id or bool(db.scalar(select(Library.id).where(Library.id == row.library_id, Library.owner_id == row.owner_id)))
-    return row.state == "active" and scope_allowed and (not row.expires_at or row.expires_at > now()) and documents_valid(db, row.owner_id, row.dependencies)
+def _preload_dependencies(db, owner, rows):
+    library_ids = {row.library_id for row in rows if row.library_id}
+    owned_libraries = (
+        set(db.scalars(select(Library.id).where(Library.owner_id == owner, Library.id.in_(library_ids))))
+        if library_ids
+        else set()
+    )
+    doc_ids = {doc_id for row in rows for doc_id in (row.dependencies or {})}
+    doc_state = {}
+    if doc_ids:
+        for doc in db.scalars(
+            select(Document)
+            .join(Library)
+            .where(
+                Document.id.in_(doc_ids),
+                Library.owner_id == owner,
+                Document.search_enabled.is_(True),
+                Document.deleted_at.is_(None),
+            )
+        ):
+            doc_state[doc.id] = {"lifecycle_version": doc.lifecycle_version, "content_hash": doc.content_hash}
+    return owned_libraries, doc_state
+
+
+def valid_memory(db, row, *, owned_libraries=None, doc_state=None):
+    scope_allowed = not row.library_id or (
+        row.library_id in owned_libraries
+        if owned_libraries is not None
+        else bool(db.scalar(select(Library.id).where(Library.id == row.library_id, Library.owner_id == row.owner_id)))
+    )
+    return (
+        row.state == "active"
+        and scope_allowed
+        and (not row.expires_at or row.expires_at > now())
+        and documents_valid(db, row.owner_id, row.dependencies, preloaded=doc_state)
+    )
 
 
 def owned(db, owner, identity):
@@ -126,12 +189,18 @@ def owned(db, owner, identity):
     return row
 
 
-def public_memory(db, row):
+def public_memory(db, row, *, content=None, available=None, docs_ok=None):
     result = fields(row, "id", "state", "category", "library_id", "source_run_id", "source_conversation_id",
         "version", "expires_at", "created_at", "updated_at")
-    result["available"] = valid_memory(db, row)
+    result["available"] = valid_memory(db, row) if available is None else available
+    ok = documents_valid(db, row.owner_id, row.dependencies) if docs_ok is None else docs_ok
     # Withdrawn document evidence is never exposed via a derived memory either.
-    result["content"] = unseal(row.owner_id, "memory", row.id, row.envelope, "") if documents_valid(db, row.owner_id, row.dependencies) else "来源资料已变化或不可访问，请重新确认此记忆。"
+    if not ok:
+        result["content"] = "来源资料已变化或不可访问，请重新确认此记忆。"
+    elif content is not None:
+        result["content"] = content
+    else:
+        result["content"] = unseal(row.owner_id, "memory", row.id, row.envelope, "")
     return result
 
 
@@ -210,8 +279,25 @@ def list_memories(actor):
         pref = preferences(db, actor.user_id)
         rows = list(db.scalars(select(AssistantMemory).where(AssistantMemory.owner_id == actor.user_id,
             AssistantMemory.state.in_(["active", "pending"])).order_by(AssistantMemory.updated_at.desc())))
+        owned_libraries, doc_state = _preload_dependencies(db, actor.user_id, rows)
+        valid_docs = {row.id: documents_valid(db, actor.user_id, row.dependencies, preloaded=doc_state) for row in rows}
+        decrypted = unseal_many(
+            actor.user_id,
+            "memory",
+            [(row.id, row.envelope) for row in rows if valid_docs[row.id] and row.envelope],
+        )
+        items = [
+            public_memory(
+                db,
+                row,
+                content=decrypted.get(row.id, ""),
+                available=valid_memory(db, row, owned_libraries=owned_libraries, doc_state=doc_state),
+                docs_ok=valid_docs[row.id],
+            )
+            for row in rows
+        ]
         return {"settings": fields(pref, "enabled", "suggestions", "version", "epoch"), "allowed": policy(db).memory_allowed,
-            "items": [public_memory(db, row) for row in rows], "usage": totals(db, actor.user_id), "limits": limits(db, actor.user_id)}
+            "items": items, "usage": totals(db, actor.user_id), "limits": limits(db, actor.user_id)}
 
 
 def save(actor, data, key, identity=None):
@@ -304,18 +390,48 @@ def batch(actor, data, key):
         return idempotent(db, actor, "assistant.memories_batch", data.model_dump(mode="json"), key, execute)
 
 
+def query_terms(text):
+    """Overlapping Chinese 2-grams plus alphanumeric tokens to avoid parity-shift misses."""
+    lower = text.lower()
+    terms = set(re.findall(r"[a-z0-9_]{2,}", lower))
+    for run in re.findall(r"[\u4e00-\u9fff]+", lower):
+        if len(run) == 1:
+            terms.add(run)
+        else:
+            terms.update(run[i : i + 2] for i in range(len(run) - 1))
+    return terms
+
+
 def retrieve(db, owner, prompt, library_ids, use_memory):
     from .assistant_context import estimate
     pref = preferences(db, owner)
     if not use_memory or not pref.enabled or not policy(db).memory_allowed:
         return []
-    words = set(re.findall(r"[a-z0-9_]+|[\u4e00-\u9fff]{2}", prompt.lower()))
+    words = query_terms(prompt)
+    rows = list(
+        db.scalars(
+            select(AssistantMemory).where(
+                AssistantMemory.owner_id == owner, AssistantMemory.state == "active"
+            )
+        )
+    )
+    if not rows:
+        return []
+    owned_libraries, doc_state = _preload_dependencies(db, owner, rows)
+    eligible = [
+        row
+        for row in rows
+        if (not row.library_id or row.library_id in library_ids)
+        and valid_memory(db, row, owned_libraries=owned_libraries, doc_state=doc_state)
+    ]
+    if not eligible:
+        return []
+    decrypted = unseal_many(owner, "memory", [(row.id, row.envelope) for row in eligible if row.envelope])
     candidates = []
-    for row in db.scalars(select(AssistantMemory).where(AssistantMemory.owner_id == owner, AssistantMemory.state == "active")):
-        if (row.library_id and row.library_id not in library_ids) or not valid_memory(db, row):
-            continue
-        content = unseal(owner, "memory", row.id, row.envelope, "")
-        score = sum(word in content.lower() for word in words) + (2 if row.category in {"preference", "convention"} else 0)
+    for row in eligible:
+        content = decrypted.get(row.id) or ""
+        lower_content = content.lower()
+        score = sum(word in lower_content for word in words) + (2 if row.category in {"preference", "convention"} else 0)
         if score or row.library_id:
             candidates.append((score, row.updated_at, {"id": row.id, "version": row.version, "content": content}))
     selected = []

@@ -112,9 +112,21 @@ fun applyEvent(run: Obj, event: Obj): Obj {
                 .indexOfFirst { it.id == payload.id }
                 .takeIf { it >= 0 }
                 ?.let { blocks[it] = blocks[it].with("progress" to payload) }
-        "context",
-        "memory" -> result = result.with(event.str("kind") to payload)
-        "sources" -> result = result.with("sources" to payload["items"])
+        "context" -> result = result.with("context_info" to payload)
+        "memory" -> result = result.with("memory_candidate" to payload)
+        "notice" -> result = result.with("notice" to payload["message"])
+        "sources" -> {
+            val merged = LinkedHashMap<String, Obj>()
+            run.items("sources").forEach { merged[it.id] = it }
+            payload.items("items").forEach { merged[it.id] = it }
+            result = result.with("sources" to merged.values.toList())
+        }
+        "artifact" -> {
+            val items = run.items("artifacts").toMutableList()
+            val index = items.indexOfFirst { it.id == payload.id }
+            if (index < 0) items += payload else items[index] = payload
+            result = result.with("artifacts" to items)
+        }
     }
     return result.with("event_seq" to seq, "blocks" to blocks)
 }

@@ -3,10 +3,51 @@
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .assistant_network import client_for
 from .common import Problem
+
+ALLOWED_PROVIDER_ERRORS = {
+    "rate_limit_exceeded": ("provider_rate_limit", "模型服务请求过于频繁或触发限流，请稍后再试"),
+    "insufficient_quota": ("provider_quota_exceeded", "模型服务商账户额度不足，请管理员检查供应商余额"),
+    "invalid_api_key": ("provider_auth_error", "模型服务认证失败，请管理员检查 API Key 配置"),
+    "authentication_error": ("provider_auth_error", "模型服务认证失败，请管理员检查 API Key 配置"),
+    "permission_error": ("provider_auth_error", "模型服务拒绝访问，请管理员检查密钥权限或模型可用性"),
+    "model_not_found": ("provider_model_not_found", "所配置的模型不存在或暂不可用，请管理员核对模型 ID"),
+    "not_found_error": ("provider_model_not_found", "模型接口或模型 ID 不存在，请管理员核对地址与模型配置"),
+    "context_length_exceeded": ("provider_context_length", "输入内容超出供应商上下文上限，请整理上下文、减少工具或新建对话"),
+    "overloaded_error": ("provider_overloaded", "模型服务当前负载过高，请稍后重试"),
+}
+
+
+def classify_http_error(status_code: int, raw_body: bytes) -> Problem:
+    """Map upstream status/allowlisted error codes without exposing raw bodies or secrets."""
+    code = None
+    try:
+        parsed = json.loads(raw_body[:4096].decode("utf-8", errors="ignore"))
+        err = parsed.get("error") if isinstance(parsed, dict) else None
+        if isinstance(err, dict):
+            for field_name in ("code", "type"):
+                val = err.get(field_name)
+                if isinstance(val, str) and val in ALLOWED_PROVIDER_ERRORS:
+                    code = val
+                    break
+    except ValueError:
+        pass
+    if code:
+        err_code, message = ALLOWED_PROVIDER_ERRORS[code]
+        return Problem(err_code, f"{message}（HTTP {status_code}）", 502)
+    if status_code in {401, 403}:
+        return Problem("provider_auth_error", f"模型服务认证或权限被拒绝（HTTP {status_code}），请检查 API Key 与配置", 502)
+    if status_code == 429:
+        return Problem("provider_rate_limit", "模型服务触发频率或额度限制（HTTP 429），请稍后再试", 502)
+    if status_code == 404:
+        return Problem("provider_model_not_found", "模型服务返回 HTTP 404，请检查接口地址或模型 ID", 502)
+    if status_code in {500, 502, 503, 529}:
+        return Problem("provider_overloaded", f"模型服务暂时不可用（HTTP {status_code}），请稍后重试", 502)
+    return Problem("provider_http_error", f"模型服务返回 HTTP {status_code}，请检查配置或额度", 502)
 
 SYSTEM = """你是 TroveDeck 内置助手，以简洁、专业的中文帮助用户管理资料、账本和待办。
 只通过提供的工具获取用户数据，不臆造查询结果、金额、文章内容或执行成功。财务汇总使用精确统计工具。
@@ -23,7 +64,8 @@ SYSTEM = """你是 TroveDeck 内置助手，以简洁、专业的中文帮助用
 文档成果、文档修改与待办建议优先调用 assistant_propose_document / assistant_propose_todos，交给本人审阅。
 成果提案不会发布文档或创建待办；只能说“已准备，等待本人确认”，不得声称已保存或创建。
 编辑提案先读原文，带上准确 expected_hash、expected_version 与原文件格式。来源 ID 放入 source_ids。
-不要声称已经转账：账本工具只记录内部账目，不实际银行划款。"""
+不要声称已经转账：账本工具只记录内部账目，不实际银行划款。
+如任务涉及回收站、工资、账本草稿/冲销或日程计划管理等低频专业操作，可先调用 assistant_load_tools 展开对应分组。"""
 
 
 def numeric_usage(value, depth=0):
@@ -113,9 +155,13 @@ def function_tools(tools, protocol):
     ]
 
 
-def user_content(message, protocol):
+def user_content(message, protocol, sent_at=None):
     """Translate private inline images to each provider's actual multimodal schema."""
     text = message.get("content", "")
+    stamp = sent_at or message.get("sent_at")
+    if message["role"] == "user" and stamp:
+        suffix = f"[发送时间：{stamp}]"
+        text = f"{text}\n{suffix}" if text else suffix
     images = message.get("images", []) if message["role"] == "user" else []
     if not images:
         return text
@@ -138,16 +184,29 @@ def user_content(message, protocol):
     ]
 
 
+def _mark_anthropic_cache(block):
+    if not isinstance(block, dict):
+        return block
+    if block.get("type") == "text" and not block.get("text"):
+        return block
+    return {**block, "cache_control": {"type": "ephemeral"}}
+
+
 def request_body(connection, history, tools, effort, system=SYSTEM):
     system = connection.get("private_system", system)
     protocol, config = connection["protocol"], connection["config"]
+    turn_times = {} if connection.get("private_system") else (connection.get("turn_times") or {})
     body = {"model": config["model"], "stream": True}
     if tools:
-        body["tools"] = function_tools(tools, protocol)
+        rendered_tools = function_tools(tools, protocol)
+        if protocol == "anthropic" and rendered_tools and not connection.get("private_system"):
+            rendered_tools[-1] = {**rendered_tools[-1], "cache_control": {"type": "ephemeral"}}
+        body["tools"] = rendered_tools
     if protocol == "responses":
         inputs = []
-        for m in history:
+        for idx, m in enumerate(history):
             native = m.get("native", {})
+            stamp = turn_times.get(idx)
             if (
                 m["role"] == "assistant"
                 and native.get("connection_id") == connection["id"]
@@ -160,8 +219,8 @@ def request_body(connection, history, tools, effort, system=SYSTEM):
                     {"type": "function_call_output", "call_id": m["tool_call_id"], "output": m["content"]}
                 )
             else:
-                if m.get("content") or m.get("images"):
-                    inputs.append({"role": m["role"], "content": user_content(m, protocol)})
+                if m.get("content") or m.get("images") or stamp or m.get("sent_at"):
+                    inputs.append({"role": m["role"], "content": user_content(m, protocol, stamp)})
                 for call in m.get("tool_calls", []):
                     inputs.append(
                         {
@@ -175,15 +234,23 @@ def request_body(connection, history, tools, effort, system=SYSTEM):
             input=inputs,
             instructions=system,
             store=False,
-            include=["reasoning.encrypted_content"],
             max_output_tokens=config["max_output_tokens"],
         )
+        if effort != "none" and not connection.get("private_system"):
+            body["include"] = ["reasoning.encrypted_content"]
         if effort != "default":
             body["reasoning"] = {"effort": effort, "summary": "auto"}
+        if (
+            not connection.get("private_system")
+            and connection.get("cache_key")
+            and urlsplit(connection.get("endpoint", "")).hostname == "api.openai.com"
+        ):
+            body["prompt_cache_key"] = connection["cache_key"]
     elif protocol == "anthropic":
         messages = []
-        for m in history:
+        for idx, m in enumerate(history):
             native = m.get("native", {})
+            stamp = turn_times.get(idx)
             role = "user" if m["role"] == "tool" else m["role"]
             if (
                 m["role"] == "assistant"
@@ -191,13 +258,15 @@ def request_body(connection, history, tools, effort, system=SYSTEM):
                 and native.get("protocol") == protocol
                 and native.get("model") == config["model"]
             ):
-                content = native["items"]
+                content = [dict(block) for block in native["items"]]
             elif m["role"] == "tool":
                 content = [{"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": m["content"]}]
             else:
-                value = user_content(m, protocol)
+                value = user_content(m, protocol, stamp)
                 content = (
-                    value if isinstance(value, list) else ([{"type": "text", "text": value}] if value else [])
+                    [dict(block) for block in value]
+                    if isinstance(value, list)
+                    else ([{"type": "text", "text": value}] if value else [])
                 )
                 content += [
                     {
@@ -213,7 +282,19 @@ def request_body(connection, history, tools, effort, system=SYSTEM):
                     messages[-1]["content"].extend(content)
                 else:
                     messages.append({"role": role, "content": content})
-        body.update(messages=messages, system=system, max_tokens=config["max_output_tokens"])
+        if messages and not connection.get("private_system"):
+            # Cache tool_result loops on the latest block, or multi-turn history on the penultimate turn.
+            last_content = messages[-1]["content"]
+            if last_content and last_content[-1].get("type") == "tool_result":
+                last_content[-1] = _mark_anthropic_cache(last_content[-1])
+            elif len(messages) >= 2 and messages[-2]["content"]:
+                messages[-2]["content"][-1] = _mark_anthropic_cache(messages[-2]["content"][-1])
+        anthropic_system = (
+            [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+            if not connection.get("private_system")
+            else system
+        )
+        body.update(messages=messages, system=anthropic_system, max_tokens=config["max_output_tokens"])
         if effort not in {"default", "none"}:
             if config.get("thinking_mode") == "budget":
                 body["thinking"] = {"type": "enabled", "budget_tokens": config["thinking_budget"]}
@@ -224,10 +305,11 @@ def request_body(connection, history, tools, effort, system=SYSTEM):
             body["thinking"] = {"type": "disabled"}
     else:
         messages = [{"role": "system", "content": system}]
-        for m in history:
+        for idx, m in enumerate(history):
+            stamp = turn_times.get(idx)
             value = {
                 "role": m["role"],
-                "content": user_content(m, protocol) or (None if m.get("tool_calls") else ""),
+                "content": user_content(m, protocol, stamp) or (None if m.get("tool_calls") else ""),
             }
             if m["role"] == "tool":
                 value["tool_call_id"] = m["tool_call_id"]
@@ -404,7 +486,13 @@ class ResponseAccumulator:
                 call = self.calls[index]
                 if not call["arguments"]:
                     call["arguments"] = json.dumps(self.native[index].get("input", {}))
-                self.native[index]["input"] = json.loads(call["arguments"])
+                try:
+                    parsed = json.loads(call["arguments"])
+                except ValueError:
+                    raise Problem("provider_tool_invalid", "模型工具参数不是有效 JSON，未执行", 502) from None
+                if not isinstance(parsed, dict):
+                    raise Problem("provider_tool_invalid", "模型工具参数必须是对象，未执行", 502)
+                self.native[index]["input"] = parsed
             elif typ == "message_delta":
                 self.raw_usage = merge_usage(self.raw_usage, event.get("usage"))
                 self.stop_reason = event.get("delta", {}).get("stop_reason", self.stop_reason)
@@ -440,7 +528,11 @@ class ResponseAccumulator:
                 or len(call["arguments"]) > 65536
             ):
                 raise Problem("provider_tool_invalid", "模型工具参数不完整或超限，未执行", 502)
-            if not isinstance(json.loads(call["arguments"]), dict):
+            try:
+                parsed = json.loads(call["arguments"])
+            except (ValueError, TypeError):
+                raise Problem("provider_tool_invalid", "模型工具参数不是有效 JSON，未执行", 502) from None
+            if not isinstance(parsed, dict):
                 raise Problem("provider_tool_invalid", "模型工具参数必须是对象，未执行", 502)
         if len({c["id"] for c in calls}) != len(calls):
             raise Problem("provider_tool_invalid", "模型工具标识重复，未执行", 502)
@@ -490,6 +582,15 @@ async def stream_model(connection, history, tools, effort, accumulator):
         )
     if protocol == "anthropic":
         headers["anthropic-version"] = "2023-06-01"
+    tz = connection.get("user_timezone", "Asia/Shanghai")
+    # Keep system prefix cache-stable (date/timezone only); exact turn timestamps travel on user messages.
+    system_prompt = (
+        SYSTEM
+        + "\n当前用户时区："
+        + tz
+        + "；当前日期："
+        + datetime.now(ZoneInfo(tz)).strftime("%Y-%m-%d")
+    )
     async with await client_for(connection) as client:
         async with client.stream(
             "POST",
@@ -500,19 +601,16 @@ async def stream_model(connection, history, tools, effort, accumulator):
                 history,
                 tools,
                 effort,
-                system=SYSTEM
-                + "\n当前用户时区："
-                + connection.get("user_timezone", "Asia/Shanghai")
-                + "；当前时间："
-                + datetime.now(ZoneInfo(connection.get("user_timezone", "Asia/Shanghai"))).strftime(
-                    "%Y-%m-%d %H:%M:%S"
-                ),
+                system=system_prompt,
             ),
         ) as response:
             if response.status_code != 200:
-                raise Problem(
-                    "provider_http_error", f"模型服务返回 HTTP {response.status_code}，请检查配置或额度", 502
-                )
+                raw_error = b""
+                async for chunk in response.aiter_bytes():
+                    raw_error += chunk
+                    if len(raw_error) >= 4096:
+                        break
+                raise classify_http_error(response.status_code, raw_error)
             if "text/event-stream" not in response.headers.get("content-type", ""):
                 raise Problem("provider_stream_required", "模型服务未返回 SSE 流，请检查协议", 502)
             async for event in sse_json(response):
