@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewModelScope
+import cn.tabll.knowledgecenter.R
 import cn.tabll.knowledgecenter.core.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -633,7 +634,7 @@ fun VaultScreen(w: Workspace) {
                             onClick = {
                                 val manager = context.getSystemService(ClipboardManager::class.java)
                                 val clip =
-                                    ClipData.newPlainText("KnowledgeCenter", value.str("password"))
+                                    ClipData.newPlainText(context.getString(R.string.app_name), value.str("password"))
                                 clip.description.extras =
                                     PersistableBundle().apply {
                                         putBoolean("android.content.extra.IS_SENSITIVE", true)
@@ -783,7 +784,7 @@ private fun RecoveryPanel(w: Workspace) {
                         )
                     password = ""
                     material = value.toString().toByteArray()
-                    output.launch("knowledgecenter-recovery.json")
+                    output.launch("TroveDeck-vault-recovery.json")
                 }
             },
             enabled = password.isNotBlank() && w.busy == 0,

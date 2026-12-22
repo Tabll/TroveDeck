@@ -98,7 +98,7 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="KnowledgeCenter",
+    title="TroveDeck",
     version="0.1.0",
     lifespan=lifespan,
     docs_url=None,

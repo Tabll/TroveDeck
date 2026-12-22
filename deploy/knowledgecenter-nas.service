@@ -1,5 +1,5 @@
 [Unit]
-Description=Bind KnowledgeCenter applications after NAS is mounted
+Description=Bind TroveDeck applications after NAS is mounted
 Requires=docker.service srv-knowledgecenter-nas-source.mount
 After=docker.service srv-knowledgecenter-nas-source.mount
 

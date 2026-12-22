@@ -16,6 +16,7 @@ PRIVATE_NAMES = {
     "servers.json",
     "server_access.md",
     "knowledgecenter-login.json",
+    "trovedeck-login.json",
     "initial-login.json",
     "vault-machine.json",
     "vault-recovery.json",
@@ -50,6 +51,9 @@ def restricted(path: str) -> bool:
         or item.parts[:3] == ("services", "models", "vendor")
         or item.parts[:3] == ("docs", "operations", "reports")
         or name in PRIVATE_NAMES
+        or (name.endswith(".json") and (
+            "-vault-recovery" in name or name.startswith(("trovedeck-recovery", "knowledgecenter-recovery"))
+        ))
         or item.suffix.lower() in PRIVATE_SUFFIXES
         or name.startswith(("id_rsa", "id_ed25519"))
         or env_file

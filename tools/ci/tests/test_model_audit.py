@@ -10,7 +10,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.ci.audit_models import assess, run
+from tools.ci.audit_models import run
+from tools.ci.dependency_audit import assess
 
 
 class ModelAuditTests(unittest.TestCase):
@@ -85,7 +86,7 @@ class ModelAuditTests(unittest.TestCase):
             report.write_text(json.dumps(self.report))
             with (
                 patch("tools.ci.audit_models.export", return_value=self.requirements),
-                patch("tools.ci.audit_models.subprocess.run", return_value=subprocess.CompletedProcess([], 1)),
+                patch("tools.ci.dependency_audit.subprocess.run", return_value=subprocess.CompletedProcess([], 1)),
                 patch.dict("os.environ", {}, clear=True),
                 redirect_stdout(StringIO()),
             ):

@@ -24,7 +24,7 @@ def main():
     report = {}
     with tempfile.TemporaryDirectory(prefix='nas-probe-', dir='/srv/knowledgecenter/private') as folder:
         source = Path(folder) / 'synthetic.txt'
-        source.write_text('KnowledgeCenter disposable NAS verification ' + token)
+        source.write_text('TroveDeck disposable NAS verification ' + token)
         ok, errors = smb('knowledge', f'put {source} {token}.txt')
         report['original_root_write_denied'] = not ok and bool(
             {'NT_STATUS_ACCESS_DENIED', 'NT_STATUS_MEDIA_WRITE_PROTECTED'} & set(errors)

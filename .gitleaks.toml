@@ -1,4 +1,4 @@
-title = "KnowledgeCenter secret detection"
+title = "TroveDeck secret detection"
 
 [extend]
 useDefault = true

@@ -12,3 +12,4 @@
 | 助手二期与语音联网（M37–M43） | `0022`–`0027` | 加密长期记忆与上下文自动整理、附件额度与个人/共享 MCP 隔离、私人文档草稿自动保存与不可变版本对比恢复、助手资料范围引用与成果提案、DeepSeek 联网搜索/抓取、Web 与 iOS 原生语音输入（DeepSeek ASR） |
 | Android 与订阅找回（M44–M46） | `0028` | Kotlin / Jetpack Compose Android 原生客户端、两端移动体验与共享移动富文本编辑器、统一订阅与账单模型（Apple StoreKit 2 & Paddle 沙盒）及邮箱找回 |
 | 运行加固与公开整理 | `0028` | `KB_TRUSTED_PROXY_CIDRS` 可信代理限流、SSE 批处理、周期 TTL 清理、运维脚本参数化与 MITNC-1.0 协议整理 |
+| 公开仓库构建与品牌统一 | `0028` | Web / PWA、iOS、Android、API、MCP、邮件与下载名称统一，保留包名、存储和恢复格式。修复 LICENSE 打包并更新依赖和 [审计策略](GITHUB_CI.md#应用与模型依赖审计)。本机隔离验证通过 475 项后端、111 项前端、17 项 CI 工具与 42 项 iOS 契约测试，Android 单元、Lint、Release 和三类 Linux 镜像构建通过。详见 [依赖复核](DEPENDENCY_UPGRADE.md#2026-12-22-公开仓库修复)。验证未涉及生产部署。 |

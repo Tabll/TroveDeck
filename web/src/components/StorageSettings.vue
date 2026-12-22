@@ -54,7 +54,7 @@ async function poll() {
 }
 function edit(item?: any) {
   editId.value = item?.id || null
-  Object.assign(form, { name: '', provider: 's3', endpoint: '', region: 'us-east-1', bucket: '', prefix: 'knowledgecenter', path_style: true, allow_private: false,
+  Object.assign(form, { name: '', provider: 's3', endpoint: '', region: 'us-east-1', bucket: '', prefix: 'trovedeck', path_style: true, allow_private: false,
     ...item, access_key: '', secret_key: '', session_token: '', replace_credentials: !item })
   editing.value = true; ui.error = ''
 }
@@ -136,9 +136,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); form.access_key = form
         <UiField><template #label>连接名称</template><UiInput v-model="form.name" required maxlength="100" placeholder="例如：知识库云存储"/></UiField>
         <UiField><template #label>服务协议</template><UiSelect v-model="form.provider" :options="[{ value: 's3', label: 'S3 兼容（AWS、MinIO 等）' }, { value: 'oss', label: '阿里云 OSS' }]"/></UiField>
         <UiField class="span-2"><template #label>Endpoint</template><UiInput v-model="form.endpoint" required type="url" :placeholder="form.provider === 'oss' ? 'https://oss-cn-hangzhou.aliyuncs.com' : 'https://s3.us-east-1.amazonaws.com'"/><small class="footnote">填写区域服务地址，不含 Bucket、文件路径或签名参数。</small></UiField>
-        <UiField><template #label>Bucket</template><UiInput v-model="form.bucket" required autocomplete="off" placeholder="knowledgecenter-private"/></UiField>
+        <UiField><template #label>Bucket</template><UiInput v-model="form.bucket" required autocomplete="off" placeholder="trovedeck-private"/></UiField>
         <UiField><template #label>Region</template><UiInput v-model="form.region" required placeholder="cn-hangzhou / us-east-1"/></UiField>
-        <UiField class="span-2"><template #label>专用目录前缀</template><UiInput v-model="form.prefix" required maxlength="120" placeholder="knowledgecenter"/><small class="footnote">使用私有 Bucket 与项目专用前缀，每次迁移保存到独立目录。</small></UiField>
+        <UiField class="span-2"><template #label>专用目录前缀</template><UiInput v-model="form.prefix" required maxlength="120" placeholder="trovedeck"/><small class="footnote">使用私有 Bucket 与项目专用前缀，每次迁移保存到独立目录。</small></UiField>
         <div class="span-2 form-stack"><UiCheckbox v-if="form.provider === 's3'" v-model="form.path_style">使用 Path Style 地址（MinIO 常用）</UiCheckbox><UiCheckbox v-model="form.allow_private">允许连接内网地址（仅内网可使用 HTTP）</UiCheckbox><UiCheckbox v-if="editId" v-model="form.replace_credentials">更新访问凭据</UiCheckbox></div>
         <template v-if="form.replace_credentials"><UiField><template #label>Access Key ID</template><UiInput v-model="form.access_key" required autocomplete="off" spellcheck="false"/></UiField><UiField><template #label>Secret Access Key</template><UiInput v-model="form.secret_key" required type="password" autocomplete="new-password"/></UiField><UiField class="span-2"><template #label>Session Token（可选，临时凭据使用）</template><UiInput v-model="form.session_token" type="password" autocomplete="new-password"/></UiField></template>
         <p class="footnote span-2">凭据加密保存在服务器，不返回浏览器。请授予专用前缀内的读取、写入、列举、删除和分片上传/中止权限。测试仅清理它自己创建的随机测试文件。</p>

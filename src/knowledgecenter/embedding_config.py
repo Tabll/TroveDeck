@@ -172,11 +172,11 @@ def probe(actor, profile_id, version, key):
             expected(row, version)
             secret = decrypt(db, row)
             asyncio.run(
-                cloud_call(actor.user_id, row.config, secret, [{"text": "KnowledgeCenter synthetic search probe"}], "query", reference=probe_reference+":query", source="embedding_probe")
+                cloud_call(actor.user_id, row.config, secret, [{"text": "TroveDeck synthetic search probe"}], "query", reference=probe_reference+":query", source="embedding_probe")
             )
             asyncio.run(
                 cloud_call(
-                    actor.user_id, row.config, secret, [{"text": "KnowledgeCenter synthetic document probe"}], "document", reference=probe_reference+":document", source="embedding_probe"
+                    actor.user_id, row.config, secret, [{"text": "TroveDeck synthetic document probe"}], "document", reference=probe_reference+":document", source="embedding_probe"
                 )
             )
             if row.config["supports_images"]:

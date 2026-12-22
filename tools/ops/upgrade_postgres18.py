@@ -1,4 +1,4 @@
-"""One-way KnowledgeCenter 17→18 cutover with a preserved 17 data directory.
+"""One-way TroveDeck 17→18 cutover with a preserved 17 data directory.
 
 Run only after loading verified release images and checking a fresh full NAS backup.
 Data/roles are compared before writers restart. After writers start, never silently
@@ -207,6 +207,7 @@ def main():
                 members = archive.getmembers()
                 allowed = {
                     "pyproject.toml",
+                    "LICENSE",
                     "uv.lock",
                     "src",
                     "alembic.ini",

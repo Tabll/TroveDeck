@@ -87,7 +87,7 @@ async def call_tool(context: ServerRequestContext, params: types.CallToolRequest
     )
 
 
-server = Server("KnowledgeCenter", version="0.1.0", on_list_tools=list_tools, on_call_tool=call_tool)
+server = Server("TroveDeck", version="0.1.0", on_list_tools=list_tools, on_call_tool=call_tool)
 domain = urlsplit(settings().public_base_url).netloc
 manager = StreamableHTTPSessionManager(
     server,

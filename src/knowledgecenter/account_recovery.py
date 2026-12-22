@@ -253,7 +253,7 @@ def send_message(config, payload, identity):
 
     message = EmailMessage()
     message["From"], message["To"] = config["from_email"], payload["to"]
-    message["Subject"] = "KnowledgeCenter · " + ("验证邮箱" if payload["purpose"] == "verify" else "找回账户")
+    message["Subject"] = "TroveDeck · " + ("验证邮箱" if payload["purpose"] == "verify" else "找回账户")
     message["Message-ID"] = "<" + identity + "@" + config["from_email"].split("@", 1)[1] + ">"
     message.set_content(
         "请打开下面的链接完成"

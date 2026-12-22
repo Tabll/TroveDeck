@@ -1,6 +1,6 @@
-# Android 客户端
+# TroveDeck Android 客户端
 
-Kotlin + Jetpack Compose 原生客户端，使用现有 KnowledgeCenter REST / SSE / ASR 接口。最低 Android 10（API 29）；本轮在 Android 16 / API 36.1 ARM64 专用模拟器验收。服务器、iOS 与网页继续独立运行。
+Kotlin + Jetpack Compose 原生客户端，使用现有 TroveDeck REST / SSE / ASR 接口。最低 Android 10（API 29）；本轮在 Android 16 / API 36.1 ARM64 专用模拟器验收。服务器、iOS 与网页继续独立运行。
 
 ## Android Studio 打开
 

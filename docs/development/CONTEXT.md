@@ -2,7 +2,7 @@
 
 本文记录 **TroveDeck** 当前的代码基线、运行时版本、核心边界与开发约束；后续待办见 [TODO](../../TODO.md)，开发与隔离测试命令见 [开发起步](START_HERE.md)。
 
-> 注：为保持容器、数据库迁移和既有自托管部署兼容，内部 Python 包名、Compose 项目名与服务名沿用 `knowledgecenter`。
+> Web、原生客户端、邮件、导出文件和 MCP 服务展示名称统一为 TroveDeck。内部 Python / npm 包名、CLI、Compose 项目与镜像名、移动端工程和应用 ID、已有对象前缀和密钥标识保持兼容。旧 MCP 客户端的本地别名可继续使用。
 
 ## 当前功能基线（Schema `0028`）
 
@@ -20,9 +20,9 @@
 | 项目 | 当前基准 |
 | --- | --- |
 | Python / 包管理 | Python `3.14.8` / `uv 0.13.0` |
-| 前端运行时 | Node `26.11.1` / Vue 3 / Vite 8 / TypeScript ~6.0.3 |
+| 前端运行时 | Node `26.11.1` / Vue 3.5.48 / Vite 8.4.4 / TypeScript ~6.0.3 |
 | 数据库与迁移 | PostgreSQL `18.6`（`public` + `vault` 双 schema，Alembic schema `0028`） |
-| 向量索引与模型 | Qdrant `1.19.2`，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
+| 向量索引与模型 | Qdrant `1.19.2`，Torch 2.14.1+cpu / Transformers 5.27.1，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
 | 服务拓扑 | 五服务 Compose：`kb-service`、`kb-worker`、`kb-models`、`qdrant`、`postgres` |
 | 移动端构建 | Android Gradle 8.13 / AGP 8.13.2 / Kotlin 2.2.21 / compileSdk 36.1；iOS Swift 6 / iOS 27+ |
 

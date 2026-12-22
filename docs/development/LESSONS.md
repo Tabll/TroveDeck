@@ -1,5 +1,12 @@
 # 开发与运维问题记录
 
+## 2026-12-22 公开仓库构建和依赖审计
+
+- Hatchling 会读取 `pyproject.toml` 指向的许可证文件。源码检出构建通过后，还要核对 Docker 上下文、共享构建层、发布包、普通更新、NAS 切换和数据库迁移的解包清单。用干净的归档重建两种镜像，并以非 root 用户验证实际入口。
+- Dependabot 分组更新不会自动补齐所有传递依赖，也可能提出不满足上游约束的组合。应在目标 Python 与平台重解析、比对最终安装清单、运行 `pip check`，并用同权重离线样本比较升级前后的数值和排序。
+- 仅在当前平台扫描带环境标记的导出清单会跳过其他平台的包。应用审计按锁文件全量导出版本与哈希，并检查扫描结果是否一一匹配。解析项目源码时也要用与项目语法一致的 Python 版本。
+- 产品更名需区分显示名和持久化标识。检查构建后的 PWA、APK、Info.plist 和 MCP 握手，保留签名身份、系统钥匙串、浏览器草稿数据库及备份密钥派生参数。
+
 ## 2026-12-22：代理限流边界、0028 降级围栏与 SSE 事件清理
 
 - 反向代理后启用 `--no-proxy-headers` 且站点未转发 `X-Real-IP` / `X-Forwarded-For` 时，`request.client.host` 恒为 Nginx 容器内网 IP，任意单客触发登录/注册/找回限流都会波及全站。仅在直连对端命中显式 `KB_TRUSTED_PROXY_CIDRS` 时，按“从右向左跳过受信任网段”提取真实客户端 IP，并对 IPv4 映射 IPv6 与 IPv6 格式归一化，防止伪造左侧代理头或格式变体绕过。
@@ -441,7 +448,7 @@
 - 原生端必须沿用同一 Cookie、CSRF 和 Origin；共享 URLSession/AsyncImage 会绕开私有缓存与重定向策略，图片也必须走同一 ephemeral 会话。
 - CLI 创建用户会同时创建默认资料库、清单和账本。合成预览不能用“已有 Library”判断整个夹具已种好；资金账户等独立补齐，避免空列表下标失败。该问题只涉及新 iOS 合成库，未接触生产。
 - 沙箱内 simctl 的 CoreSimulator 连接错误可能是系统目录权限限制；正常提权查询后可见 SDK / 运行时，不应未经检查重装 Xcode 或删除用户设备。Xcode 窗口读取本轮超时，构建使用 xcodebuild，UI 验收以实际模拟器为准。
-- Xcode devicetypes 以新设备在前，但新机型也不一定属于所下载运行时。本机 iOS 27.1 镜像只支持 iPhone Duo，脚本改为从运行时 `supportedDeviceTypes` 选择；只创建独立 KnowledgeCenter 设备。Xcode 27 GUI 已换为 `Contents/Applications/DeviceHub.app`，不能沿用旧 Simulator.app 路径。
+- Xcode devicetypes 以新设备在前，但新机型也不一定属于所下载运行时。本机 iOS 27.1 镜像只支持 iPhone Duo，脚本改为从运行时 `supportedDeviceTypes` 选择；只创建独立项目模拟设备。Xcode 27 GUI 已换为 `Contents/Applications/DeviceHub.app`，不能沿用旧 Simulator.app 路径。
 - iPhone Duo 有多个内置显示屏，simctl 默认截图可能选择非活动屏而呈现黑帧。先 enumerate，再显式选择实际主屏（本次 --display=1）；UI 原生导航还可能是侧边栏，测试不能只查询 TabBar。
 
 

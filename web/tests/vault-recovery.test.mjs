@@ -10,7 +10,7 @@ test('recovery download uses a short-lived Blob and removes its DOM link',()=>{
  globalThis.document=dom.window.document;globalThis.window={setTimeout:(fn)=>{timer=fn}}
  URL.createObjectURL=blob=>{captured=blob;return 'blob:synthetic-recovery'}
  URL.revokeObjectURL=url=>{assert.equal(url,'blob:synthetic-recovery');revoked=true}
- dom.window.HTMLAnchorElement.prototype.click=function(){clicked=true;assert.match(this.download,/^knowledgecenter-vault-recovery-.*\.json$/)}
+ dom.window.HTMLAnchorElement.prototype.click=function(){clicked=true;assert.match(this.download,/^TroveDeck-vault-recovery-.*\.json$/)}
  try{
   saveRecoveryFile({format_version:1,vault_id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',key:'synthetic-only'})
   assert.ok(clicked);assert.equal(document.querySelectorAll('a').length,0);assert.equal(captured.type,'application/json')

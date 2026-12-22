@@ -1,5 +1,5 @@
 [Unit]
-Description=KnowledgeCenter backup queue and hourly encrypted checkpoints
+Description=TroveDeck backup queue and hourly encrypted checkpoints
 [Timer]
 OnCalendar=*-*-* *:*:00
 RandomizedDelaySec=5

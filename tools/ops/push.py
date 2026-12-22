@@ -12,6 +12,7 @@ args = parser.parse_args()
 archive = root / ".local/release.tar.gz"
 paths = [
     "pyproject.toml",
+    "LICENSE",
     "uv.lock",
     "src",
     "alembic.ini",

@@ -6,7 +6,7 @@ import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 import { cyclePose, cycleDuration, spring } from '../src/publicHome/motion.ts'
 
-const dom = new JSDOM('<html><head><title>KnowledgeCenter</title></head><body></body></html>', {url:'http://localhost/app/'})
+const dom = new JSDOM('<html><head><title>TroveDeck</title></head><body></body></html>', {url:'http://localhost/app/'})
 for (const key of ['window','document','Element','HTMLElement','SVGElement','location','history']) globalThis[key] = dom.window[key]
 const {createApp, h, nextTick, reactive} = await import('vue')
 const {createRouter, createMemoryHistory} = await import('vue-router')
@@ -126,7 +126,10 @@ test('in-flight login prevents duplicate submissions and releases the busy state
 test('root shows the homepage, entry opens registration, a saved link opens login and cancel returns home',async()=>{
  reset();const view=await mount(PublicHome)
  try{
+  assert.equal(document.title,'TroveDeck · 你的私密空间')
+  assert.equal(view.container.querySelector('[aria-label="TroveDeck 首页"]').textContent.trim(),'TroveDeck')
   assert.equal(view.container.querySelector('[role=dialog]'),null);await view.click('开始使用');assert.match(view.container.querySelector('[role=dialog]').textContent,/创建你的工作台/)
+  assert.equal(view.container.querySelector('.public-dialog-top span').textContent,'TroveDeck')
   view.container.querySelector('[aria-label="关闭对话框"]').click();await flush();assert.equal(view.container.querySelector('[role=dialog]'),null)
   await view.routing.push('/assistant?conversation=synthetic');await flush();assert.match(view.container.querySelector('[role=dialog]').textContent,/登录个人工作台/)
   view.container.querySelector('[aria-label="关闭对话框"]').click();await flush();assert.equal(view.routing.currentRoute.value.fullPath,'/')

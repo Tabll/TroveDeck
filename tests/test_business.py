@@ -199,6 +199,7 @@ def test_mcp_protocol_and_scope_filtered_discovery(client, user):
         },
     )
     assert initialize.status_code == 200, initialize.text
+    assert initialize.json()["result"]["serverInfo"]["name"] == "TroveDeck"
     listing = client.post(
         "/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
     )

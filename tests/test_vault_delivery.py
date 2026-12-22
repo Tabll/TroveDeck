@@ -58,7 +58,7 @@ def test_registration_vault_immediately_usable_and_private_handoff(client, user)
     assert response.status_code == 200
     payload = response.json()
     assert payload["vault_id"] == state["vault_id"] and len(vault.decoded(payload["key"])) == 32
-    assert "attachment;" in response.headers["content-disposition"]
+    assert 'attachment; filename="TroveDeck-vault-recovery-' in response.headers["content-disposition"]
     assert "no-store" in response.headers["cache-control"]
     assert download(client, delivery).json() == payload  # retries return the same key
     with transaction() as db:

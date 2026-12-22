@@ -75,7 +75,7 @@ def main():
     stage.mkdir()
     stage.chmod(0o755)
     with tarfile.open(source_archive) as archive:
-        allowed = {"pyproject.toml", "uv.lock", "src", "alembic.ini", "migrations", "deploy",
+        allowed = {"pyproject.toml", "LICENSE", "uv.lock", "src", "alembic.ini", "migrations", "deploy",
                    "services", ".dockerignore", "web"}
         for item in archive.getmembers():
             path = Path(item.name)
