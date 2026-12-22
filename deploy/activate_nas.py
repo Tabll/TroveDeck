@@ -24,7 +24,7 @@ def main():
         subprocess.run(COMPOSE + ["exec", "-T", component, "python", "-c",
                                   "from knowledgecenter.knowledge import check_source; check_source()"],
                        check=True)
-    print("KnowledgeCenter NAS bindings verified.")
+    print("TroveDeck NAS bindings verified.")
 
 
 if __name__ == "__main__":

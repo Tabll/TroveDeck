@@ -15,4 +15,4 @@ for name in [
 ]:
     path = root / name
     path.mkdir(parents=True, mode=0o700 if name == "private" else 0o750, exist_ok=True)
-print("Created KnowledgeCenter directories under /srv/knowledgecenter")
+print("Created TroveDeck directories under /srv/knowledgecenter")

@@ -1,4 +1,4 @@
-# KnowledgeCenter for iOS
+# TroveDeck for iOS
 
 原生 SwiftUI 客户端，最低 iOS / iPadOS 27.0，本轮使用 Xcode 27.2 / iOS 27.2 SDK（模拟器运行时 27.1）。没有第三方 Swift 包或新增服务器进程；富文本使用与 Android 共用、随应用打包的编辑器。共享现有 REST / SSE 业务接口，支持 iPhone 与 iPad。
 
@@ -9,7 +9,7 @@
 在仓库根目录也可运行：
 
 ```sh
-./tools/ios/native.sh run                 # 构建并打开独立的 KnowledgeCenter iPhone，合成演示
+./tools/ios/native.sh run                 # 构建并打开独立的 TroveDeck iPhone，合成演示
 ./tools/ios/native.sh run --live          # 打开真实服务器登录页，密码由本人输入
 ./tools/ios/native.sh run --screen assistant
 ./tools/ios/native.sh build               # 只构建 iOS Simulator，不启动设备
@@ -66,4 +66,4 @@
 
 设置 → 订阅与账单提供 StoreKit 2 商品、本地化价格、购买确认、恢复购买、管理续订及本站交易记录。只有服务器启用渠道并允许的测试账户可用；演示模式不连接 Apple，正式 App Store 购买仍关闭。客户端持久化由 StoreKit 未完成交易负责，服务器验签和查单成功后才 finish；切换项目账户不能认领他人购买。服务器断线时使用恢复购买核对，避免再次支付。找回密码入口打开服务器受控邮箱流程。
 
-`tools/ios/test_contracts.sh` 包含沙盒/账户/会话完成条件；UI 测试覆盖演示入口禁止购买。这些测试不等于真实 StoreKit 交易验收。开发签名真机或 TestFlight、有效付费协议与 Sandbox Apple Account 的准备见 [Apple 配置](../docs/operations/BILLING.md#apple)。
+`tools/ios/test_contracts.sh` 包含沙盒/账户/会话完成条件；UI 测试覆盖演示入口禁止购买。这些测试不等于真实 StoreKit 交易验收。开发签名真机或 TestFlight、有效付费协议与 Sandbox Apple Account 的准备见 [Apple 配置](../docs/operations/BILLING.md#apple-storekit-2-沙盒配置)。

@@ -22,7 +22,7 @@ struct KnowledgeCenterApp: App {
             .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
             .overlay {
                 if phase != .active {
-                    ZStack { KC.canvas.ignoresSafeArea(); VStack(spacing: 18) { Emblem(size: 64); Text("KnowledgeCenter").font(.headline) } }
+                    ZStack { KC.canvas.ignoresSafeArea(); VStack(spacing: 18) { Emblem(size: 64); Text("TroveDeck").font(.headline) } }
                         .accessibilityLabel("内容已隐藏")
                 }
             }
@@ -53,7 +53,7 @@ struct LoginView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 34) {
-                    HStack(spacing: 12) { Emblem(); Text("KnowledgeCenter").font(.headline) }.padding(.top, 36)
+                    HStack(spacing: 12) { Emblem(); Text("TroveDeck").font(.headline) }.padding(.top, 36)
                     VStack(alignment: .leading, spacing: 18) {
                         Eyebrow(text: "YOUR PERSONAL WORKSPACE")
                         Text("知识与生活，\n自有章法。").font(.largeTitle.weight(.semibold)).tracking(-1).fixedSize(horizontal: false, vertical: true)

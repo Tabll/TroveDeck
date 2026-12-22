@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.tabll.knowledgecenter.BuildConfig
+import cn.tabll.knowledgecenter.R
 import cn.tabll.knowledgecenter.core.*
 
 @Composable
@@ -388,7 +390,7 @@ fun LoginScreen(w: Workspace) {
             }
         }
         Spacer(Modifier.height(28.dp))
-        Text("KnowledgeCenter", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.app_name), fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
         Text("知识有序，行动从容。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
         Spacer(Modifier.height(32.dp))

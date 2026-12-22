@@ -1,4 +1,4 @@
-"""Install only KnowledgeCenter CIFS mount units; application cutover is separate."""
+"""Install only TroveDeck CIFS mount units; application cutover is separate."""
 
 import datetime as dt
 import json
@@ -49,7 +49,7 @@ def main():
         ])
         unit_name = 'srv-knowledgecenter-nas-' + name + '.mount'
         contents = (
-            '[Unit]\nDescription=KnowledgeCenter NAS ' + name + '\n'
+            '[Unit]\nDescription=TroveDeck NAS ' + name + '\n'
             'Wants=network-online.target\nAfter=network-online.target\n\n'
             '[Mount]\nWhat=//nas/' + share + '\nWhere=' + str(mountpoint) + '\n'
             'Type=cifs\nOptions=' + options + '\nTimeoutSec=30\nDirectoryMode=0000\n\n'

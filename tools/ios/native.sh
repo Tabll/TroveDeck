@@ -10,7 +10,7 @@ mkdir -p .local/ios
 KC_IOS_DEVICE="${KC_IOS_DEVICE_ID:-}"
 if [ "$KC_IOS_ACTION" != build ]; then
   if [ -z "$KC_IOS_DEVICE" ]; then
-    KC_IOS_DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for rows in devices.values() for d in rows if d["name"]=="KnowledgeCenter iPhone"), ""))')"
+    KC_IOS_DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for rows in devices.values() for d in rows if d["name"] in ("TroveDeck iPhone", "KnowledgeCenter iPhone")), ""))')"
   fi
   if [ -z "$KC_IOS_DEVICE" ]; then
     KC_IOS_RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r["name"].startswith("iOS 27")]; print(rs[-1]["identifier"] if rs else "")')"
@@ -20,7 +20,7 @@ if [ "$KC_IOS_ACTION" != build ]; then
     fi
     KC_IOS_TYPE="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=next(r for r in json.load(sys.stdin)["runtimes"] if r["identifier"]==sys.argv[1]); ds=[d for d in r.get("supportedDeviceTypes",[]) if d.get("productFamily")=="iPhone"]; print(ds[0]["identifier"] if ds else "")' "$KC_IOS_RUNTIME")"
     if [ -z "$KC_IOS_TYPE" ]; then echo 'No supported iPhone device in this runtime.' >&2; exit 1; fi
-    KC_IOS_DEVICE="$(xcrun simctl create 'KnowledgeCenter iPhone' "$KC_IOS_TYPE" "$KC_IOS_RUNTIME")"
+    KC_IOS_DEVICE="$(xcrun simctl create 'TroveDeck iPhone' "$KC_IOS_TYPE" "$KC_IOS_RUNTIME")"
   fi
   echo "$KC_IOS_DEVICE" > .local/ios/device-id
   KC_IOS_STATE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; key=sys.argv[1]; print(next((d["state"] for rows in json.load(sys.stdin)["devices"].values() for d in rows if d["udid"]==key), ""))' "$KC_IOS_DEVICE")"

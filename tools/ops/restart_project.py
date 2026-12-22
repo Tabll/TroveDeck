@@ -1,4 +1,4 @@
-"""Cold-start only the five KnowledgeCenter services; preserve all data, keys and other projects."""
+"""Cold-start only the five TroveDeck services; preserve all data, keys and other projects."""
 
 import datetime
 import json

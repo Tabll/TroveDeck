@@ -83,7 +83,7 @@ def download(request: Request, data: DownloadInput):
             delivery.downloaded_at = now()
             delivery.downloaded_session = digest(request.cookies["kc_session"])
             audit(db, actor, "vault.recovery_downloaded", row.id, delivery_id=delivery.id)
-            filename = "knowledgecenter-vault-recovery-" + row.id + ".json"
+            filename = "TroveDeck-vault-recovery-" + row.id + ".json"
     return Response(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"',
                  "Cache-Control": "no-store, private", "Pragma": "no-cache"})

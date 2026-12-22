@@ -1,7 +1,7 @@
 # Template only; no real token and no global client configuration changes.
 # Replace the URL below with your own TroveDeck HTTPS deployment.
 # Official config reference: https://learn.chatgpt.com/docs/extend/mcp
-[mcp_servers.knowledgecenter]
+[mcp_servers.TroveDeck]
 url = "https://kb.example.com/mcp"
 bearer_token_env_var = "KB_MCP_TOKEN"
 startup_timeout_sec = 20

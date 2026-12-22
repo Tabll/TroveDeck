@@ -14,7 +14,7 @@ if [[ ! -f "$avd/config.ini" ]]; then
 AvdId=$name
 PlayStore.enabled=true
 abi.type=arm64-v8a
-avd.ini.displayname=KnowledgeCenter Android Preview
+avd.ini.displayname=TroveDeck Android Preview
 disk.dataPartition.size=6G
 hw.accelerometer=yes
 hw.audioInput=yes

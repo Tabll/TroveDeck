@@ -38,7 +38,7 @@ final class DemoData {
     var accounts: [JSONValue] = [["id": "demo-account", "book_id": "demo-book", "name": "日常账户", "balance": "42680.50", "currency": "CNY", "kind": "asset"]]
     var todos: [JSONValue] = [
         ["id": "demo-todo-1", "list_id": "demo-list", "title": "梳理新一周的阅读计划", "description": "挑选三篇文章，每天留二十分钟给自己。", "status": "todo", "priority": 2, "version": 1, "due_date": .string(Display.day()), "assignee_type": "human", "updated_at": "2026-10-22T03:00:00Z"],
-        ["id": "demo-todo-2", "list_id": "demo-list", "title": "完善 KnowledgeCenter 的设计细节", "description": "更少的装饰，更清晰的层级。", "status": "in_progress", "priority": 3, "version": 1, "due_date": .string(Display.day()), "assignee_type": "human", "updated_at": "2026-10-22T03:00:00Z"],
+        ["id": "demo-todo-2", "list_id": "demo-list", "title": "完善 TroveDeck 的设计细节", "description": "更少的装饰，更清晰的层级。", "status": "in_progress", "priority": 3, "version": 1, "due_date": .string(Display.day()), "assignee_type": "human", "updated_at": "2026-10-22T03:00:00Z"],
         ["id": "demo-todo-3", "list_id": "demo-list", "title": "回顾本月支出与储蓄", "description": "检查账本，给下一月留一点余地。", "status": "todo", "priority": 1, "version": 1, "assignee_type": "human", "updated_at": "2026-10-21T03:00:00Z"],
         ["id": "demo-todo-4", "list_id": "demo-list", "title": "整理工作台", "description": "", "status": "done", "priority": 1, "version": 1, "assignee_type": "human", "updated_at": "2026-10-21T03:00:00Z"]
     ]

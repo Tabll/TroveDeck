@@ -44,6 +44,8 @@ KB_TRUSTED_PROXY_CIDRS=172.18.0.0/16,172.17.0.0/16,127.0.0.0/8,::1/128
 
 构建前确认源码干净、CI 检查通过，并已完成一次可验证的完整加密备份。按 [开发起步](../development/START_HERE.md) 准备好 Node 与 Docker 后执行：
 
+镜像和源码包必须包含仓库根目录原样的 `LICENSE`，用于 Hatchling 打包。用同一版本的 [打包工具](../../tools/ops/push.py) 和 [更新脚本](../../tools/ops/install_update.py)，旧安装器可能拒绝新增文件。模型依赖有变更时还需单独重建模型镜像并验证离线推理，普通应用更新只覆盖主服务与 Worker。
+
 ```sh
 npm ci --prefix web
 npm run build --prefix web

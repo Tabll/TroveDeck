@@ -1,4 +1,4 @@
-"""Update only KnowledgeCenter application images/source; no first-run key operations."""
+"""Update only TroveDeck application images/source; no first-run key operations."""
 
 import argparse
 import datetime as dt
@@ -141,6 +141,7 @@ with tarfile.open(STAGING / "knowledgecenter-release.tar.gz") as archive:
     members = archive.getmembers()
     allowed = {
         "pyproject.toml",
+        "LICENSE",
         "uv.lock",
         "src",
         "alembic.ini",

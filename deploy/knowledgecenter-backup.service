@@ -1,5 +1,5 @@
 [Unit]
-Description=KnowledgeCenter encrypted backup
+Description=TroveDeck encrypted backup
 After=docker.service
 Requires=docker.service
 [Service]

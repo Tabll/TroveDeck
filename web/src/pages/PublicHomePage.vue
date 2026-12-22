@@ -28,14 +28,14 @@ function home() { selected.value = null; vault.value?.resetView(); window.scroll
 // Saved business links require authentication, then continue at the exact URL.
 watch(() => route.fullPath, () => { modal.value = route.params.page ? 'login' : null }, {immediate: true})
 const previousTitle = document.title
-document.title = 'KnowledgeCenter · 你的私密空间'
+document.title = 'TroveDeck · 你的私密空间'
 onUnmounted(() => { document.title = previousTitle })
 </script>
 
 <template>
   <div class="public-home">
     <header class="public-header">
-      <UiButton type="button" class="public-brand" aria-label="KnowledgeCenter 首页" @click="home"><Layers2 :size="21" :stroke-width="1.5" aria-hidden="true"/>KnowledgeCenter</UiButton>
+      <UiButton type="button" class="public-brand" aria-label="TroveDeck 首页" @click="home"><Layers2 :size="21" :stroke-width="1.5" aria-hidden="true"/>TroveDeck</UiButton>
       <nav aria-label="首页导航"><UiButton type="button" class="public-quiet" @click="explore">探索空间</UiButton><UiButton type="button" class="public-quiet" @click="open('security')">安全与隐私</UiButton></nav>
       <UiButton type="button" class="public-login" @click="open('login')">登录<ArrowUpRight :size="16" aria-hidden="true"/></UiButton>
     </header>
@@ -56,7 +56,7 @@ onUnmounted(() => { document.title = previousTitle })
 
     <div v-if="modal" class="modal-backdrop public-backdrop" @click.self="close">
       <UiDialog class="public-dialog" :show-error="false" :aria-label="modal === 'security' ? '安全与隐私' : '账户登录与注册'">
-        <div class="public-dialog-top"><span>KnowledgeCenter</span><UiButton type="button" class="icon-button" aria-label="关闭对话框" :disabled="busy" @click="close"><X :size="19" aria-hidden="true"/></UiButton></div>
+        <div class="public-dialog-top"><span>TroveDeck</span><UiButton type="button" class="icon-button" aria-label="关闭对话框" :disabled="busy" @click="close"><X :size="19" aria-hidden="true"/></UiButton></div>
         <div class="modal-body">
           <section v-if="modal === 'security'" class="public-security"><span class="public-eyebrow">SECURE BY DESIGN</span><h2>边界清晰，安心使用。</h2><dl><dt>属于你的空间</dt><dd>文档、账本、凭据和待办按账户权限访问。资料可分别设置是否参与检索。</dd><dt>操作由你决定</dt><dd>智能助手受已选工具范围与账户权限约束，敏感操作需要你允许后才能继续。</dd><dt>凭据独立加密</dt><dd>凭据保存在加密保险库中，恢复材料由你下载保管。原件和备份的存储位置由管理员配置。</dd><dt>清楚数据的去向</dt><dd>使用管理员接入的云端 AI 或外部工具时，必要的请求内容会发送至对应服务。请按资料的敏感程度选择模型与工具。</dd></dl><UiButton type="button" class="public-primary full" @click="close">知道了</UiButton></section>
           <AuthForm v-else :key="modal" :initial-mode="modal" @busy="busy = $event"/>

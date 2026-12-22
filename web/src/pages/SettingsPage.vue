@@ -13,7 +13,7 @@ import { api, attempt, dateText, ui } from '../api'
 const location = window.location
 const clients=ref<any[]>([]), audit=ref<any[]>([]), dialog=ref(false), token=ref(''), name=ref(''), days=ref(90), busy=ref(false), scope=reactive<Record<string,boolean>>({}), ids=reactive<Record<string,string>>({}), current=ref(''), password=ref(''), zone=ref(ui.user.timezone)
 const permissions=[['kb:read','检索与阅读资料'],['finance:read','查询账本'],['todo:read','查询待办'],['todo:write','编辑与完成待办'],['todo:execute','领取与执行待办'],['finance:write','创建账本交易'],['secrets:metadata:read','凭据目录（无明文）']]
-const connection=computed(()=>JSON.stringify({mcpServers:{knowledgecenter:{url:location.origin+'/mcp',headers:{Authorization:'Bearer '+(token.value||'<独立客户端 Token>')}}}},null,2))
+const connection=computed(()=>JSON.stringify({mcpServers:{TroveDeck:{url:location.origin+'/mcp',headers:{Authorization:'Bearer '+(token.value||'<独立客户端 Token>')}}}},null,2))
 async function load(){await readPage(()=>Promise.all([api('clients'),api('audit')]),values=>{clients.value=values[0].items;audit.value=values[1].items})}
 async function create(){busy.value=true;await attempt(async()=>{const scopes=Object.fromEntries(permissions.filter(([key])=>scope[key]).map(([key])=>[key,(ids[key]||'*').split(',').map(x=>x.trim()).filter(Boolean)]));if(!Object.keys(scopes).length)throw new Error('至少选择一个授权范围');const data=await api('clients',{method:'POST',body:JSON.stringify({name:name.value,scopes,expires_days:days.value})});token.value=data.token;await load()});busy.value=false}
 async function revoke(id:string){await attempt(async()=>{await api('clients/'+id,{method:'DELETE'});await load()})}

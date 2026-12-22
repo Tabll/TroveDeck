@@ -9,6 +9,9 @@
 *.p8
 *.p12
 *.pfx
+*-vault-recovery*.json
+knowledgecenter-recovery*.json
+TroveDeck-recovery*.json
 id_rsa*
 id_ed25519*
 
