@@ -34,7 +34,7 @@ setuptools==84.2.1
 shellingham==1.5.4
 starlette==1.11.1
 sympy==1.14.0
-tokenizers==0.23.3
+tokenizers==1.0.0
 tomlkit==0.15.3
 tqdm==4.70.2
 transformers==5.27.1
