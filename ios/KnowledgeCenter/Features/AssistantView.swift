@@ -4,163 +4,336 @@ import SwiftUI
 
 struct AssistantView: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @AppStorage private var mark: AssistantMark
+    @AppStorage private var layout: AssistantLayout
+    @AppStorage private var reduced: Bool
     @State private var showHistory = false
     @State private var showSpeech = false
+    @State private var showMotion = false
+    @State private var showDetails = false
+    @State private var inspectedID: String?
     @State private var photos: [PhotosPickerItem] = []
     @State private var uploading = false
     @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var following = true
     @State private var atBottom = true
+
+    init(scope: String) {
+        let key = AssistantLayout.preferenceKey(scope)
+        _mark = AppStorage(wrappedValue: .bloom, key + ".mark")
+        _layout = AppStorage(wrappedValue: .flow, key + ".layout")
+        _reduced = AppStorage(wrappedValue: false, key + ".reduced")
+    }
+
+    private var style: AssistantStyle {
+        let theme = workspace.user?["theme_color"].string.lowercased() ?? ""
+        var tint = workspace.accent
+        if ["", "#2d624c", "#2e6454", "#166953"].contains(theme) {
+            if layout == .desk { tint = KC.pair(0x4056AD, 0xB2BEFF) }
+            if layout == .quiet { tint = KC.pair(0x995235, 0xF2BFA1) }
+        }
+        return AssistantStyle(layout: layout, mark: mark, reduced: reduced || systemReduced, tint: tint)
+    }
+
+    private var inspected: JSONValue? {
+        workspace.runs.first { $0.id == inspectedID } ?? workspace.runs.last
+    }
+
     var body: some View {
-        @Bindable var state = workspace
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 32) {
-                        Color.clear.frame(height: 0).id("top")
-                        if workspace.runs.isEmpty { welcome }
-                        ForEach(workspace.runs) { run in AssistantTurn(run: run) }
-                        Color.clear.frame(height: 1).id("bottom")
-                    }.padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 20).frame(maxWidth: 800).frame(maxWidth: .infinity)
-                }
-                .accessibilityIdentifier("assistant.transcript")
-                .scrollDismissesKeyboard(.interactively)
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    geometry.contentSize.height - geometry.visibleRect.maxY < 90
-                } action: { _, near in atBottom = near }
-                .onScrollPhaseChange { _, next in
-                    if next == .interacting { following = false }
-                    if next == .idle && atBottom { following = true }
-                }
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                    if following && !workspace.runs.isEmpty { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-                .onChange(of: workspace.currentConversation) { _, _ in following = true }
-                .onChange(of: workspace.runs.last?.id) { _, last in
-                    following = true
-                    proxy.scrollTo(last == nil ? "top" : "bottom", anchor: last == nil ? .top : .bottom)
-                }
-                .overlay(alignment: .bottom) {
-                    if !atBottom && !following && !workspace.runs.isEmpty {
-                        Button("回到最新", systemImage: "arrow.down") {
-                            following = true
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
-                        }.font(.caption.weight(.medium)).buttonStyle(.glass).padding(.bottom, 10).accessibilityIdentifier("assistant.latest")
+            GeometryReader { size in
+                let wide = layout.showsColumn(width: size.size.width, largeText: typeSize.isAccessibilitySize)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        transcript(wide: wide)
+                        composer(compact: focused && (size.size.height < 190 || verticalSize == .compact))
+                    }.frame(maxWidth: .infinity)
+                    if wide {
+                        Divider()
+                        TurnInspector(run: inspected)
+                            .frame(width: min(420, size.size.width * 0.41))
+                            .transition(.opacity)
                     }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+                }.onChange(of: wide) { _, open in if open { showDetails = false } }
             }
             .background(KC.card)
-            .navigationTitle("助手").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("智能助手").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("对话记录", systemImage: "clock.arrow.circlepath") { showHistory = true }.labelStyle(.iconOnly) }
-                ToolbarItem(placement: .topBarTrailing) { Button("新对话", systemImage: "square.and.pencil") { workspace.newConversation() }.labelStyle(.iconOnly).disabled(workspace.busy) }
-                if focused { ToolbarItem(placement: .keyboard) { Button("收起键盘", systemImage: "keyboard.chevron.compact.down") { focused = false } } }
-                if workspace.isDemo { ToolbarItem(placement: .principal) { DemoBadge() } }
-            }.sheet(isPresented: $showHistory) { ConversationHistory() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("对话记录", systemImage: "clock.arrow.circlepath") { focused = false; showHistory = true }
+                        .labelStyle(.iconOnly).disabled(workspace.busy || uploading)
+                }
+                ToolbarItem(placement: .principal) { modelMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("新对话", systemImage: "square.and.pencil") {
+                        focused = false
+                        workspace.newConversation()
+                    }.labelStyle(.iconOnly).disabled(workspace.busy || uploading)
+                }
+            }
+            .sheet(isPresented: $showHistory) { ConversationHistory() }
             .sheet(isPresented: $showSpeech) { SpeechInputView(workspace: workspace) }
-            .onChange(of: photos) { _, items in Task { await uploadPhotos(items); photos = [] } }
-            .onChange(of: workspace.selectedModel) { _, _ in
-                workspace.reasoning = "default"
-                // Unsaved images are not silently sent to a model that cannot see them.
+            .sheet(isPresented: $showMotion) {
+                MotionPicker(mark: $mark, reduced: $reduced)
+                    .presentationDetents([.large]).presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showDetails) {
+                NavigationStack {
+                    TurnInspector(run: inspected)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showDetails = false } } }
+                        .navigationBarTitleDisplayMode(.inline)
+                }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+            .onChange(of: photos) { _, items in
+                guard !items.isEmpty else { return }
+                Task { await uploadPhotos(items); photos = [] }
+            }
+            .onChange(of: workspace.selectedModel) { _, _ in workspace.reasoning = "default" }
+            .onChange(of: layout) { _, _ in inspectedID = nil }
+            .sensoryFeedback(.selection, trigger: layout)
+        }.environment(\.assistantStyle, style).tint(style.tint)
+    }
+
+    private func transcript(wide: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    Color.clear.frame(height: 0).id("top")
+                    if workspace.runs.isEmpty { welcome }
+                    ForEach(workspace.runs) { run in
+                        AssistantTurn(run: run, inspect: {
+                            inspectedID = run.id
+                            if !wide { focused = false; showDetails = true }
+                        }, onRead: { following = false })
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 18).padding(.bottom, 10)
+                .frame(maxWidth: layout == .quiet ? 620 : 740).frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("assistant.transcript")
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 62
+            } action: { _, near in atBottom = near }
+            .onScrollPhaseChange { _, next in
+                if next == .interacting { following = false }
+                if next == .idle && atBottom { following = true }
+            }
+            .onScrollGeometryChange(for: CGSize.self) { geometry in
+                CGSize(width: geometry.containerSize.height, height: geometry.contentSize.height)
+            } action: { _, _ in
+                if following && !workspace.runs.isEmpty { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: workspace.currentConversation) { _, _ in following = true; inspectedID = nil }
+            .onChange(of: workspace.runs.last?.id) { _, last in
+                following = true
+                inspectedID = nil
+                proxy.scrollTo(last == nil ? "top" : "bottom", anchor: last == nil ? .top : .bottom)
+            }
+            if !atBottom && !following && !workspace.runs.isEmpty {
+                Button("回到最新", systemImage: "arrow.down") {
+                    following = true
+                    withAnimation(style.transition) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }.font(.footnote.weight(.medium)).buttonStyle(.bordered).controlSize(.regular)
+                    .frame(minHeight: 44).accessibilityIdentifier("assistant.latest")
             }
         }
     }
+
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Image(systemName: "sparkles").font(.system(size: 34, weight: .light)).foregroundStyle(workspace.accent).padding(.top, 50)
-            VStack(alignment: .leading, spacing: 14) {
-                Text("从一个好问题开始。").font(.title.weight(.semibold)).tracking(-0.8)
-                Text("连接你的知识，\n一起把想法变成下一步。").font(.title3).foregroundStyle(.secondary).lineSpacing(5)
+        VStack(alignment: .leading, spacing: 19) {
+            HStack(spacing: 10) {
+                AgentMark(size: 30)
+                Text("Trove").font(.headline)
+                if workspace.isDemo { DemoBadge() }
             }
-            VStack(spacing: 12) {
-                prompt("整理最近的设计笔记", detail: "提炼重点，连接想法", icon: "doc.text.magnifyingglass", value: "帮我整理最近的设计笔记，给我一些行动建议。")
-                prompt("为今天排一个轻量计划", detail: "从最重要的事情开始", icon: "checklist", value: "看看我的待办，帮我安排今天的重点。")
-                prompt("读懂一张图片", detail: "上传图片，继续聊聊", icon: "photo", value: "")
-            }.padding(.top, 14)
-            if workspace.models.isEmpty { Label("管理员配置模型后即可开始对话。", systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 35)
+            Text("今天想处理什么？").font(.title.weight(.semibold)).tracking(-0.6)
+            VStack(spacing: 0) {
+                prompt("整理最近的设计笔记", icon: "doc.text.magnifyingglass", value: "帮我整理最近的设计笔记，提炼要点和下一步行动。")
+                Divider()
+                prompt("安排今天的待办", icon: "checklist", value: "请查看我的待办，按优先级安排今天的计划。")
+                Divider()
+                prompt("回顾本月收支", icon: "chart.bar", value: "按账本和币种分别总结本月收支，列出值得注意的变化。")
+            }
+            if workspace.models.isEmpty { Label("管理员配置模型后即可开始对话。", systemImage: "info.circle").font(.footnote).foregroundStyle(KC.muted) }
+        }.padding(.vertical, 8)
     }
-    private func prompt(_ title: String, detail: String, icon: String, value: String) -> some View {
-        Button { workspace.draft = value; focused = true } label: {
-            HStack(spacing: 14) { Image(systemName: icon).font(.title3).foregroundStyle(workspace.accent).frame(width: 28); VStack(alignment: .leading, spacing: 5) { Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary); Text(detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(.tertiary) }
-                .padding(17).background(KC.canvas.opacity(0.8), in: .rect(cornerRadius: 19))
-        }.buttonStyle(.plain)
+
+    private func prompt(_ title: String, icon: String, value: String) -> some View {
+        Button {
+            workspace.draft += (workspace.draft.isEmpty ? "" : "\n") + value
+            focused = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(style.tint).frame(width: 22).accessibilityHidden(true)
+                Text(title).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.left").font(.system(size: 14, weight: .medium)).foregroundStyle(KC.muted).accessibilityHidden(true)
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 54).padding(.vertical, typeSize.isAccessibilitySize ? 8 : 2).contentShape(Rectangle())
+        }.buttonStyle(TouchStyle(reduced: style.reduced))
+            .disabled(workspace.busy || workspace.draft.unicodeScalars.count + value.unicodeScalars.count + (workspace.draft.isEmpty ? 0 : 1) > 16_000)
     }
-    private var composer: some View {
+
+    private var modelMenu: some View {
+        Menu {
+            Picker("对话布局", selection: $layout) {
+                ForEach(AssistantLayout.allCases, id: \.self) { choice in
+                    Label(choice.title, systemImage: choice == .desk ? "rectangle.split.2x1" : choice == .quiet ? "text.alignleft" : "bubble.left.and.bubble.right")
+                        .tag(choice)
+                }
+            }.pickerStyle(.inline)
+            Section("选择模型") {
+                ForEach(workspace.models) { model in
+                    Button { workspace.selectedModel = model.id } label: {
+                        Label(model["name"].string, systemImage: model.id == workspace.selectedModel ? "checkmark" : "circle")
+                    }.disabled(workspace.activeRun != nil || uploading || workspace.busy)
+                }
+            }
+            Section("思考级别") {
+                ForEach(["default"] + workspace.model["reasoning_options"].array.map(\.string).filter { $0 != "default" }, id: \.self) { value in
+                    Button { workspace.reasoning = value } label: {
+                        Label(effort(value), systemImage: workspace.reasoning == value ? "checkmark" : "circle")
+                    }.disabled(workspace.activeRun != nil || workspace.busy)
+                }
+            }
+        } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(workspace.model["name"].string.nonempty ?? "选择模型")
+                        .font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                }
+                Text(layout.title + " · " + effort(workspace.reasoning)).font(.caption2).foregroundStyle(KC.muted).lineLimit(1)
+            }.foregroundStyle(.primary).frame(minHeight: 44)
+        }
+        .accessibilityLabel("模型与对话布局").accessibilityIdentifier("assistant.options")
+        .accessibilityValue("\(workspace.model["name"].string) · \(layout.title) · \(effort(workspace.reasoning))")
+    }
+
+    private var dismissKeyboard: some View {
+        Button {
+            focused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        } label: {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(.system(size: 18)).frame(width: 44, height: 44).foregroundStyle(KC.muted)
+                .contentShape(Rectangle())
+        }.buttonStyle(TouchStyle(reduced: style.reduced))
+            .accessibilityLabel("收起键盘").accessibilityIdentifier("assistant.dismissKeyboard")
+    }
+
+    @ViewBuilder private var submitButton: some View {
+        if workspace.activeRun != nil {
+            Button { Task { await workspace.stop() } } label: {
+                Image(systemName: "stop.fill").frame(width: 44, height: 44)
+                    .foregroundStyle(style.tint).background(style.tint.opacity(0.12), in: Circle())
+            }.accessibilityLabel("停止回复").disabled(workspace.busy)
+        } else {
+            let enabled = workspace.canSend && !uploading && (workspace.attachments.isEmpty || workspace.model["supports_images"].bool)
+            Button {
+                focused = false
+                following = true
+                Task { await workspace.send() }
+            } label: {
+                Image(systemName: "arrow.up").font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(enabled ? KC.card : KC.muted).frame(width: 44, height: 44)
+                    .background(enabled ? style.tint : KC.soft, in: Circle())
+                    .animation(style.transition, value: enabled)
+            }.disabled(!enabled).accessibilityLabel("发送消息").accessibilityIdentifier("assistant.send")
+        }
+    }
+
+    private func composer(compact: Bool) -> some View {
         @Bindable var state = workspace
         let uploadSymbol = uploading ? "hourglass" : "plus"
-        return VStack(spacing: 10) {
-            if let notice = workspace.streamNotice {
+        return VStack(spacing: 6) {
+            if let notice = workspace.streamNotice, !compact {
                 HStack { Text(notice).font(.caption); Spacer(); Button("继续接收") { if let run = workspace.activeRun { workspace.resumeStream(run.id) } }.font(.caption.weight(.semibold)) }.padding(12).background(KC.canvas, in: .rect(cornerRadius: 14))
             }
-            VStack(alignment: .leading, spacing: 10) {
-                if !workspace.attachments.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                if !workspace.attachments.isEmpty && !compact {
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {
                             ForEach(workspace.attachments) { image in
                                 HStack(spacing: 7) {
                                     if let data = workspace.imagePreviews[image.id], let thumbnail = UIImage(data: data) { Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 50, height: 50).clipShape(.rect(cornerRadius: 9)) }
                                     else { Image(systemName: "photo") }
-                                    Button("移除", systemImage: "xmark.circle.fill") { workspace.attachments.removeAll { $0.id == image.id }; workspace.imagePreviews[image.id] = nil }.labelStyle(.iconOnly)
+                                    Button { Task { await workspace.removeAttachment(image.id) } } label: {
+                                        Image(systemName: "xmark.circle.fill").font(.title3)
+                                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                                    }.accessibilityLabel("移除图片").disabled(workspace.busy || uploading)
                                 }.font(.caption).padding(6).background(.quaternary, in: .rect(cornerRadius: 14))
                             }
                         }
                     }
                 }
-                TextField("向助手提问，或分享一个想法…", text: $state.draft, axis: .vertical)
-                    .lineLimit(1...5).disabled(workspace.busy).font(.body).focused($focused).padding(.horizontal, 3).padding(.top, 7).accessibilityIdentifier("assistant.prompt")
-                HStack(spacing: 7) {
-                    PhotosPicker(selection: $photos, maxSelectionCount: max(1, 4 - workspace.attachments.count), matching: .images) {
-                        Image(systemName: uploadSymbol).font(.system(size: 20, weight: .regular)).frame(width: 44, height: 44)
-                    }.disabled(!workspace.model["supports_images"].bool || uploading || workspace.attachments.count >= 4 || workspace.activeRun != nil).accessibilityLabel("添加图片")
-                    Menu {
-                        Section("工具范围") {
-                            ForEach([("knowledge", "知识库"), ("todos", "待办"), ("finance", "账本"), ("calendar", "日历"), ("secret_metadata", "凭据目录")], id: \.0) { key, label in
-                                Button { if workspace.modules.contains(key) { workspace.modules.remove(key) } else { workspace.modules.insert(key) } } label: { Label(label, systemImage: workspace.modules.contains(key) ? "checkmark" : "circle") }
-                            }
+                HStack(spacing: 4) {
+                    if focused && compact {
+                        dismissKeyboard
+                        if !workspace.attachments.isEmpty {
+                            Text("\(workspace.attachments.count) 张图片").font(.caption)
                         }
-                        if !workspace.externalTools.isEmpty {
-                            Section("管理员提供的外部工具") {
-                                ForEach(workspace.externalTools) { tool in
-                                    Button { if workspace.selectedExternal.contains(tool.id) { workspace.selectedExternal.remove(tool.id) } else { workspace.selectedExternal.insert(tool.id) } } label: { Label(tool["name"].string, systemImage: workspace.selectedExternal.contains(tool.id) ? "checkmark" : "circle") }
+                    }
+                    TextField("发消息给 Trove…", text: $state.draft, axis: .vertical)
+                        .lineLimit(1...(compact ? 1 : typeSize.isAccessibilitySize ? 2 : 4))
+                        .disabled(workspace.busy).font(.body).focused($focused)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .accessibilityIdentifier("assistant.prompt")
+                    if focused && !compact { dismissKeyboard }
+                    if compact {
+                        submitButton.buttonStyle(TouchStyle(reduced: style.reduced))
+                    }
+                }
+                if !compact {
+                    HStack(spacing: 2) {
+                        PhotosPicker(selection: $photos, maxSelectionCount: max(1, 4 - workspace.attachments.count), matching: .images) {
+                            Image(systemName: uploadSymbol).font(.system(size: 20, weight: .regular)).frame(width: 44, height: 44)
+                        }.disabled(!workspace.model["supports_images"].bool || uploading || workspace.attachments.count >= 4 || workspace.activeRun != nil).accessibilityLabel("添加图片")
+                        Menu {
+                            Section("工具范围") {
+                                ForEach([("knowledge", "知识库"), ("todos", "待办"), ("finance", "账本"), ("calendar", "日历"), ("secret_metadata", "凭据目录")], id: \.0) { key, label in
+                                    Button { if workspace.modules.contains(key) { workspace.modules.remove(key) } else { workspace.modules.insert(key) } } label: { Label(label, systemImage: workspace.modules.contains(key) ? "checkmark" : "circle") }
                                 }
                             }
-                        }
-                        Text("写入和外部工具操作始终需要审批。")
-                    } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)).frame(width: 44, height: 44) }.accessibilityLabel("选择工具范围")
-                    Spacer(minLength: 0)
-                    Menu {
-                        Section("选择模型") {
-                            ForEach(workspace.models) { model in Button { workspace.selectedModel = model.id } label: { Label(model["name"].string, systemImage: model.id == workspace.selectedModel ? "checkmark" : "circle") } }
-                        }
-                        Section("思考级别") {
-                            Button("模型默认") { workspace.reasoning = "default" }
-                            ForEach(workspace.model["reasoning_options"].array.map(\.string).filter { $0 != "default" }, id: \.self) { value in Button(effort(value)) { workspace.reasoning = value } }
-                        }
-                    } label: {
-                        HStack(spacing: 5) { Text(workspace.model["name"].string.nonempty ?? "选择模型").lineLimit(1); if workspace.reasoning != "default" { Text(effort(workspace.reasoning)).foregroundStyle(.secondary) }; Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }.font(.caption.weight(.medium)).foregroundStyle(.primary).padding(.horizontal, 5).frame(minHeight: 44).layoutPriority(-1)
-                    }.disabled(workspace.activeRun != nil).accessibilityLabel("模型与思考级别").accessibilityValue("\(workspace.model["name"].string) · \(effort(workspace.reasoning))")
-                    Button { focused = false; showSpeech = true } label: {
-                        Image(systemName: "mic").font(.system(size: 18)).frame(width: 44, height: 44)
-                    }.disabled(workspace.activeRun != nil || uploading || workspace.busy).accessibilityLabel("语音输入").accessibilityIdentifier("assistant.speech")
-                    if workspace.activeRun != nil {
-                        Button { Task { await workspace.stop() } } label: { Image(systemName: "stop.fill").font(.system(size: 14)).frame(width: 44, height: 44) }.buttonStyle(.glass).accessibilityLabel("停止回复")
-                    } else {
-                        Button { focused = false; following = true; Task { await workspace.send() } } label: { Image(systemName: "arrow.up").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }.buttonStyle(.glassProminent).disabled(!workspace.canSend || uploading || (!workspace.attachments.isEmpty && !workspace.model["supports_images"].bool)).accessibilityLabel("发送消息").accessibilityIdentifier("assistant.send")
-                    }
-                }.foregroundStyle(.secondary)
+                            if !workspace.externalTools.isEmpty {
+                                Section("管理员提供的外部工具") {
+                                    ForEach(workspace.externalTools) { tool in
+                                        Button { if workspace.selectedExternal.contains(tool.id) { workspace.selectedExternal.remove(tool.id) } else { workspace.selectedExternal.insert(tool.id) } } label: { Label(tool["name"].string, systemImage: workspace.selectedExternal.contains(tool.id) ? "checkmark" : "circle") }
+                                    }
+                                }
+                            }
+                            Text("写入和外部工具操作始终需要审批。")
+                        } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)).frame(width: 44, height: 44) }.accessibilityLabel("选择工具范围")
+                        Button { focused = false; showMotion = true } label: {
+                            AgentMark(size: 21).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.accessibilityLabel("选择思考动效").accessibilityIdentifier("assistant.motion")
+                        Spacer(minLength: 0)
+                        Button { focused = false; showSpeech = true } label: {
+                            Image(systemName: "mic").font(.system(size: 18)).frame(width: 44, height: 44)
+                        }.disabled(workspace.activeRun != nil || uploading || workspace.busy).accessibilityLabel("语音输入").accessibilityIdentifier("assistant.speech")
+                        submitButton
+                    }.buttonStyle(TouchStyle(reduced: style.reduced)).foregroundStyle(KC.muted)
+                }
                 if workspace.draft.unicodeScalars.count >= 14000 {
                     Text("\(workspace.draft.unicodeScalars.count) / 16000 字符").font(.caption).foregroundStyle(workspace.draft.unicodeScalars.count > 16000 ? Color.red : .secondary)
                 }
-                if !workspace.attachments.isEmpty && !workspace.model["supports_images"].bool { Text("当前模型不支持图片，请切换模型或移除附件。").font(.caption).foregroundStyle(.orange) }
-            }.padding(12).glassEffect(.regular, in: .rect(cornerRadius: 28))
-            Text(workspace.isDemo ? "本地合成演示 · 不调用真实 AI" : "AI 可能出错，请核对重要信息。")
-                .font(.system(size: 10)).foregroundStyle(.tertiary)
-        }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+                if !compact && !workspace.attachments.isEmpty && !workspace.model["supports_images"].bool { Text("当前模型不支持图片，请切换模型或移除附件。").font(.caption).foregroundStyle(.orange) }
+            }.padding(compact ? 5 : 9)
+                .background(KC.card, in: .rect(cornerRadius: 22))
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(focused ? style.tint : KC.line, lineWidth: 1) }
+                .shadow(color: .black.opacity(0.055), radius: 10, y: 3)
+                .animation(style.transition, value: focused)
+            if !focused && !typeSize.isAccessibilitySize {
+                Text(workspace.isDemo ? "本地合成演示 · 不调用真实 AI" : "AI 可能出错，请核对重要信息")
+                    .font(.caption2).foregroundStyle(KC.muted)
+            }
+        }.padding(.horizontal, 13).padding(.vertical, compact ? 2 : 7).frame(maxWidth: 740)
     }
-    private func effort(_ key: String) -> String { ["none": "关闭", "minimal": "最少", "low": "低", "medium": "中", "high": "高", "xhigh": "更高", "max": "最高"][key] ?? key }
+    private func effort(_ key: String) -> String { ["default": "模型默认", "none": "关闭", "minimal": "最少", "low": "低", "medium": "中", "high": "高", "xhigh": "更高", "max": "最高"][key] ?? key }
     private func uploadPhotos(_ items: [PhotosPickerItem]) async {
         uploading = true; defer { uploading = false }
         let ticket = workspace.speechContext
@@ -186,90 +359,175 @@ struct AssistantView: View {
 
 struct AssistantTurn: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.assistantStyle) private var style
     let run: JSONValue
+    let inspect: () -> Void
+    let onRead: () -> Void
     @State private var showUsage = false
     @State private var copied = false
     private var blocks: [JSONValue] { run["blocks"].array }
     var body: some View {
-        VStack(alignment: .leading, spacing: 25) {
+        let activity = AssistantActivity(run, paused: workspace.streamNotice != nil)
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .trailing, spacing: 10) {
-                if !run["images"].array.isEmpty { HStack { Spacer(); ForEach(run["images"].array) { image in ProtectedImage(id: image.id) } } }
-                HStack { Spacer(minLength: 36); Text(run["prompt"].string).font(.body).lineSpacing(5).padding(.horizontal, 18).padding(.vertical, 14).background(KC.canvas, in: .rect(cornerRadius: 23)) }
-                Text(Display.timestamp(run["created_at"].string, timezone: workspace.timezone)).font(.system(size: 10)).foregroundStyle(.tertiary)
+                if !run["images"].array.isEmpty {
+                    ScrollView(.horizontal) { HStack { ForEach(run["images"].array) { image in ProtectedImage(id: image.id) } } }
+                        .defaultScrollAnchor(.trailing)
+                }
+                if let prompt = run["prompt"].string.nonempty {
+                    HStack {
+                        Spacer(minLength: 30)
+                        Text(prompt).textSelection(.enabled).font(.body).lineSpacing(4)
+                            .padding(.horizontal, 15).padding(.vertical, 11)
+                            .background(style.tint.opacity(0.095), in: .rect(cornerRadius: 17))
+                    }
+                }
+                Text(Display.timestamp(run["created_at"].string, timezone: workspace.timezone)).font(.caption2).foregroundStyle(KC.muted)
             }
-            if !blocks.filter({ $0["kind"].string != "text" && $0["state"].string != "pending" }).isEmpty {
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(blocks.filter { $0["kind"].string != "text" && $0["state"].string != "pending" }.enumerated()), id: \.offset) { _, block in
-                            if block["kind"].string == "tool" { Label(block["name"].string, systemImage: "wrench.and.screwdriver").font(.caption); Text(block["preview"]["summary"].string).font(.caption) }
-                            else { Text(block["text"].string).font(.subheadline).textSelection(.enabled) }
-                        }
-                    }.foregroundStyle(.secondary).padding(.top, 10)
-                } label: { Label(run["state"].string == "running" ? "正在思考与处理" : "思考与工具记录", systemImage: "sparkle").font(.caption).foregroundStyle(.secondary) }
+            AssistantTrace(activity: activity, inline: style.layout != .desk, inspect: inspect, onRead: onRead)
+            ForEach(Array(activity.answer.enumerated()), id: \.offset) { _, block in
+                MarkdownView(text: AssistantReferences.readable(block["text"].string, sources: run["sources"].array))
             }
-            ForEach(Array(blocks.filter { $0["kind"].string == "text" }.enumerated()), id: \.offset) { _, block in MarkdownView(text: block["text"].string) }
-            ForEach(blocks.filter { $0["kind"].string == "tool" && $0["state"].string == "pending" }) { tool in ApprovalCard(tool: tool, runID: run.id) }
+            if !run["sources"].array.isEmpty || !run["artifacts"].array.isEmpty {
+                Button { onRead(); inspect() } label: {
+                    Label(AssistantReferences.summary(run), systemImage: "text.book.closed")
+                        .font(.footnote.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityIdentifier("assistant.evidence")
+            }
+            ForEach(blocks.filter { $0["kind"].string == "tool" && $0["state"].string == "pending" }) { tool in ApprovalCard(tool: tool, runID: run.id, onRead: onRead) }
             ForEach(blocks.filter { $0["kind"].string == "tool" && $0["state"].string == "unknown" }) { tool in
                 VStack(alignment: .leading, spacing: 10) {
                     Label("操作结果待核对", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text("\(tool["name"].string) 的结果尚未确认。请先检查实际记录，再决定下一步。").font(.subheadline)
-                }.foregroundStyle(.orange).padding(18).background(Color.orange.opacity(0.07), in: .rect(cornerRadius: 20))
+                    Text(AssistantActivity.title(tool) + "的结果尚未确认。请先检查实际记录，再决定下一步。").font(.subheadline)
+                    ForEach(Array(tool["preview"]["targets"].array.enumerated()), id: \.offset) { _, target in
+                        Text(target["title"].string.nonempty ?? target.id).font(.footnote)
+                    }
+                }.foregroundStyle(KC.warning).padding(18).background(KC.warning.opacity(0.07), in: .rect(cornerRadius: 20))
             }
-            if ["queued", "running"].contains(run["state"].string) && blocks.isEmpty { HStack(spacing: 9) { ProgressView().controlSize(.small); Text("正在连接你的知识…").font(.caption).foregroundStyle(.secondary) } }
+            if let notice = run["notice"].string.nonempty { Text(notice).font(.footnote).foregroundStyle(KC.muted) }
             if let error = run["error"].string.nonempty { Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange) }
             if !["queued", "running"].contains(run["state"].string) {
                 HStack(spacing: 16) {
-                    Text(run["model"]["name"].string.nonempty ?? run["model"].string).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                    if let label = ["canceled": "已停止", "failed": "未完成", "interrupted": "已中断", "awaiting_approval": "等待审批"][run["state"].string] { Text(label).font(.system(size: 10)).foregroundStyle(.secondary) }
-                    Button {
-                        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: blocks.filter { $0["kind"].string == "text" }.map { $0["text"].string }.joined(separator: "\n\n")]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(120)])
-                        copied = true
-                    } label: { Image(systemName: copied ? "checkmark" : "square.on.square") }.frame(minWidth: 44, minHeight: 44).accessibilityLabel("复制回复")
+                    if let model = run["model"]["name"].string.nonempty ?? run["model"].string.nonempty {
+                        Text(model).font(.caption).foregroundStyle(KC.muted).lineLimit(1)
+                    }
+                    if let label = ["canceled": "已停止", "failed": "未完成", "interrupted": "已中断", "awaiting_approval": "等待审批"][run["state"].string] {
+                        Text(label).font(.caption).foregroundStyle(KC.muted)
+                    }
+                    if !activity.answer.isEmpty {
+                        Button {
+                            let reply = activity.answer.map { $0["text"].string }.joined(separator: "\n\n")
+                            UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: reply]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(120)])
+                            copied = true
+                        } label: {
+                            Image(systemName: copied ? "checkmark" : "square.on.square").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }.accessibilityLabel(copied ? "已复制" : "复制回复")
+                        .task(id: copied) {
+                            if copied {
+                                try? await Task.sleep(for: .seconds(2))
+                                if !Task.isCancelled { copied = false }
+                            }
+                        }
+                    }
                     if !run["usage"].array.isEmpty {
-                        Button { showUsage = true } label: { Image(systemName: "chart.donut").frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("查看已加载对话的 Token 用量")
-                            .sheet(isPresented: $showUsage) { UsageView(usage: workspace.runs.flatMap { $0["usage"].array }).padding(24).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+                        Button { showUsage = true } label: { Image(systemName: "chart.donut").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }.accessibilityLabel("查看已加载对话的 Token 用量")
+                            .sheet(isPresented: $showUsage) { UsageView(usage: workspace.runs.flatMap { $0["usage"].array }).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
                     }
                     Spacer(minLength: 0)
                 }.font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(.bottom, 16)
-    }
-    private var tokenLabel: String {
-        let known = run["usage"].array.filter { $0["total_tokens"] != .null }
-        guard !known.isEmpty else { return "用量未提供" }
-        let total = known.reduce(0) { $0 + $1["total_tokens"].int }
-        let partial = known.count != run["usage"].array.count || run["usage"].array.contains { !$0["complete"].bool }
-        return "\(total) tokens" + (partial ? " · 未完整" : "")
+        }.padding(.bottom, 4)
     }
 }
 
 struct ApprovalCard: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.assistantStyle) private var style
     let tool: JSONValue
     let runID: String
+    let onRead: () -> Void
+    @State private var argumentsOpen = false
+    @State private var diffOpen = false
+    private var preview: JSONValue { tool["preview"] }
+    private var diff: JSONValue { preview["diff"] }
+    private var destructive: Bool { ["kb_purge_document", "kb_purge_documents"].contains(tool["name"].string) }
+    private var changes: [JSONValue] { diff["blocks"].array.filter { $0["kind"].string != "equal" } }
+    private var renamed: Bool { diff["title"]["before"] != diff["title"]["after"] }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             Label("需要你的审批", systemImage: "hand.raised").font(.headline)
-            Text(tool["preview"]["summary"].string.nonempty ?? tool["name"].string).font(.subheadline)
-            DisclosureGroup("查看具体操作") { Text(tool["arguments"].pretty).font(.system(.caption, design: .monospaced)).textSelection(.enabled).padding(.top, 8) }.font(.caption)
-            HStack(spacing: 14) {
-                Button("拒绝", role: .cancel) { Task { await workspace.approve(tool, allow: false, runID: runID) } }.buttonStyle(.glass)
-                Button("允许本次操作") { Task { await workspace.approve(tool, allow: true, runID: runID) } }.buttonStyle(.glassProminent)
+            Text(AssistantActivity.title(tool)).font(.subheadline.weight(.semibold))
+            if let summary = preview["summary"].string.nonempty, summary != AssistantActivity.title(tool) {
+                Text(summary).font(.subheadline)
+            }
+            ForEach(Array(preview["targets"].array.enumerated()), id: \.offset) { _, target in
+                Label(target["title"].string.nonempty ?? target.id, systemImage: "scope")
+                    .font(.footnote).textSelection(.enabled)
+            }
+            if let risk = preview["risk"].string.nonempty {
+                Text(risk).font(.footnote).foregroundStyle(KC.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            if renamed || !changes.isEmpty || diff["images_changed"].bool {
+                DisclosureGroup("查看修改差异", isExpanded: $diffOpen) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if renamed { Text(diff["title"]["before"].string + " → " + diff["title"]["after"].string) }
+                        if diff["images_changed"].bool { Text("图片也有变化，请核对原文。") }
+                        ForEach(Array(changes.enumerated()), id: \.offset) { _, block in
+                            ForEach(Array(block["before"].array.enumerated()), id: \.offset) { _, line in
+                                Text("− " + line.string).foregroundStyle(.red)
+                            }
+                            ForEach(Array(block["after"].array.enumerated()), id: \.offset) { _, line in
+                                Text("+ " + line.string).foregroundStyle(style.tint)
+                            }
+                        }
+                    }.font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                }.font(.subheadline).frame(minHeight: 44)
+            }
+            DisclosureGroup("查看具体操作", isExpanded: $argumentsOpen) {
+                Text(tool["arguments"].pretty).font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+            }.font(.subheadline).frame(minHeight: 44)
+            if let expires = tool["approval_expires_at"].string.nonempty {
+                Text("本次授权有效至 " + Display.timestamp(expires, timezone: workspace.timezone))
+                    .font(.caption).foregroundStyle(KC.muted)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { actions }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 10) { actions }
             }.disabled(workspace.busy)
-        }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(workspace.accent.opacity(0.06), in: .rect(cornerRadius: 22))
+        }
+        .padding(17).frame(maxWidth: .infinity, alignment: .leading)
+        .background(style.tint.opacity(0.06), in: .rect(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).stroke(style.tint.opacity(0.16)) }
+        .onChange(of: argumentsOpen) { _, _ in onRead() }
+        .onChange(of: diffOpen) { _, _ in onRead() }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("拒绝", role: .cancel) {
+            Task { await workspace.approve(tool, allow: false, runID: runID) }
+        }.buttonStyle(.glass).frame(minHeight: 44)
+        Button(destructive ? "允许彻底删除" : "允许本次操作", role: destructive ? .destructive : nil) {
+            Task { await workspace.approve(tool, allow: true, runID: runID) }
+        }.prominentAction().tint(destructive ? KC.destructive : style.tint).frame(minHeight: 44)
     }
 }
 
 struct UsageView: View {
     let usage: [JSONValue]
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("已加载对话的 Token 用量").font(.headline)
-            ForEach([("input_tokens", "输入"), ("output_tokens", "输出"), ("cache_read_tokens", "缓存读取"), ("cache_write_tokens", "缓存写入"), ("reasoning_tokens", "思考"), ("total_tokens", "合计")], id: \.0) { key, label in
-                HStack { Text(label).foregroundStyle(.secondary); Spacer(); Text(usage.allSatisfy { $0[key] == .null } ? "未提供" : String(usage.reduce(0) { $0 + $1[key].int })).monospacedDigit() }
-            }
-            if usage.contains(where: { !$0["complete"].bool }) { Text("部分用量未完整返回，以供应商账单为准。").font(.caption).foregroundStyle(.secondary) }
-        }.font(.subheadline).padding(24).frame(width: 270)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("已加载对话的 Token 用量").font(.headline)
+                ForEach([("input_tokens", "输入"), ("output_tokens", "输出"), ("cache_read_tokens", "缓存读取"), ("cache_write_tokens", "缓存写入"), ("reasoning_tokens", "思考"), ("total_tokens", "合计")], id: \.0) { key, label in
+                    LabeledContent(label) { Text(AssistantUsage.total(usage, key: key)).monospacedDigit() }
+                }
+                Text(usage.contains { !$0["complete"].bool } ? "部分用量未完整返回，以供应商账单为准。" : "缓存与思考用量不重复计入合计。")
+                    .font(.footnote).foregroundStyle(KC.muted)
+            }.font(.subheadline).padding(24).frame(maxWidth: 520)
+        }.background(KC.card)
     }
 }
 

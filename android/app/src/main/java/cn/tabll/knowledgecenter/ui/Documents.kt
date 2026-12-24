@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,7 +79,7 @@ fun DocumentsScreen(w: Workspace) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { d.article = null }) {
-                        Icon(Icons.Outlined.ArrowBack, null, Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
                         Text("文档")
                     }
                     Spacer(Modifier.weight(1f))
@@ -145,13 +147,10 @@ fun DocumentsScreen(w: Workspace) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Text(
-                    if (d.trash) "回收站" else "你的知识空间",
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.SemiBold,
+                WorkspaceHeading(
+                    if (d.trash) "回收站" else "我的资料",
+                    if (d.trash) "可恢复到原资料库，彻底删除后无法找回。" else "已加载 ${d.items.size} 份资料",
                 )
-                Spacer(Modifier.height(6.dp))
-                Caption(if (d.trash) "恢复仍然需要的内容，谨慎清理其他资料。" else "让想法有处安放，让知识不断生长。")
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -213,14 +212,7 @@ fun DocumentsScreen(w: Workspace) {
                 }
             }
             item {
-                OutlinedTextField(
-                    d.query,
-                    { d.query = it },
-                    label = { Text("筛选已加载的文档标题") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
+                WorkspaceSearch(d.query, "筛选已加载的文档标题") { d.query = it }
             }
             items(
                 d.items.filter { d.query.isBlank() || it.str("title").contains(d.query, true) },
@@ -237,11 +229,9 @@ fun DocumentsScreen(w: Workspace) {
                         Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Outlined.Description,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp),
+                        RecordSymbol(
+                            if (value.str("format") == "html") Icons.AutoMirrored.Outlined.Article
+                            else Icons.Outlined.Description
                         )
                         Spacer(Modifier.width(13.dp))
                         Column(Modifier.weight(1f)) {
@@ -251,8 +241,10 @@ fun DocumentsScreen(w: Workspace) {
                                 lineHeight = 23.sp,
                             )
                             Spacer(Modifier.height(5.dp))
-                            Caption(timestamp(value.str("updated_at"), w.timezone))
-                            Caption(if (value.bool("search_enabled")) "参与检索" else "仅阅读")
+                            Caption(
+                                timestamp(value.str("updated_at"), w.timezone).take(16) +
+                                    if (value.bool("search_enabled")) " · 参与检索" else " · 仅阅读"
+                            )
                         }
                         if (d.trash) {
                             IconButton(
@@ -404,7 +396,7 @@ fun DocumentEditor(w: Workspace) {
             title = { Text("编辑文章", fontSize = 19.sp) },
             navigationIcon = {
                 IconButton(onClick = { d.closeEditor() }) {
-                    Icon(Icons.Outlined.ArrowBack, "保存草稿并返回")
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "保存草稿并返回")
                 }
             },
             actions = {

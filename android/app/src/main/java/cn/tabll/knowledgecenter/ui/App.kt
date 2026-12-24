@@ -1,17 +1,17 @@
 package cn.tabll.knowledgecenter.ui
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -23,9 +23,13 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +41,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
+import androidx.core.net.toUri
 import cn.tabll.knowledgecenter.BuildConfig
 import cn.tabll.knowledgecenter.R
 import cn.tabll.knowledgecenter.core.*
@@ -49,56 +55,84 @@ fun KnowledgeTheme(w: Workspace, content: @Composable () -> Unit) {
             "light" -> false
             else -> isSystemInDarkTheme()
         }
-    val color = runCatching {
-        Color(
-            android.graphics.Color.parseColor(
-                w.user?.str("theme_color")?.ifBlank { "#2E6454" } ?: "#2E6454"
-            )
-        )
-    }
-        .getOrDefault(Color(0xFF2E6454))
-    val accent by animateColorAsState(color, label = "theme")
+    val settings = rememberLook(w.accountScope)
+    val preferences = settings.value
+    val reduce = preferences.reduced || systemReducedMotion()
+    val selected = w.user?.str("theme_color").orEmpty().lowercase()
+    val defaults = selected in listOf("", "#2d624c", "#2e6454", "#166953")
+    val layout = if (w.tab == 2 && w.page.isEmpty()) preferences.layout else ChatLayout.Flow
+    val base =
+        when {
+            !defaults ->
+                runCatching { Color(selected.toColorInt()) }.getOrDefault(Color(0xFF166953))
+            layout == ChatLayout.Desk -> Color(0xFF4056AD)
+            layout == ChatLayout.Quiet -> Color(0xFF995235)
+            else -> Color(0xFF166953)
+        }
+    val target =
+        remember(base, dark) {
+            if (dark) lerp(base, Color.White, .55f)
+            else
+                (0..100)
+                    .asSequence()
+                    .map { lerp(base, Color.Black, it / 100f) }
+                    .first { it.luminance() <= .15f }
+        }
+    val accent by animateColorAsState(target, tween(if (reduce) 0 else 190), label = "theme")
     val colors =
         if (dark)
             darkColorScheme(
-                primary = lerp(accent, Color.White, .55f),
-                secondaryContainer = accent.copy(alpha = .22f),
-                onSecondaryContainer = Color(0xFFE1EBE5),
-                surfaceContainer = Color(0xFF17231C),
-                outlineVariant = Color(0xFF34473D),
-                primaryContainer = accent.copy(alpha = .25f),
-                onPrimaryContainer = lerp(accent, Color.White, .75f),
-                background = Color(0xFF121C17),
-                surface = Color(0xFF17231C),
-                onSurface = Color(0xFFE1EBE5),
-                surfaceVariant = Color(0xFF26362D),
-                outline = Color(0xFF7D9386),
+                tertiary = Color(0xFFFFC683),
+                primary = accent,
+                onPrimary = Color(0xFF101C18),
+                secondaryContainer = accent.copy(alpha = .16f),
+                onSecondaryContainer = accent,
+                surfaceContainer = Color(0xFF202724),
+                surfaceContainerHigh = Color(0xFF262D2A),
+                outlineVariant = Color(0xFF39443F),
+                primaryContainer = accent.copy(alpha = .13f),
+                onPrimaryContainer = accent,
+                background = Color(0xFF111514),
+                surface = Color(0xFF191E1C),
+                onSurface = Color(0xFFE9F0EC),
+                onSurfaceVariant = Color(0xFFAFBDB7),
+                surfaceVariant = Color(0xFF232B28),
+                outline = Color(0xFF819089),
             )
         else
             lightColorScheme(
+                tertiary = Color(0xFF935311),
                 primary = accent,
-                secondaryContainer = lerp(accent, Color.White, .9f),
+                onPrimary = Color.White,
+                secondaryContainer = lerp(accent, Color.White, .89f),
                 onSecondaryContainer = accent,
                 surfaceContainer = Color.White,
-                outlineVariant = Color(0xFFD8E1DA),
-                primaryContainer = accent.copy(alpha = .10f),
-                onPrimaryContainer = lerp(accent, Color.Black, .25f),
-                background = Color(0xFFF5F7F5),
+                surfaceContainerHigh = Color(0xFFF8FAF9),
+                outlineVariant = Color(0xFFDFE5E1),
+                primaryContainer = lerp(accent, Color.White, .9f),
+                onPrimaryContainer = accent,
+                background = Color(0xFFF8FAF9),
                 surface = Color.White,
-                onSurface = Color(0xFF233C31),
-                surfaceVariant = Color(0xFFECF1ED),
-                outline = Color(0xFF7B9083),
+                onSurface = Color(0xFF1E2325),
+                onSurfaceVariant = Color(0xFF626A6B),
+                surfaceVariant = Color(0xFFF4F6F5),
+                outline = Color(0xFF7F8C86),
             )
-    MaterialTheme(
-        colorScheme = colors,
-        shapes =
-            Shapes(
-                small = RoundedCornerShape(10.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(24.dp),
-            ),
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalLookSettings provides settings,
+        LocalLook provides preferences.copy(reduced = reduce),
+    ) {
+        MaterialTheme(
+            colorScheme = colors,
+            shapes =
+                Shapes(
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(20.dp),
+                ),
+            content = content,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,7 +154,9 @@ fun KnowledgeApp(w: Workspace) =
                 if (w.notice == message) w.notice = null
             }
         }
-        val tabs = listOf("工作台", "文档", "助手", "待办", "账本")
+        val feedback = LocalHapticFeedback.current
+        var options by remember(w.accountScope) { mutableStateOf(false) }
+        val tabs = listOf("工作台", "知识库", "助手", "待办", "账本")
         val icons =
             listOf(
                 Icons.Outlined.Dashboard,
@@ -149,27 +185,84 @@ fun KnowledgeApp(w: Workspace) =
             onBack = back,
         )
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val rail = maxWidth >= 720.dp && !editor && w.user != null
             val compactRail = maxHeight < 520.dp
+            val landscapeInput = keyboard && compactRail && w.tab == 2 && w.page.isEmpty()
+            val rail = maxWidth >= 720.dp && !editor && w.user != null && !landscapeInput
+            val surface =
+                if (w.page.isEmpty() && w.tab in listOf(0, 2) && w.user != null)
+                    MaterialTheme.colorScheme.surface
+                else MaterialTheme.colorScheme.background
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = surface,
                 snackbarHost = { SnackbarHost(snackbar) },
                 topBar = {
                     if (w.user != null && !editor)
                         TopAppBar(
+                            expandedHeight =
+                                if (landscapeInput) 48.dp
+                                else TopAppBarDefaults.TopAppBarExpandedHeight,
                             title = {
-                                Text(
-                                    if (w.page.isEmpty()) tabs[w.tab] else w.page,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (w.page.isEmpty() && w.tab == 2) {
+                                    Column(
+                                        Modifier.heightIn(min = 48.dp)
+                                            .clickable {
+                                                focus.clearFocus()
+                                                options = true
+                                            }
+                                            .padding(vertical = 3.dp)
+                                            .testTag("assistant.options"),
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                w.assistant.model.str("name").ifEmpty { "选择模型" },
+                                                Modifier.weight(1f, fill = false),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Icon(
+                                                Icons.Outlined.ExpandMore,
+                                                null,
+                                                Modifier.size(18.dp),
+                                            )
+                                        }
+                                        if (!landscapeInput)
+                                            Text(
+                                                LocalLook.current.layout.title +
+                                                    " · " +
+                                                    effortLabel(w.assistant.reasoning),
+                                                fontSize = 12.sp,
+                                                lineHeight = 17.sp,
+                                                maxLines = 1,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                    }
+                                } else if (w.page.isEmpty() && w.tab == 0) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        BrandTile()
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(
+                                            "TroveDeck",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        if (w.page.isEmpty()) tabs[w.tab] else w.page,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             },
                             navigationIcon = {
                                 if (w.page.isNotEmpty())
                                     IconButton(onClick = back) {
-                                        Icon(Icons.Outlined.ArrowBack, "返回")
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
                                     }
                             },
                             actions = {
@@ -183,7 +276,10 @@ fun KnowledgeApp(w: Workspace) =
                                             focus.clearFocus()
                                             history = true
                                             w.task { w.assistant.history() }
-                                        }
+                                        },
+                                        enabled =
+                                            !w.assistant.sending &&
+                                                !w.assistant.changingAttachments,
                                     ) {
                                         Icon(Icons.Outlined.History, "对话记录")
                                     }
@@ -192,7 +288,9 @@ fun KnowledgeApp(w: Workspace) =
                                             focus.clearFocus()
                                             w.assistant.newConversation()
                                         },
-                                        enabled = !w.assistant.sending,
+                                        enabled =
+                                            !w.assistant.sending &&
+                                                !w.assistant.changingAttachments,
                                     ) {
                                         Icon(Icons.Outlined.Add, "新对话")
                                     }
@@ -213,10 +311,7 @@ fun KnowledgeApp(w: Workspace) =
                                     }
                                 }
                             },
-                            colors =
-                                TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.background
-                                ),
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
                         )
                 },
                 bottomBar = {
@@ -227,9 +322,18 @@ fun KnowledgeApp(w: Workspace) =
                         ) {
                             tabs.forEachIndexed { i, title ->
                                 NavigationBarItem(
+                                    colors =
+                                        NavigationBarItemDefaults.colors(
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        ),
                                     selected = w.tab == i,
                                     onClick = {
                                         focus.clearFocus()
+                                        if (w.tab != i)
+                                            feedback.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick
+                                            )
                                         w.tab = i
                                     },
                                     icon = { Icon(icons[i], null) },
@@ -249,10 +353,19 @@ fun KnowledgeApp(w: Workspace) =
                             Spacer(Modifier.height(if (compactRail) 0.dp else 12.dp))
                             tabs.forEachIndexed { i, title ->
                                 NavigationRailItem(
+                                    colors =
+                                        NavigationRailItemDefaults.colors(
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        ),
                                     selected = w.tab == i && w.page.isEmpty(),
                                     onClick = {
                                         focus.clearFocus()
                                         w.page = ""
+                                        if (w.tab != i)
+                                            feedback.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick
+                                            )
                                         w.tab = i
                                     },
                                     icon = { Icon(icons[i], title) },
@@ -302,7 +415,12 @@ fun KnowledgeApp(w: Workspace) =
                                         }
                                     },
                                     modifier =
-                                        Modifier.widthIn(max = if (editor) 1040.dp else 840.dp)
+                                        Modifier.widthIn(
+                                                max =
+                                                    if (editor) 1040.dp
+                                                    else if (w.tab == 2 && w.page.isEmpty()) 1180.dp
+                                                    else 840.dp
+                                            )
                                             .fillMaxSize(),
                                 ) {
                                     when {
@@ -318,7 +436,7 @@ fun KnowledgeApp(w: Workspace) =
                                         w.page == "会员与用量" -> MembershipScreen(w)
                                         w.tab == 0 -> HomeScreen(w)
                                         w.tab == 1 -> DocumentsScreen(w)
-                                        w.tab == 2 -> AssistantScreen(w)
+                                        w.tab == 2 -> AssistantScreen(w, options) { options = it }
                                         w.tab == 3 -> TodosScreen(w)
                                         else -> FinanceScreen(w)
                                     }
@@ -380,20 +498,24 @@ fun LoginScreen(w: Workspace) {
             .padding(horizontal = 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primary,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.size(58.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("K", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BrandTile()
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.app_name),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
-        Spacer(Modifier.height(28.dp))
-        Text(stringResource(R.string.app_name), fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(24.dp))
+        Text(
+            if (register) "创建你的工作台" else "登录工作台",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(10.dp))
-        Text("知识有序，行动从容。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
-        Spacer(Modifier.height(32.dp))
+        Caption("管理资料、待办和账本，随时与助手对话。")
+        Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             username,
             { username = it },
@@ -481,11 +603,11 @@ fun LoginScreen(w: Workspace) {
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(17.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)),
     ) {
-        Column(Modifier.padding(20.dp), content = content)
+        Column(Modifier.padding(16.dp), content = content)
     }
 }
 
@@ -569,95 +691,24 @@ fun ConfirmDialog(title: String, text: String, onDismiss: () -> Unit, onConfirm:
 }
 
 @Composable
-fun HomeScreen(w: Workspace) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+internal fun BrandTile() {
+    Surface(
+        color = MaterialTheme.colorScheme.primary,
+        shape = RoundedCornerShape(9.dp),
+        modifier = Modifier.size(31.dp),
     ) {
-        item {
-            Text("你好，${w.name}", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Caption(if (w.synthetic) "独立合成预览 · 你的知识工作台" else "从一个想法，到一份清晰的成果。")
+        Box(contentAlignment = Alignment.Center) {
+            MotionMark(
+                mark = AgentMark.Bloom,
+                color = MaterialTheme.colorScheme.onPrimary,
+                size = 21.dp,
+            )
         }
-        item {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text("把下一步，交给灵感", fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(10.dp))
-                Caption("和助手一起阅读、整理与行动。每一次重要写入，都由你确认。")
-                Spacer(Modifier.height(14.dp))
-                Button(onClick = { w.tab = 2 }) {
-                    Text("开始对话")
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Outlined.ArrowForward, null, Modifier.size(18.dp))
-                }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Panel(Modifier.weight(1f)) {
-                    Caption("待处理")
-                    Text(
-                        w.todos
-                            .count { it.str("status") !in listOf("done", "canceled") }
-                            .toString(),
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Caption("最近 100 条待办")
-                }
-                Panel(Modifier.weight(1f)) {
-                    Caption("资料空间")
-                    Text(
-                        w.libraries.size.toString(),
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Caption("可访问的资料库")
-                }
-            }
-        }
-        item {
-            SectionLabel("你的工作空间")
-            Panel {
-                HomeLink("文档知识库", "阅读、写作与版本管理", Icons.Outlined.Description) { w.tab = 1 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                HomeLink("日历", "查看待办与账本日程", Icons.Outlined.CalendarMonth) { w.page = "日历" }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                HomeLink("凭据保险库", "设备认证后按需查看", Icons.Outlined.Shield) { w.page = "凭据保险库" }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                HomeLink("会员与用量", "查看套餐与使用额度", Icons.Outlined.DataUsage) { w.page = "会员与用量" }
-            }
-        }
-        item {
-            Caption("知识、数据与行动，保存在同一个可信空间。")
-            Spacer(Modifier.height(10.dp))
-        }
-    }
-}
-
-@Composable
-private fun HomeLink(title: String, subtitle: String, icon: ImageVector, click: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Caption(subtitle)
-        }
-        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
     }
 }
 
 fun openBrowser(context: android.content.Context, url: String) {
-    val uri = Uri.parse(url)
+    val uri = url.toUri()
     require(uri.scheme in listOf("https", "http") && uri.userInfo == null)
     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
 }

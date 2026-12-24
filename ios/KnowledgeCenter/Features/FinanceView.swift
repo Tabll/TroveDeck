@@ -6,47 +6,53 @@ struct FinanceView: View {
     @State private var showEntry = false
     @State private var search = ""
     @State private var searchResults: [JSONValue] = []
+    @State private var searching = false
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 22) {
-                        HStack { Eyebrow(text: "A CLEARER VIEW OF EVERYDAY LIFE"); Spacer(); if workspace.isDemo { DemoBadge() } }
-                        Text("每一笔，都心中有数。").font(.title2.weight(.medium))
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(workspace.books.first { $0.id == book }?["name"].string.nonempty ?? "资金账户").font(.headline)
+                            Spacer()
+                            if workspace.isDemo { DemoBadge() }
+                        }
                         if workspace.books.count > 1 { Picker("账本", selection: $book) { ForEach(workspace.books) { Text($0["name"].string).tag($0.id) } } }
-                    }.listRowBackground(Color.clear).listRowInsets(.init(top: 6, leading: 0, bottom: 20, trailing: 0))
+                    }.listRowBackground(Color.clear).listRowInsets(.init(top: 2, leading: 0, bottom: 0, trailing: 0))
                 }
-                Section("资金账户 · 权威余额") {
+                Section("账户余额") {
                     ForEach(workspace.accounts.filter { book.isEmpty || $0["book_id"].string == book }) { account in
-                        HStack(spacing: 14) {
-                            SymbolTile(symbol: account["kind"].string == "liability" ? "creditcard" : "building.columns")
-                            VStack(alignment: .leading, spacing: 6) { Text(account["name"].string).font(.subheadline); Text(account["kind"].string == "liability" ? "负债账户" : "资产账户").font(.caption).foregroundStyle(.secondary) }
-                            Spacer(); Text(Display.money(account["balance"].string, currency: account["currency"].string)).font(.headline.monospacedDigit()).minimumScaleFactor(0.75)
-                        }.padding(.vertical, 10)
+                        AccountBalanceRow(account: account)
                     }
                 }
-                Section("最近记录") {
+                Section(search.isEmpty ? "最近记录" : "搜索结果") {
+                    if searching { ProgressView("正在查找交易…") }
+                    if !searching && visible.isEmpty && !workspace.books.isEmpty {
+                        Text(search.isEmpty ? "当前账本还没有交易" : "没有匹配的交易")
+                            .font(.subheadline).foregroundStyle(KC.muted)
+                    }
                     ForEach(visible) { row in
                         NavigationLink { TransactionDetail(transaction: row) } label: {
-                            HStack(spacing: 14) {
-                                SymbolTile(symbol: row["kind"].string == "income" ? "arrow.down.left" : "arrow.up.right", color: row["kind"].string == "income" ? workspace.accent : .secondary)
-                                VStack(alignment: .leading, spacing: 6) { Text(row["merchant"].string.nonempty ?? row["category"].string).font(.body.weight(.medium)); Text(row["business_date"].string + " · " + row["category"].string).font(.caption).foregroundStyle(.secondary) }
-                                Spacer(minLength: 4)
-                                Text((row["kind"].string == "income" ? "+" : row["kind"].string == "expense" ? "−" : "") + Display.money(row["amount"].string, currency: row["currency"].string)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(row["kind"].string == "income" ? workspace.accent : Color.primary)
-                            }.padding(.vertical, 10)
+                            TransactionRow(row: row)
                         }
                     }
                 }
-                if workspace.books.isEmpty { EmptyState(symbol: "chart.bar.xaxis", title: "为生活留一份清晰记录", message: "请先在网页创建账本和资金账户，再开始记账。").listRowBackground(Color.clear) }
-            }.listStyle(.insetGrouped).navigationTitle("账本").searchable(text: $search, prompt: "查找最近交易")
+                if workspace.books.isEmpty { EmptyState(symbol: "chart.bar.xaxis", title: "还没有账本", message: "请先在网页创建账本和资金账户，再开始记账。").listRowBackground(Color.clear) }
+            }.workspaceList().navigationTitle("账本").searchable(text: $search, prompt: "查找最近交易")
                 .task(id: book + ":" + search) {
-                    guard !search.isEmpty else { searchResults = []; return }
+                    let term = search
+                    searchResults = []
+                    searching = !term.isEmpty
+                    guard searching else { return }
+                    defer { if !Task.isCancelled { searching = false } }
                     do {
                         try await Task.sleep(for: .milliseconds(300))
-                        var params: JSONValue = ["query": .string(search), "limit": 100]
+                        var params: JSONValue = ["query": .string(term), "limit": 100]
                         if !book.isEmpty { params["book_id"] = .string(book) }
-                        searchResults = try await workspace.query("finance_list_transactions", params)["items"].array
-                    } catch is CancellationError { } catch { workspace.error = error.localizedDescription }
+                        let rows = try await workspace.query("finance_list_transactions", params)["items"].array
+                        try Task.checkCancellation()
+                        searchResults = rows
+                    } catch { if !Task.isCancelled { workspace.error = error.localizedDescription } }
                 }
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("记一笔", systemImage: "plus") { showEntry = true }.labelStyle(.iconOnly).disabled(workspace.books.isEmpty || workspace.accounts.isEmpty) } }
                 .sheet(isPresented: $showEntry) { EntryEditor() }.refreshable { await workspace.refresh() }
@@ -57,6 +63,68 @@ struct FinanceView: View {
         (search.isEmpty ? workspace.transactions : searchResults).filter { row in
             (book.isEmpty || row["book_id"].string == book) && (search.isEmpty || (row["merchant"].string + row["category"].string + row["note"].string).localizedCaseInsensitiveContains(search))
         }
+    }
+}
+
+private struct AccountBalanceRow: View {
+    let account: JSONValue
+    var body: some View {
+        let liability = account["kind"].string == "liability"
+        MoneyRow(symbol: liability ? "creditcard" : "building.columns",
+                 title: account["name"].string, detail: liability ? "负债账户" : "资产账户",
+                 amount: Display.money(account["balance"].string, currency: account["currency"].string),
+                 balance: true)
+    }
+}
+
+private struct TransactionRow: View {
+    let row: JSONValue
+    var body: some View {
+        let kind = row["kind"].string
+        let symbol = kind == "income" ? "arrow.down.left" : kind == "expense" ? "arrow.up.right" : "arrow.left.arrow.right"
+        let amount = Display.money(row["amount"].string, currency: row["currency"].string)
+        let sign = row["amount"].string.hasPrefix("-") ? "" : kind == "income" ? "+" : kind == "expense" ? "−" : ""
+        let detail = [row["business_date"].string, row["category"].string,
+                      ["reversed": "已冲销", "draft": "草稿"][row["status"].string] ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        MoneyRow(symbol: symbol, title: row["merchant"].string.nonempty ?? row["category"].string.nonempty ?? "账本记录",
+                 detail: detail, amount: sign + amount, income: kind == "income")
+    }
+}
+
+private struct MoneyRow: View {
+    @Environment(Workspace.self) private var workspace
+    let symbol: String
+    let title: String
+    let detail: String
+    let amount: String
+    var balance = false
+    var income = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SymbolTile(symbol: symbol, color: balance || income ? workspace.accent : KC.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    description.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    figure.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 8) { description; figure }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 9)
+    }
+
+    private var description: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.body.weight(.medium))
+            Text(detail).font(.caption).foregroundStyle(KC.muted)
+        }
+    }
+
+    private var figure: some View {
+        Text(amount).font((balance ? Font.headline : Font.subheadline.weight(.semibold)).monospacedDigit())
+            .foregroundStyle(income ? workspace.accent : Color.primary)
     }
 }
 
@@ -92,6 +160,8 @@ struct EntryEditor: View {
     @State private var confirm = false
     @State private var saving = false
     @State private var discard = false
+    private enum Field { case amount, category, merchant, note }
+    @FocusState private var focusedField: Field?
     private var dirty: Bool { !amount.isEmpty || !merchant.isEmpty || !note.isEmpty }
     private var validAmount: Bool { amount.range(of: "^[0-9]{1,12}(\\.[0-9]{1,4})?$", options: .regularExpression) != nil && (Decimal(string: amount) ?? 0) > 0 }
     var body: some View {
@@ -99,17 +169,22 @@ struct EntryEditor: View {
             Form {
                 Section {
                     Picker("类型", selection: $kind) { Text("支出").tag("expense"); Text("收入").tag("income") }.pickerStyle(.segmented)
-                    TextField("0.00", text: $amount).font(.largeTitle.weight(.medium).monospacedDigit()).keyboardType(.decimalPad).padding(.vertical, 18).accessibilityLabel("金额")
+                    TextField("0.00", text: $amount)
+                        .font(.largeTitle.weight(.medium).monospacedDigit()).keyboardType(.decimalPad)
+                        .focused($focusedField, equals: .amount).padding(.vertical, 18)
+                        .accessibilityLabel("金额").accessibilityIdentifier("ledger.amount")
                 }
                 Section {
                     Picker("账本", selection: $book) { ForEach(workspace.books) { Text($0["name"].string).tag($0.id) } }
                     Picker("资金账户", selection: $account) { ForEach(workspace.accounts.filter { $0["book_id"].string == book }) { Text($0["name"].string).tag($0.id) } }
-                    TextField("类别", text: $category); TextField("商家 / 来源", text: $merchant)
+                    TextField("类别", text: $category).focused($focusedField, equals: .category)
+                    TextField("商家 / 来源", text: $merchant).focused($focusedField, equals: .merchant)
                     DatePicker("业务日期", selection: $date, displayedComponents: .date)
-                    TextField("备注", text: $note, axis: .vertical)
+                    TextField("备注", text: $note, axis: .vertical).focused($focusedField, equals: .note)
                 }
             }.interactiveDismissDisabled(dirty || saving)
-                .toolbar { ToolbarItem(placement: .keyboard) { Button("完成编辑") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
+                .scrollDismissesKeyboard(.interactively)
+                .modifier(EditorKeyboardControl(id: "ledger", editing: focusedField != nil))
                 .alert("放弃未提交的内容？", isPresented: $discard) {
                     Button("继续编辑", role: .cancel) {}
                     Button("放弃", role: .destructive) { dismiss() }

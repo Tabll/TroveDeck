@@ -3,8 +3,12 @@ package cn.tabll.knowledgecenter
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -13,6 +17,7 @@ import androidx.test.uiautomator.Until
 import cn.tabll.knowledgecenter.core.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -39,6 +44,390 @@ class ClientUiTest {
         }
     }
 
+    // Screenshots are opt-in, stay in the debug app's private cache and require the local fixture.
+    private fun capture(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("kcWorkspaceShots") != "true") return
+        compose.waitForIdle()
+        val runner = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(runner)
+        check(w.synthetic && w.user?.str("username") == "assistant-preview")
+        check(device.currentPackageName == runner.targetContext.packageName)
+        check(device.takeScreenshot(java.io.File(runner.targetContext.cacheDir, "trove-$name.png")))
+    }
+
+    private fun selectLayout(title: String) {
+        compose.onNodeWithTag("assistant.options").performClick()
+        compose.onNodeWithText(title).performClick().assertIsSelected()
+        compose.onNodeWithTag("options.done").performClick()
+    }
+
+    @Test
+    fun localMotionPreviewKeepsDraftAcrossLayouts() {
+        compose.runOnIdle {
+            w.assistant.newConversation()
+            w.tab = 0
+        }
+        compose.onNodeWithTag("home.assistant").assertIsDisplayed()
+        capture("home")
+        compose.onNodeWithTag("home.assistant").performClick()
+        selectLayout("对话")
+        compose.onNodeWithText("安排今天的待办").assertIsDisplayed()
+        capture("assistant")
+        compose.runOnIdle { w.assistant.draft = "保留这段文字" }
+        compose.onNodeWithText("安排今天的待办").performClick()
+        compose.waitUntil(5000) { w.assistant.draft.startsWith("保留这段文字\n请查看我的待办") }
+        val draft = w.assistant.draft
+        compose.onNodeWithTag("assistant.motion").performClick()
+        compose.onNodeWithTag("motion.Bloom").assertIsDisplayed().performClick()
+        capture("motion")
+        for (mark in AgentMark.entries) {
+            compose.onNodeWithTag("motion." + mark.name).performClick().assertIsSelected()
+        }
+        compose.onNodeWithText("本地预览 · 不调用模型或工具").assertIsDisplayed()
+        // Large text layouts also spell out each completed tool's status.
+        fun stage(label: String) =
+            compose.onNode(
+                hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+            )
+        val buttons = stage("调用工具")
+        val top = buttons.fetchSemanticsNode().boundsInWindow.top
+        for (phase in listOf("思考中", "已完成", "调用工具")) {
+            stage(phase).performClick().assertIsSelected()
+            compose.waitForIdle()
+            assertEquals(
+                "Phase controls moved after selecting $phase",
+                top,
+                buttons.fetchSemanticsNode().boundsInWindow.top,
+                1f,
+            )
+        }
+        val reduced = compose.onNodeWithTag("motion.reduced")
+        if (
+            reduced.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] ==
+                androidx.compose.ui.state.ToggleableState.Off
+        )
+            reduced.performClick()
+        reduced.assertIsOn()
+        compose.onNodeWithTag("motion.done").performClick()
+        selectLayout("专注")
+        selectLayout("分栏")
+        compose.onNodeWithTag("assistant.motion").performClick()
+        compose.onNodeWithTag("motion.Wave").assertIsSelected()
+        reduced.assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithTag("motion.Bloom").performClick()
+        compose.onNodeWithTag("motion.done").performClick()
+        selectLayout("对话")
+        compose.runOnIdle {
+            assertEquals(draft, w.assistant.draft)
+            assertTrue(w.assistant.runs.isEmpty())
+            assertFalse(w.assistant.sending)
+            w.assistant.draft = ""
+        }
+    }
+
+    @Test
+    fun finishedStepsCollapseButUncertainActionsStayVisible() {
+        val tool =
+            obj(
+                "kind" to "tool",
+                "key" to "0:tool:0",
+                "state" to "completed",
+                "name" to "kb_search",
+                "result" to obj("items" to listOf(obj(), obj())),
+            )
+        val answer = obj("key" to "1:text", "kind" to "text", "text" to "找到了两份笔记。")
+        val run =
+            obj(
+                "id" to "synthetic-trace",
+                "usage" to
+                    listOf(
+                        obj("total_tokens" to 2, "input_tokens" to 1, "cache_read_tokens" to 0),
+                        obj("total_tokens" to 3, "cache_read_tokens" to 0),
+                    ),
+                "state" to "completed",
+                "prompt" to "整理最近的设计笔记",
+                "blocks" to listOf(tool, answer),
+            )
+        compose.runOnIdle {
+            w.tab = 2
+            w.assistant.newConversation()
+            w.assistant.runs = listOf(run)
+        }
+        selectLayout("对话")
+        compose.onNodeWithText("搜索知识库").assertDoesNotExist()
+        compose.onNodeWithTag("assistant.trace").performClick()
+        compose.onNodeWithText("搜索知识库").assertIsDisplayed()
+        capture("trace")
+        compose.onNodeWithContentDescription("Token 用量").performClick()
+        compose.onNodeWithText("未完整报告").assertIsDisplayed()
+        compose.onAllNodesWithText("未提供").assertCountEquals(3)
+        compose.onNodeWithText("0").assertIsDisplayed()
+        compose.onNodeWithText("5").assertIsDisplayed()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("未完整报告").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("assistant.trace").performClick()
+        selectLayout("分栏")
+        compose.onNodeWithTag("assistant.trace").performClick()
+        compose.onNodeWithText("本轮详情").assertIsDisplayed()
+        compose.onNodeWithText("搜索知识库").assertIsDisplayed()
+        val panel = compose.onNodeWithText("本轮详情")
+        if (compose.onAllNodesWithTag("inspector.done").fetchSemanticsNodes().isNotEmpty()) {
+            assertNotEquals(
+                "true",
+                InstrumentationRegistry.getArguments().getString("kcRequireSplit"),
+            )
+            capture("inspector")
+            compose.onNodeWithTag("inspector.done").performClick()
+        } else {
+            val messages =
+                compose.onNodeWithTag("assistant.messages").fetchSemanticsNode().boundsInWindow
+            assertTrue(
+                "Inspector must be beside the messages",
+                panel.fetchSemanticsNode().boundsInWindow.left >= messages.right,
+            )
+            compose.onNodeWithTag("inspector.column").assertWidthIsAtLeast(319.dp)
+            val heading =
+                compose.onNodeWithText("搜索知识库", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val fontScale = compose.activity.resources.configuration.fontScale
+            assertTrue(
+                "Short tool names should fit on one line",
+                heading.bottom - heading.top <= (28 * fontScale).dp,
+            )
+            capture("split")
+        }
+        selectLayout("专注")
+        compose.runOnIdle {
+            val uncertain =
+                obj(
+                    "kind" to "tool",
+                    "key" to "1:tool:0",
+                    "state" to "unknown",
+                    "name" to "todo_create",
+                    "preview" to obj("label" to "新建待办"),
+                )
+            w.assistant.runs =
+                listOf(run.with("state" to "interrupted", "blocks" to listOf(tool, uncertain)))
+        }
+        compose.onNodeWithText("操作结果待核对").assertIsDisplayed()
+        compose.onNodeWithText("允许本次操作").assertDoesNotExist()
+        compose.onNodeWithText("搜索知识库").assertDoesNotExist()
+        selectLayout("对话")
+        compose.runOnIdle { w.assistant.newConversation() }
+    }
+
+    @Test
+    fun switchWeeksAndReturnTodayWithoutChangingTheAccount() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of(w.timezone))
+        val next = today.plusWeeks(1)
+        compose.runOnIdle { w.tab = 0 }
+        compose.onNodeWithContentDescription("日历").performClick()
+        compose.onNodeWithTag("calendar.$today").assertIsSelected()
+        compose.onNodeWithContentDescription("下一周").performClick()
+        compose.onNodeWithTag("calendar.$next").assertIsSelected()
+        compose.onNodeWithContentDescription("上一周").performClick()
+        compose.onNodeWithContentDescription("上一周").performClick()
+        compose.onNodeWithText("今天").performClick()
+        compose.onNodeWithTag("calendar.$today").assertIsSelected()
+        compose.waitUntil(8000) {
+            compose.onAllNodesWithTag("calendar.loading").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("重新加载这一天").assertDoesNotExist()
+        capture("calendar")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithTag("home.assistant").assertIsDisplayed()
+    }
+
+    @Test
+    fun workspaceListsRespondToFilteringAndDarkMode() {
+        val user = w.user!!
+        check(w.synthetic && user.str("username") == "assistant-preview")
+        val initial = user.str("theme_mode")
+        fun setMode(mode: String) {
+            if (w.user?.str("theme_mode") == mode) return
+            val save = compose.runOnIdle { w.appearance(user.str("theme_color"), mode) }
+            compose.waitUntil(20000) { save.isCompleted }
+            compose.runOnIdle {
+                assertEquals(
+                    "Theme save failed, error displayed: " + (w.error != null),
+                    mode,
+                    w.user?.str("theme_mode"),
+                )
+            }
+        }
+        try {
+            compose.runOnIdle { w.tab = 3 }
+            compose.onNodeWithText("我的清单").assertIsDisplayed()
+            capture("todos")
+            compose.onNodeWithText("已完成").performClick().assertIsSelected()
+            compose.onNodeWithText("筛选已加载的待办").performTextInput("synthetic-missing-title-4912")
+            compose.onNodeWithText("没有匹配的待办").assertExists()
+            compose.onNodeWithContentDescription("清空筛选").performClick()
+            compose.onNodeWithText("待处理").performClick().assertIsSelected()
+            compose.runOnIdle { w.tab = 1 }
+            compose.onNodeWithText("我的资料").assertIsDisplayed()
+            capture("documents")
+            compose.runOnIdle { w.tab = 4 }
+            compose.onNodeWithContentDescription("记一笔").assertIsDisplayed()
+            capture("ledger")
+            setMode("dark")
+            compose.runOnIdle {
+                w.tab = 2
+                w.assistant.newConversation()
+            }
+            compose.onNodeWithTag("assistant.motion").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("motion.Orbit").performClick().assertIsSelected()
+            capture("dark")
+            compose.onNodeWithTag("motion.Bloom").performClick()
+            compose.onNodeWithTag("motion.done").performClick()
+        } finally {
+            setMode(initial)
+        }
+    }
+
+    @Test
+    fun approvalShowsRiskTargetAndAllDifferencesBeforeDecision() {
+        val changes =
+            (1..13).map {
+                obj("kind" to "replace", "before" to listOf("旧内容$it"), "after" to listOf("新内容$it"))
+            }
+        val pending =
+            obj(
+                "id" to "synthetic-only",
+                "kind" to "tool",
+                "state" to "pending",
+                "name" to "kb_update_article",
+                "preview" to
+                    obj(
+                        "label" to "修改文章",
+                        "targets" to listOf(obj("title" to "设计系统笔记")),
+                        "risk" to "将覆盖当前版本。",
+                        "diff" to obj("blocks" to changes),
+                    ),
+                "arguments" to obj("title" to "设计系统笔记"),
+            )
+        val run =
+            obj(
+                "id" to "synthetic",
+                "state" to "awaiting_approval",
+                "prompt" to "修订这份笔记",
+                "blocks" to listOf(pending),
+            )
+        compose.runOnIdle {
+            w.tab = 2
+            w.assistant.newConversation()
+            w.assistant.runs = listOf(run)
+        }
+        compose.onNodeWithText("将覆盖当前版本。").assertIsDisplayed()
+        compose.onNodeWithText("• 设计系统笔记").assertIsDisplayed()
+        compose.onNodeWithText("允许本次操作").assertIsDisplayed()
+        capture("approval")
+        compose.onNodeWithText("查看修改差异").performClick()
+        compose.onNodeWithText("+ 新内容13").assertExists()
+        compose.runOnIdle {
+            val purge =
+                pending.with("name" to "kb_purge_document", "preview" to obj("label" to "彻底删除"))
+            w.assistant.runs = listOf(run.with("blocks" to listOf(purge)))
+        }
+        compose.onNodeWithText("允许彻底删除").assertExists()
+        compose.onNodeWithText("允许本次操作").assertDoesNotExist()
+        compose.runOnIdle { w.assistant.newConversation() }
+    }
+
+    @Test
+    fun slowImageSelectionCannotSendOrReplaceAnotherDraft() {
+        val a = w.assistant
+        val previousModel = a.modelId
+        val data = CompletableDeferred<ByteArray>()
+        val expected = compose.runOnIdle {
+            w.tab = 2
+            a.newConversation()
+            a.modelId = a.models.first { it.bool("supports_images") }.id
+            a.draft = "Draft with a photo"
+            a.ticket
+        }
+        val upload = compose.runOnIdle { a.addImage(expected) { data.await() } }
+        try {
+            compose.waitUntil(5000) { a.changingAttachments }
+            compose.onNodeWithContentDescription("发送消息").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("新对话").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("对话记录").assertIsNotEnabled()
+            compose.runOnIdle { a.newConversation() }
+            assertEquals(expected, a.ticket)
+            val bitmap =
+                android.graphics.Bitmap.createBitmap(
+                    64,
+                    64,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+            val stream = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, stream)
+            bitmap.recycle()
+            data.complete(stream.toByteArray())
+            compose.waitUntil(15000) { upload.isCompleted }
+            assertEquals(1, a.images.size)
+            compose.onNodeWithContentDescription("移除图片").assertIsEnabled().performClick()
+            compose.waitUntil(15000) { !a.changingAttachments && a.images.isEmpty() }
+            assertEquals("Draft with a photo", a.draft)
+            assertTrue(a.runs.isEmpty())
+            compose.runOnIdle { a.newConversation() }
+            val stale = compose.runOnIdle {
+                a.addImage(expected) { error("Stale picker read the photo") }
+            }
+            compose.waitUntil(5000) { stale.isCompleted }
+            assertNull(w.error)
+            assertTrue(a.images.isEmpty())
+        } finally {
+            data.cancel()
+            compose.runOnIdle {
+                a.modelId = previousModel
+                a.draft = ""
+            }
+        }
+    }
+
+    @Test
+    fun liveApprovalRemainsActionableInQuietLayoutAndDenialResumesTheSameRun() {
+        check(w.synthetic && w.user?.str("username") == "assistant-preview")
+        val a = w.assistant
+        compose.runOnIdle {
+            w.tab = 2
+            check(a.active == null)
+            a.newConversation()
+            a.draft = "请创建清单"
+        }
+        selectLayout("专注")
+        compose.onNodeWithContentDescription("发送消息").performClick()
+        compose.waitUntil(15000) { a.runs.size == 1 && a.conversation != null }
+        val request = a.runs.single().id
+        try {
+            compose.waitUntil(25000) { a.active?.str("state") == "awaiting_approval" }
+            compose.onNodeWithText("需要你的审批").assertIsDisplayed()
+            compose.onNodeWithText("拒绝").assertIsEnabled()
+            capture("review")
+            compose.onNodeWithText("查看具体操作").performClick()
+            compose.onNodeWithText("收起具体操作").assertExists().performClick()
+            compose.onNodeWithText("拒绝").performClick()
+            compose.waitUntil(25000) { a.runs.lastOrNull()?.str("state") == "completed" }
+            val run = a.runs.single()
+            assertEquals(request, run.id)
+            assertTrue(run.items("blocks").any { it.str("state") == "denied" })
+            assertTrue(describeActivity(run).answer.isNotEmpty())
+            compose.onNodeWithText("允许本次操作").assertDoesNotExist()
+            compose.onNodeWithTag("assistant.trace").performClick()
+            compose.onNodeWithText("已拒绝").assertExists()
+            capture("after-review")
+        } finally {
+            if (a.active?.id == request) {
+                val stop = compose.runOnIdle { a.stop() }
+                compose.waitUntil(15000) { stop.isCompleted }
+            }
+            selectLayout("对话")
+            compose.runOnIdle { a.newConversation() }
+        }
+    }
+
     private fun webview(view: View): WebView? {
         if (view is WebView) return view
         if (view is ViewGroup)
@@ -60,6 +449,77 @@ class ClientUiTest {
         }
         assertTrue("WebView callback", latch.await(5, TimeUnit.SECONDS))
         return result
+    }
+
+    @Test
+    fun landscapeComposerKeepsSendReachableWithTheKeyboardOpen() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        try {
+            compose.runOnIdle {
+                w.tab = 2
+                w.assistant.newConversation()
+            }
+            device.setOrientationLeft()
+            compose.waitUntil(8000) {
+                compose.onAllNodesWithContentDescription("账本").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("assistant.prompt").performClick().performTextInput("Keep draft")
+            // Hardware keyboards have no IME insets. The controls must work in either case.
+            compose.waitForIdle()
+            val keyboard = compose.onAllNodesWithContentDescription("收起键盘")
+            if (InstrumentationRegistry.getArguments().getString("kcRequireIme") == "true") {
+                compose.waitUntil(8000) {
+                    keyboard.fetchSemanticsNodes().isNotEmpty() &&
+                        compose.runOnIdle {
+                            ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                                ?.getInsets(WindowInsetsCompat.Type.ime())
+                                ?.bottom
+                                ?.let { it > 0 } == true
+                        }
+                }
+                device.waitForIdle()
+            }
+            val visible = keyboard.fetchSemanticsNodes().isNotEmpty()
+            if (visible) capture("keyboard")
+            compose.onNodeWithTag("assistant.prompt").assertIsDisplayed()
+            val send =
+                compose
+                    .onNodeWithContentDescription("发送消息")
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                    .assertHeightIsAtLeast(48.dp)
+                    .assertWidthIsAtLeast(48.dp)
+            if (visible) {
+                val bounds = send.fetchSemanticsNode().boundsInWindow
+                compose.runOnIdle {
+                    val view = compose.activity.window.decorView
+                    val ime =
+                        checkNotNull(ViewCompat.getRootWindowInsets(view))
+                            .getInsets(WindowInsetsCompat.Type.ime())
+                    assertTrue(
+                        "Full send target must be visible",
+                        bounds.height >= 48 * view.resources.displayMetrics.density - 1,
+                    )
+                    assertTrue(
+                        "Send must clear the soft keyboard",
+                        bounds.bottom <= view.height - ime.bottom + 1,
+                    )
+                }
+                keyboard[0].performClick()
+            }
+            device.setOrientationNatural()
+            compose.waitUntil(8000) {
+                compose.onAllNodesWithText("工作台").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("assistant.prompt").assertTextContains("Keep draft")
+            compose.runOnIdle {
+                assertTrue(w.assistant.runs.isEmpty())
+                w.assistant.draft = ""
+            }
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+        }
     }
 
     @Test

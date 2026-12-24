@@ -180,6 +180,22 @@ final class Workspace {
             if let active = self.activeRun, active["state"].string != "awaiting_approval" { self.resumeStream(active.id) }
         }
     }
+    func removeAttachment(_ id: String) async {
+        guard !busy, UUID(uuidString: id) != nil, attachments.contains(where: { $0.id == id }) else { return }
+        let context = speechContext
+        busy = true
+        defer { busy = false }
+        await perform {
+            if !self.isDemo {
+                let result = try await self.client.call("assistant/images/" + id, method: "DELETE")
+                guard result["removed"].bool else { throw ClientError.message("未能确认图片已移除，请核对后重试。") }
+            }
+            guard context == self.speechContext else { return }
+            self.attachments.removeAll { $0.id == id }
+            self.imagePreviews[id] = nil
+        }
+    }
+
     func newConversation() {
         guard !busy else { return }; keepDraft()
         speechDraftGeneration = UUID()
@@ -269,9 +285,21 @@ final class Workspace {
         case "status": run["state"] = payload["state"]; run["error"] = payload["error"]
         case "usage":
             var usage = run["usage"].array; usage.removeAll { $0.id == payload.id }; usage.append(payload); run["usage"] = .array(usage)
-        case "notice": streamNotice = payload["message"].string
+        case "notice": run["notice"] = payload["message"]
         case "tool_progress":
             if let i = blocks.firstIndex(where: { $0.id == payload.id }) { blocks[i]["progress"] = payload }
+        case "sources":
+            var items = run["sources"].array
+            for source in payload["items"].array {
+                if let i = items.firstIndex(where: { $0.id == source.id }) { items[i] = source } else { items.append(source) }
+            }
+            run["sources"] = .array(items)
+        case "artifact":
+            var items = run["artifacts"].array
+            if let i = items.firstIndex(where: { $0.id == payload.id }) { items[i] = payload } else { items.append(payload) }
+            run["artifacts"] = .array(items)
+        case "context": run["context_info"] = payload
+        case "memory": run["memory_candidate"] = payload
         default: break
         }
         run["blocks"] = .array(blocks); run["event_seq"] = .number(Double(seq)); runs[index] = run
@@ -314,17 +342,29 @@ final class Workspace {
             if prompt.contains("删除") || prompt.contains("移入") || prompt.localizedCaseInsensitiveContains("delete") {
                 self.runs[index]["state"] = "awaiting_approval"
                 self.runs[index]["blocks"] = [["id": "demo-approval", "key": "approval", "kind": "tool", "name": "kb_trash_document", "state": "pending",
-                    "arguments": ["title": "设计系统笔记"], "preview": ["summary": "将演示文章移入回收站"], "fingerprint": .string(String(repeating: "a", count: 64))]]
+                    "arguments": ["title": "设计系统笔记"], "preview": [
+                        "label": "移入回收站", "targets": [["title": "设计系统笔记"]],
+                        "risk": "演示文章将从资料列表移除，可在回收站恢复。"
+                    ], "fingerprint": .string(String(repeating: "a", count: 64))]]
                 return
             }
             let reply = DemoData.reply
-            self.runs[index]["blocks"] = [["key": "thinking", "kind": "reasoning", "text": "已阅读 3 份演示资料，以下内容按主题整理。"], ["key": "answer", "kind": "text", "text": ""]]
+            var tool: JSONValue = ["id": "demo-search", "key": "0:tool:0", "kind": "tool", "name": "kb_search",
+                "state": "executing", "preview": ["label": "搜索知识库", "summary": "查找设计相关笔记"],
+                "progress": ["message": "正在阅读资料", "progress": 1, "total": 3]]
+            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": "正在查找演示资料。"], tool]
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled, self.runs.indices.contains(index), self.runs[index].id == id else { return }
+            tool["state"] = "completed"
+            tool["result"] = ["items": [[:], [:], [:]]]
+            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": "已阅读 3 份演示资料，以下内容按主题整理。"], tool, ["key": "1:text", "kind": "text", "text": ""]]
             for part in reply.map(String.init) {
                 guard !Task.isCancelled, self.runs.indices.contains(index) else { return }
-                var blocks = self.runs[index]["blocks"].array; blocks[1]["text"] = .string(blocks[1]["text"].string + part)
+                var blocks = self.runs[index]["blocks"].array; blocks[2]["text"] = .string(blocks[2]["text"].string + part)
                 self.runs[index]["blocks"] = .array(blocks)
                 try? await Task.sleep(for: .milliseconds(9))
             }
+            guard !Task.isCancelled, self.runs.indices.contains(index), self.runs[index].id == id else { return }
             self.runs[index]["state"] = "completed"
             self.runs[index]["usage"] = [["id": "demo-usage", "total_tokens": 1834, "input_tokens": 1240, "output_tokens": 594, "cache_read_tokens": 640, "complete": true]]
         }

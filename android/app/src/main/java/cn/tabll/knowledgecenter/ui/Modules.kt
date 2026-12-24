@@ -17,6 +17,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -24,10 +25,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -37,6 +44,7 @@ import cn.tabll.knowledgecenter.R
 import cn.tabll.knowledgecenter.core.*
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -60,80 +68,128 @@ fun TodosScreen(w: Workspace) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("让事情，有条不紊", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Caption("最近 100 条待办，按服务端权限读取")
-                }
-                FilledIconButton(onClick = { creating = true }) { Icon(Icons.Outlined.Add, "新建待办") }
+            WorkspaceHeading("我的清单", "显示 ${visible.size} 项 · 最多载入最近 100 条", "新建待办") {
+                creating = true
             }
         }
         item {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf("active" to "待处理", "done" to "已完成", "all" to "全部").forEach { (key, label) ->
-                    FilterChip(
-                        selected = filter == key,
-                        onClick = { filter = key },
-                        label = { Text(label) },
-                    )
-                }
+            val states = listOf("active", "done", "all")
+            LookSegments(listOf("待处理", "已完成", "全部"), states.indexOf(filter)) {
+                filter = states[it]
             }
-            OutlinedTextField(
-                query,
-                { query = it },
-                label = { Text("筛选已加载的待办") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Spacer(Modifier.height(10.dp))
+            WorkspaceSearch(query, "筛选已加载的待办") { query = it }
         }
         items(visible, key = { it.id }) { item ->
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        item.str("status") == "done",
-                        { done ->
-                            w.task {
-                                w.api.command(
-                                    "todo_set_status",
-                                    obj(
-                                        "item_id" to item.id,
-                                        "expected_version" to item.int("version"),
-                                        "status" to if (done) "done" else "todo",
-                                    ),
-                                )
-                                w.refresh()
-                            }
+            val colors = MaterialTheme.colorScheme
+            val haptics = LocalHapticFeedback.current
+            val title = item.str("title")
+            val done = item.str("status") == "done"
+            val closed = done || item.str("status") == "canceled"
+            val running = item.str("current_run_id").isNotEmpty()
+            val overdue = item.bool("overdue") && !closed
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (LocalLook.current.reduced) Modifier else Modifier.animateItem()),
+                verticalAlignment = Alignment.Top,
+            ) {
+                IconButton(
+                    onClick = {
+                        w.task {
+                            w.api.command(
+                                "todo_set_status",
+                                obj(
+                                    "item_id" to item.id,
+                                    "expected_version" to item.int("version"),
+                                    "status" to if (closed) "todo" else "done",
+                                ),
+                            )
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            w.refresh()
+                        }
+                    },
+                    enabled = w.busy == 0 && !running,
+                ) {
+                    Icon(
+                        when {
+                            running -> Icons.Outlined.AutoAwesome
+                            done -> Icons.Outlined.CheckCircle
+                            closed -> Icons.Outlined.Restore
+                            else -> Icons.Outlined.RadioButtonUnchecked
                         },
+                        when {
+                            running -> "执行中：$title"
+                            closed -> "重新打开：$title"
+                            else -> "完成：$title"
+                        },
+                        tint = if (done || running) colors.primary else colors.onSurfaceVariant,
                     )
-                    Column(
-                        Modifier.weight(1f).clickable {
+                }
+                Column(
+                    Modifier.weight(1f)
+                        .clickable {
                             w.task {
                                 detail = w.api.query("todo_get_item", obj("item_id" to item.id))
                             }
                         }
-                    ) {
-                        Text(item.str("title"), fontWeight = FontWeight.Medium)
-                        Caption(
-                            listOf(
-                                    item.str("due_date"),
-                                    item.str("assignee_type").let {
-                                        if (it == "ai") "交给 AI" else "由我处理"
-                                    },
-                                )
-                                .filter { it.isNotEmpty() }
-                                .joinToString(" · ")
+                        .heightIn(min = 48.dp)
+                        .padding(top = 11.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        title,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 24.sp,
+                        textDecoration = if (closed) TextDecoration.LineThrough else null,
+                        color = if (closed) colors.onSurfaceVariant else colors.onSurface,
+                    )
+                    if (item.str("description").isNotBlank())
+                        Text(
+                            item.str("description"),
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            maxLines = 2,
+                            color = colors.onSurfaceVariant,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (item.str("description").isNotBlank())
-                            Text(item.str("description"), fontSize = 13.sp, maxLines = 2)
-                    }
+                    val detailText =
+                        listOf(
+                                when {
+                                    running -> "AI 执行中"
+                                    done -> "已完成"
+                                    closed -> "已取消"
+                                    item.str("assignee_type") == "ai" -> "交给 AI"
+                                    else -> "由我处理"
+                                },
+                                if (overdue) "已逾期 " + item.str("due_date")
+                                else item.str("due_date"),
+                                when (item.int("priority")) {
+                                    3 -> "高优先级"
+                                    2 -> "重要"
+                                    else -> ""
+                                },
+                            )
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                    Text(
+                        detailText,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        color = if (overdue) colors.error else colors.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider()
                 }
             }
         }
-        if (visible.isEmpty()) item { EmptyState("把想法，变成下一步", "创建一个待办，为今天留一点清晰。") }
+        if (visible.isEmpty() && w.busy == 0)
+            item {
+                EmptyState(
+                    if (query.isEmpty()) "当前清单没有待办" else "没有匹配的待办",
+                    "可以切换筛选范围或添加新待办。",
+                    Icons.Outlined.Checklist,
+                )
+            }
     }
     if (creating) {
         var title by remember { mutableStateOf("") }
@@ -277,55 +333,117 @@ fun FinanceScreen(w: Workspace) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("每一笔，都清楚", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Caption("账户余额由服务端完整统计")
-                }
-                FilledIconButton(onClick = { entry = true }) { Icon(Icons.Outlined.Add, "记一笔") }
-            }
+            WorkspaceHeading("账户余额", "${w.accounts.size} 个账户 · 按原币种显示", "记一笔") { entry = true }
         }
-        items(w.accounts, key = { it.id }) { account ->
+        items(w.accounts, key = { "account:" + it.id }) { account ->
             Panel {
-                Caption(account.str("name"))
-                Text(
-                    "${account.str("currency")} ${money(account.str("balance"))}",
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        RecordSymbol(Icons.Outlined.AccountBalanceWallet)
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(account.str("name"), fontWeight = FontWeight.Medium)
+                            val book = w.books.firstOrNull { it.id == account.str("book_id") }
+                            if (book != null) Caption(book.str("name"))
+                        }
+                    }
+                    Text(
+                        account.str("currency") + " " + money(account.str("balance")),
+                        fontSize = 20.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
             }
         }
-        item { SectionLabel("最近交易 · 最多 100 条") }
-        items(w.transactions, key = { it.id }) { row ->
-            OutlinedCard(
-                onClick = {
-                    w.task {
-                        detail =
-                            w.api.query("finance_get_transaction", obj("transaction_id" to row.id))
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionLabel("最近交易 · 最多 100 条")
+            HorizontalDivider()
+        }
+        items(w.transactions, key = { "transaction:" + it.id }) { row ->
+            val kind = row.str("kind")
+            val income = kind == "income"
+            val status =
+                when (row.str("status")) {
+                    "posted" -> "已入账"
+                    "reversed" -> "已冲销"
+                    "draft" -> "草稿"
+                    else -> row.str("status")
+                }
+            val amount = money(row.str("amount"))
+            val sign =
+                when {
+                    amount.startsWith("-") || amount == "—" -> ""
+                    income -> "+"
+                    kind == "expense" -> "−"
+                    else -> ""
+                }
+            FlowRow(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        w.task {
+                            detail =
+                                w.api.query(
+                                    "finance_get_transaction",
+                                    obj("transaction_id" to row.id),
+                                )
+                        }
                     }
-                },
-                colors =
-                    CardDefaults.outlinedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
+                    .heightIn(min = 56.dp)
+                    .padding(vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    RecordSymbol(
+                        when (kind) {
+                            "income" -> Icons.Outlined.SouthWest
+                            "expense" -> Icons.Outlined.NorthEast
+                            else -> Icons.Outlined.SwapHoriz
+                        }
+                    )
+                    Column(Modifier.weight(1f, fill = false)) {
                         Text(
                             row.str("merchant").ifBlank { row.str("category") }.ifBlank { "账本记录" },
                             fontWeight = FontWeight.Medium,
                         )
-                        Caption(row.str("business_date") + " · " + row.str("status"))
+                        Caption(
+                            listOf(row.str("business_date"), status)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                        )
                     }
-                    Text(money(row.str("amount")), fontWeight = FontWeight.SemiBold)
                 }
+                Text(
+                    listOf(row.str("currency"), sign + amount)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "),
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                        if (income) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
             }
+            HorizontalDivider(Modifier.padding(start = 48.dp))
         }
-        if (w.transactions.isEmpty())
-            item { EmptyState("还没有交易", "记录收支，仅记账，不进行实际划款。", Icons.Outlined.AccountBalanceWallet) }
+        if (w.transactions.isEmpty() && w.busy == 0)
+            item { EmptyState("还没有交易", "记账只更新账本，不会实际划款。", Icons.Outlined.AccountBalanceWallet) }
     }
     if (entry) EntryDialog(w) { entry = false }
     detail?.let { value ->
@@ -449,47 +567,94 @@ private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
 
 @Composable
 fun CalendarScreen(w: Workspace) {
-    var date by remember { mutableStateOf(LocalDate.now(ZoneId.of(w.timezone)).toString()) }
-    var items by remember { mutableStateOf<List<Obj>>(emptyList()) }
-    LaunchedEffect(date) {
+    val today = LocalDate.now(ZoneId.of(w.timezone))
+    var selected by remember(w.timezone) { mutableStateOf(today) }
+    var retry by remember(selected) { mutableIntStateOf(0) }
+    var events by remember(selected, retry) { mutableStateOf<List<Obj>?>(null) }
+    var failed by remember(selected, retry) { mutableStateOf(false) }
+    val day = selected
+    LaunchedEffect(day, retry) {
         try {
-            items =
-                w.api
-                    .query(
-                        "calendar_events",
-                        obj(
-                            "start_date" to date,
-                            "end_date" to LocalDate.parse(date).plusDays(1).toString(),
-                            "timezone" to w.timezone,
-                        ),
-                    )
-                    .items()
+            val response =
+                w.api.query(
+                    "calendar_events",
+                    obj(
+                        "start_date" to day.toString(),
+                        "end_date" to day.plusDays(1).toString(),
+                        "timezone" to w.timezone,
+                    ),
+                )
+            if (selected == day) events = response.items()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            w.fail(e)
+            if (selected == day) {
+                failed = true
+                w.fail(e)
+            }
         }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            DayField("日期", date) { date = it }
-            Caption("待办、交易与日程，在同一天汇合。")
+            WeekStrip(day, today) { selected = it }
+            Spacer(Modifier.height(24.dp))
+            SectionLabel(if (day == today) "今日日程" else "${day.monthValue} 月 ${day.dayOfMonth} 日")
+            HorizontalDivider()
         }
-        items(items, key = { it.id }) { value ->
-            Panel {
-                Text(value.str("title"), fontWeight = FontWeight.SemiBold)
-                Caption(
-                    value.str("start_at").let {
-                        if (it.isEmpty()) "全天" else timestamp(it, w.timezone)
+        when {
+            failed ->
+                item {
+                    TextButton(onClick = { retry++ }) {
+                        Icon(Icons.Outlined.Refresh, null)
+                        Text("重新加载这一天")
                     }
-                )
-                if (value.str("amount").isNotBlank()) Text(value.str("amount"))
-            }
+                }
+            events == null ->
+                item {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().testTag("calendar.loading"))
+                }
+            events.isNullOrEmpty() ->
+                item { EmptyState("当天没有日程", "有日期的待办、交易和日程会显示在这里。", Icons.Outlined.CalendarMonth) }
+            else ->
+                items(events.orEmpty()) { value ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RecordSymbol(
+                            when {
+                                value.str("amount").isNotBlank() ->
+                                    Icons.Outlined.AccountBalanceWallet
+                                value.str("kind").startsWith("todo") ->
+                                    Icons.Outlined.CheckCircleOutline
+                                else -> Icons.Outlined.CalendarMonth
+                            }
+                        )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(value.str("title"), fontWeight = FontWeight.SemiBold)
+                            Caption(
+                                value.str("start_at").let {
+                                    if (it.isEmpty()) "全天" else timestamp(it, w.timezone)
+                                }
+                            )
+                            if (value.str("amount").isNotBlank())
+                                Text(
+                                    listOf(value.str("currency"), money(value.str("amount")))
+                                        .joinToString(" ")
+                                        .trim()
+                                )
+                            HorizontalDivider(Modifier.padding(top = 9.dp))
+                        }
+                    }
+                }
         }
-        if (items.isEmpty())
-            item { EmptyState("这一天，还很宽敞", "有日期的记录会出现在这里。", Icons.Outlined.CalendarMonth) }
     }
 }
 
@@ -568,15 +733,16 @@ fun VaultScreen(w: Workspace) {
     ) {
         item {
             Panel {
-                Icon(
-                    Icons.Outlined.Shield,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("安全，始于恰到好处的保护。", fontWeight = FontWeight.SemiBold)
-                Caption("目录不预取秘密。设备认证后读取，离开后台或 45 秒后隐藏。")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RecordSymbol(Icons.Outlined.Shield)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("设备验证保护", fontWeight = FontWeight.SemiBold)
+                        Caption("验证后才读取凭据。切到后台或查看 45 秒后自动隐藏。")
+                    }
+                }
             }
         }
         item {
@@ -634,7 +800,10 @@ fun VaultScreen(w: Workspace) {
                             onClick = {
                                 val manager = context.getSystemService(ClipboardManager::class.java)
                                 val clip =
-                                    ClipData.newPlainText(context.getString(R.string.app_name), value.str("password"))
+                                    ClipData.newPlainText(
+                                        context.getString(R.string.app_name),
+                                        value.str("password"),
+                                    )
                                 clip.description.extras =
                                     PersistableBundle().apply {
                                         putBoolean("android.content.extra.IS_SENSITIVE", true)
@@ -813,7 +982,10 @@ private fun RecoveryPanel(w: Workspace) {
 @Composable
 fun SettingsScreen(w: Workspace) {
     val context = LocalContext.current
-    var color by remember(w.user) { mutableStateOf(w.user?.str("theme_color").orEmpty()) }
+    var color by
+        remember(w.user) {
+            mutableStateOf(w.user?.str("theme_color").orEmpty().ifBlank { "#2d624c" })
+        }
     var logout by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -834,8 +1006,11 @@ fun SettingsScreen(w: Workspace) {
                     "外观模式",
                     w.user?.str("theme_mode") ?: "system",
                     listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统"),
-                    { w.appearance(color, it) },
+                    {
+                        w.appearance(w.user?.str("theme_color").orEmpty().ifBlank { "#2d624c" }, it)
+                    },
                 )
+                ColorChoices(color) { color = it }
                 OutlinedTextField(
                     color,
                     { color = it },
@@ -845,7 +1020,7 @@ fun SettingsScreen(w: Workspace) {
                 )
                 TextButton(
                     onClick = { w.appearance(color, w.user?.str("theme_mode") ?: "system") },
-                    enabled = color.matches(Regex("#[0-9a-fA-F]{6}")),
+                    enabled = w.busy == 0 && color.matches(Regex("#[0-9a-fA-F]{6}")),
                 ) {
                     Text("保存主题色")
                 }

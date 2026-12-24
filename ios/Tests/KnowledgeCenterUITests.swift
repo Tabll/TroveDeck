@@ -2,6 +2,135 @@ import XCTest
 
 @MainActor
 final class KnowledgeCenterUITests: XCTestCase {
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let snapshot = name.hasPrefix("mobile-assistant-") ? XCUIScreen.main.screenshot() : app.screenshot()
+        let shot = XCTAttachment(screenshot: snapshot)
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testMotionPreviewKeepsDraftAndNeverSends() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--screen", "assistant"]
+        app.launch()
+        let menu = app.buttons["assistant.motion"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 20))
+        capture(app, "assistant-welcome")
+        let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
+        prompt.tap()
+        prompt.typeText("Keep me")
+        menu.tap()
+        let wave = app.buttons["motion.wave"]
+        XCTAssertTrue(wave.waitForExistence(timeout: 6))
+        capture(app, "assistant-picker")
+        wave.tap()
+        XCTAssertTrue(wave.isSelected)
+        app.buttons["motion.orbit"].tap()
+        XCTAssertTrue(app.buttons["motion.orbit"].isSelected)
+        app.buttons["motion.bloom"].tap()
+        let toggle = app.switches["motion.reduced"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        let initial = toggle.value as? String
+        toggle.tap()
+        XCTAssertNotEqual(toggle.value as? String, initial)
+        app.buttons["motion.done"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 4))
+        menu.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        XCTAssertNotEqual(toggle.value as? String, initial)
+        toggle.tap()
+        app.buttons["motion.done"].tap()
+        XCTAssertEqual(prompt.value as? String, "Keep me")
+        XCTAssertFalse(app.staticTexts["让知识，成为下一步行动"].exists)
+    }
+
+    func testHomeOpensAssistantAndPreservesDraftAcrossLayouts() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo"]
+        app.launch()
+        let shortcut = app.buttons["home.assistant"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 20))
+        capture(app, "workspace-overview")
+        shortcut.tap()
+        let menu = app.buttons["assistant.options"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        app.buttons["安排今天的待办"].tap()
+        let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
+        let original = prompt.value as? String
+        XCTAssertTrue(original?.contains("优先级") == true)
+        for layout in ["专注", "分栏", "对话"] {
+            menu.tap()
+            let choice = app.buttons[layout].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 4))
+            choice.tap()
+            XCTAssertEqual(prompt.value as? String, original)
+            XCTAssertTrue(app.buttons["assistant.send"].isHittable)
+        }
+    }
+
+    func testLargerTypeStillHasReachableControls() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--screen", "assistant",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        app.launch()
+        let motion = app.buttons["assistant.motion"]
+        XCTAssertTrue(motion.waitForExistence(timeout: 20))
+        XCTAssertTrue(motion.isHittable)
+        capture(app, "assistant-large-text")
+        motion.tap()
+        let choice = app.buttons["motion.orbit"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        choice.tap()
+        XCTAssertTrue(choice.isSelected)
+        capture(app, "motion-large-text")
+        app.buttons["motion.bloom"].tap()
+        let done = app.buttons["motion.done"]
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
+    }
+
+    func testHomeCompletionAndCalendar() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo"]
+        app.launch()
+        let task = app.buttons["完成：完善 TroveDeck 的设计细节"]
+        XCTAssertTrue(task.waitForExistence(timeout: 20))
+        task.tap()
+        XCTAssertTrue(task.waitForNonExistence(timeout: 5))
+        app.buttons["home.calendar"].tap()
+        XCTAssertTrue(app.navigationBars["日历"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["梳理新一周的阅读计划"].waitForExistence(timeout: 6))
+        capture(app, "calendar")
+    }
+
+    func testDeskOpensCurrentTurnDetails() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--screen", "assistant"]
+        app.launch()
+        let settings = app.buttons["assistant.options"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        app.buttons["分栏"].firstMatch.tap()
+        let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
+        prompt.tap()
+        prompt.typeText("Hello")
+        app.buttons["assistant.send"].tap()
+        let heading = app.staticTexts["本轮详情"].firstMatch
+        let trace = app.buttons["assistant.trace"].firstMatch
+        XCTAssertTrue(trace.waitForExistence(timeout: 10))
+        if !heading.exists { trace.tap() }
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        let search = app.buttons.containing(.staticText, identifier: "搜索知识库").firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        capture(app, "turn-inspector")
+        if app.buttons["完成"].exists { app.buttons["完成"].tap() }
+        settings.tap()
+        app.buttons["对话"].firstMatch.tap()
+    }
+
     func testSubscriptionEntryCannotPurchaseInDemo() throws {
         let app = XCUIApplication(); app.launchArguments = ["--demo"]; app.launch()
         XCTAssertTrue(app.buttons["设置与个人资料"].waitForExistence(timeout: 20))
@@ -45,14 +174,61 @@ final class KnowledgeCenterUITests: XCTestCase {
         app.buttons["新对话"].tap(); XCTAssertEqual(prompt.value as? String, "Unsent private draft")
     }
 
+    private func assertTouchTarget(_ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // A rotated accessibility frame can report a 44 pt edge as 43.99999999999997.
+        let frame = control.frame
+        XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44 - 0.001, file: file, line: line)
+        XCTAssertTrue(control.isHittable, file: file, line: line)
+    }
+
     func testAccessibleLayoutsAndTheme() throws {
         let app = XCUIApplication(); app.launchArguments = ["--demo", "--screen", "assistant"]; app.launch()
         XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: 20))
+        defer { XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .landscapeLeft
-        let landscape = XCTAttachment(screenshot: app.screenshot()); landscape.name = "mobile-assistant-landscape"; landscape.lifetime = .keepAlways; add(landscape)
-        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
+        // A folded device or a multitasking window can stay portrait after the device rotates.
+        // Check actual controls against the presented keyboard, regardless of the window's shape.
+        let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
+        prompt.tap()
+        let dismissKeyboard = app.buttons["assistant.dismissKeyboard"]
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 5))
+        assertTouchTarget(dismissKeyboard)
+        // A software keyboard can finish appearing after the first focus event.
+        // A connected hardware keyboard may never expose keys.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.waitForExistence(timeout: 3) {
+            XCTAssertTrue(keyboard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        }
+        let text = "Keep after rotation"
+        prompt.typeText(text)
+        XCTAssertEqual(prompt.value as? String, text, "Input changed before any layout change")
+        let send = app.buttons["assistant.send"]
+        // XCUITest can briefly switch input methods during typeText. Re-query
+        // the software keyboard before sampling the final composer geometry.
+        if keyboard.waitForExistence(timeout: 3) {
+            XCTAssertTrue(keyboard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1)
+            XCTAssertLessThanOrEqual(dismissKeyboard.frame.maxY, keyboard.frame.minY + 1)
+        }
+        assertTouchTarget(send)
+        capture(app, "mobile-assistant-keyboard")
+        assertTouchTarget(dismissKeyboard)
+        dismissKeyboard.tap()
+        XCTAssertTrue(dismissKeyboard.waitForNonExistence(timeout: 5))
+        let motion = app.buttons["assistant.motion"]
+        XCTAssertTrue(motion.waitForExistence(timeout: 6))
+        assertTouchTarget(motion)
+        XCTAssertEqual(prompt.value as? String, text, "Dismissing the keyboard changed the draft")
+        motion.tap()
+        app.buttons["motion.done"].tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 6))
+        XCTAssertEqual(prompt.value as? String, text, "Opening the preview changed the draft")
+        capture(app, "mobile-assistant-landscape")
         XCUIDevice.shared.orientation = .portrait
-        let phone = XCTAttachment(screenshot: app.screenshot()); phone.name = "mobile-assistant-phone"; phone.lifetime = .keepAlways; add(phone)
+        XCTAssertTrue(motion.waitForExistence(timeout: 6))
+        XCTAssertTrue(motion.isHittable)
+        XCTAssertEqual(prompt.value as? String, text, "Rotation changed the draft")
+        capture(app, "mobile-assistant-phone")
     }
 
     func testSpeechConsentEditingAndInsertionWithoutSending() throws {
@@ -97,6 +273,40 @@ final class KnowledgeCenterUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["暂无可找回的转写结果。"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["本周期剩余 598 秒 · 已用 2 秒"].exists)
     }
+    func testTaskAndLedgerEditorsProtectUnfinishedInput() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--screen", "todos"]
+        app.launch()
+        func checkEditor(_ name: String, field: String, text: String) {
+            let input = app.descendants(matching: .any).matching(identifier: field).firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 8))
+            input.tap()
+            input.typeText(text)
+            let done = app.buttons[name + ".dismissKeyboard"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+            app.buttons["取消"].firstMatch.tap()
+            app.alerts.buttons["继续编辑"].firstMatch.tap()
+            XCTAssertEqual(input.value as? String, text)
+            app.buttons["取消"].firstMatch.tap()
+            app.alerts.buttons["放弃"].firstMatch.tap()
+            XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        }
+        XCTAssertTrue(app.buttons["添加待办"].waitForExistence(timeout: 20))
+        capture(app, "native-todos")
+        app.buttons["添加待办"].tap()
+        app.buttons["新建待办"].firstMatch.tap()
+        checkEditor("todo", field: "todo.title", text: "Read later")
+        let ledger = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "账本")).firstMatch
+        ledger.tap()
+        let entry = app.buttons["记一笔"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        capture(app, "native-ledger")
+        entry.tap()
+        checkEditor("ledger", field: "ledger.amount", text: "128")
+    }
+
     func testNativeTabsAndArticleCreation() throws {
         let app = XCUIApplication(); app.launchArguments = ["--demo"]; app.launch()
         // iOS 27 may expose tabs as a side rail on iPhone Duo rather than a TabBar.
@@ -107,9 +317,14 @@ final class KnowledgeCenterUITests: XCTestCase {
         app.buttons["添加资料"].tap(); app.buttons["新建文章"].tap()
         let title = app.textFields["article.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5)); title.tap(); title.typeText("UI acceptance note")
+        let done = app.buttons["article.dismissKeyboard"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isHittable)
+        done.tap()
         let body = app.webViews.textViews.firstMatch
         XCTAssertTrue(body.waitForExistence(timeout: 15), app.webViews.debugDescription)
         body.tap(); body.typeText("Native rich article acceptance.")
+        capture(app, "article-editor")
         app.buttons["article.save"].tap()
         app.buttons["确认发布"].tap()
         XCTAssertTrue(app.staticTexts["UI acceptance note"].waitForExistence(timeout: 5))
@@ -127,6 +342,9 @@ final class KnowledgeCenterUITests: XCTestCase {
         prompt.tap(); prompt.typeText("delete this article")
         app.buttons["assistant.send"].tap()
         XCTAssertTrue(app.staticTexts["需要你的审批"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["移入回收站"].exists)
+        XCTAssertTrue(app.staticTexts["演示文章将从资料列表移除，可在回收站恢复。"].exists)
+        capture(app, "assistant-approval")
         app.buttons["拒绝"].tap()
         XCTAssertTrue(app.staticTexts["已拒绝本次操作，资料保持原样。"].waitForExistence(timeout: 5))
     }
