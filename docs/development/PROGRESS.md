@@ -15,3 +15,4 @@
 | 公开仓库构建与品牌统一 | `0028` | Web / PWA、iOS、Android、API、MCP、邮件与下载名称统一，保留包名、存储和恢复格式。修复 LICENSE 打包并更新依赖和 [审计策略](GITHUB_CI.md#应用与模型依赖审计)。本机隔离验证通过 475 项后端、111 项前端、17 项 CI 工具与 42 项 iOS 契约测试，Android 单元、Lint、Release 和三类 Linux 镜像构建通过。详见 [依赖复核](DEPENDENCY_UPGRADE.md#2026-12-22-公开仓库修复)。验证未涉及生产部署。 |
 | 公开仓库依赖兼容性复核 | `0028` | [12 个 PR 的逐项结论](DEPENDENCY_UPGRADE.md#2026-12-22-逐项复核-12-个-dependabot-pr)。升级 Qdrant、PyMuPDF、Apple SDK、jsdom 和 4 项 Android 依赖。隔离回归通过 487 项后端、111 项前端、17 项 CI 工具、18 项 Android 模拟器用例和两代向量检查点恢复。保留已知冲突的升级，未部署。 |
 | [网页工作台与助手](../product/UI_EXPLORATION.md) | `0028` | 接入三种布局、思考动效、工具进度、审批与成果，更新总览、导航和四模块。离线样本单独构建。本机正式构建、样本构建、132 项前端测试和[合成账户浏览器核对](../../design-qa.md)通过。原生客户端和数据库未改动。 |
+| [iOS 和 Android 原生工作台](../product/USER_GUIDE.md#ios-和-android-工作台) | `0028` | 适配「我的一天」、三种布局与动效、可展开的工具步骤、审批和横屏输入。修复慢附件响应、账号外观与大字显示。合成环境通过 51 项 iOS 契约、6 组 REST 联调、14 项 iPhone 界面测试、29 项 Android 单元测试和 25 项 Android 模拟器测试。专用 PIN 用例跳过。另核对 iPad、Android 宽屏及放大字号。没有改动服务和数据库，未做真机与应用商店验收。 |

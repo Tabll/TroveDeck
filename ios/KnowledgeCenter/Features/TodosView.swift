@@ -7,6 +7,9 @@ struct TodosView: View {
     @State private var searchResults: [JSONValue] = []
     @State private var showEditor = false
     @State private var changing = Set<String>()
+    @State private var completed = 0
+    @State private var searching = false
+    @State private var revision = 0
     @State private var newList = false
     @State private var listName = ""
     var body: some View {
@@ -14,43 +17,67 @@ struct TodosView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 16) {
-                        Eyebrow(text: "MAKE ROOM FOR PROGRESS")
-                        Text("专注于下一件事。").font(.title2.weight(.medium))
+                        HStack {
+                            Text("我的清单").font(.headline)
+                            Text("\(visible.count)").font(.footnote.monospacedDigit()).foregroundStyle(KC.muted)
+                            Spacer()
+                            if workspace.isDemo { DemoBadge() }
+                        }
                         Picker("查看范围", selection: $filter) { Text("待处理").tag("active"); Text("已完成").tag("done"); Text("全部").tag("all") }.pickerStyle(.segmented)
                     }.padding(.vertical, 6).listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 0, bottom: 12, trailing: 0))
                 }
+                if searching { ProgressView("正在查找待办…") }
                 ForEach(visible) { item in
-                    HStack(alignment: .top, spacing: 14) {
+                    let closed = ["canceled", "done"].contains(item["status"].string)
+                    let running = !item["current_run_id"].string.isEmpty
+                    HStack(alignment: .top, spacing: 7) {
                         Button { Task { await toggle(item) } } label: {
-                            Image(systemName: item["status"].string == "done" ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 25, weight: .light)).foregroundStyle(item["status"].string == "done" ? workspace.accent : Color.secondary.opacity(0.55))
-                                .frame(width: 44, height: 44)
-                        }.buttonStyle(.borderless).disabled(changing.contains(item.id)).accessibilityLabel(item["status"].string == "done" ? "重新打开：\(item["title"].string)" : "完成：\(item["title"].string)")
+                            Group {
+                                if changing.contains(item.id) { ProgressView().controlSize(.small) }
+                                else {
+                                    Image(systemName: running ? "sparkles" : item["status"].string == "canceled" ? "arrow.uturn.backward.circle" : closed ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 24, weight: .light))
+                                        .foregroundStyle(closed || running ? workspace.accent : KC.muted)
+                                }
+                            }.frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.borderless)
+                            .disabled(running || changing.contains(item.id))
+                            .accessibilityLabel((running ? "执行中：" : closed ? "重新打开：" : "完成：") + item["title"].string)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(item["title"].string).font(.body.weight(.medium)).strikethrough(item["status"].string == "done").foregroundStyle(item["status"].string == "done" ? .secondary : .primary)
+                            Text(item["title"].string).font(.body.weight(.medium)).strikethrough(closed).foregroundStyle(closed ? .secondary : .primary)
                             if !item["description"].string.isEmpty { Text(item["description"].string).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
                             HStack(spacing: 12) {
                                 if !item["due_date"].string.isEmpty { Label(item["due_date"].string, systemImage: "calendar").foregroundStyle(item["overdue"].bool ? Color.red : Color.secondary) }
+                                if item["status"].string == "canceled" { Text("已取消") }
                                 if item["priority"].int >= 2 { Label(item["priority"].int == 3 ? "高优先级" : "重要", systemImage: "flag.fill").foregroundStyle(.orange) }
                                 if item["assignee_type"].string == "ai" { Label("AI", systemImage: "sparkles").foregroundStyle(workspace.accent) }
                             }.font(.caption2)
                         }.padding(.vertical, 6)
-                    }.padding(.vertical, 8)
+                    }.padding(.vertical, 4)
                 }
-                if visible.isEmpty { EmptyState(symbol: "checkmark.seal", title: "给今天留一点余地", message: "新的待办，会在这里等你完成。").listRowBackground(Color.clear) }
-            }.listStyle(.insetGrouped).navigationTitle("待办")
+                if visible.isEmpty && !searching { EmptyState(symbol: "checkmark.seal", title: search.isEmpty ? "当前清单没有待办" : "没有匹配的待办", message: "可以切换筛选范围或添加新待办。").listRowBackground(Color.clear) }
+            }.workspaceList().navigationTitle("待办")
                 .searchable(text: $search, prompt: "查找待办")
-                .task(id: search) {
-                    guard !search.isEmpty else { searchResults = []; return }
-                    do { try await Task.sleep(for: .milliseconds(300)); searchResults = try await workspace.query("todo_list_items", ["query": .string(search), "limit": 100])["items"].array }
-                    catch is CancellationError { } catch { workspace.error = error.localizedDescription }
+                .sensoryFeedback(.success, trigger: completed)
+                .task(id: String(revision) + "/" + search) {
+                    let term = search
+                    searchResults = []
+                    searching = !term.isEmpty
+                    guard searching else { return }
+                    defer { if !Task.isCancelled { searching = false } }
+                    do {
+                        try await Task.sleep(for: .milliseconds(300))
+                        let results = try await workspace.query("todo_list_items", ["query": .string(term), "limit": 100])["items"].array
+                        try Task.checkCancellation()
+                        searchResults = results
+                    } catch { if !Task.isCancelled { workspace.error = error.localizedDescription } }
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu { Button("新建待办", systemImage: "plus") { showEditor = true }; Button("新建清单", systemImage: "folder.badge.plus") { newList = true } } label: { Image(systemName: "plus") }.accessibilityLabel("添加待办")
                     }
                 }.sheet(isPresented: $showEditor) { TodoEditor() }
-                .refreshable { await workspace.refresh() }
+                .refreshable { await workspace.refresh(); revision += 1 }
                 .alert("新建清单", isPresented: $newList) {
                     TextField("清单名称", text: $listName)
                     Button("创建") { Task { await workspace.perform { _ = try await workspace.command("todo_create_list", ["name": .string(listName)]); listName = ""; await workspace.refresh() } } }.disabled(listName.isEmpty)
@@ -64,10 +91,13 @@ struct TodosView: View {
         }
     }
     private func toggle(_ item: JSONValue) async {
-        changing.insert(item.id); defer { changing.remove(item.id) }
+        guard item["current_run_id"].string.isEmpty, changing.insert(item.id).inserted else { return }
+        defer { changing.remove(item.id) }
         await workspace.perform {
-            _ = try await workspace.command("todo_set_status", ["item_id": .string(item.id), "expected_version": item["version"], "status": .string(item["status"].string == "done" ? "todo" : "done")])
+            _ = try await workspace.command("todo_set_status", ["item_id": .string(item.id), "expected_version": item["version"], "status": .string(["done", "canceled"].contains(item["status"].string) ? "todo" : "done")])
+            completed += 1
             await workspace.refresh()
+            revision += 1
         }
     }
 }
@@ -83,11 +113,19 @@ struct TodoEditor: View {
     @State private var date = Date.now
     @State private var saving = false
     @State private var discard = false
+    private enum Field { case title, description }
+    @FocusState private var focusedField: Field?
     private var dirty: Bool { !title.isEmpty || !description.isEmpty }
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("接下来，想完成什么？", text: $title, axis: .vertical).font(.title3.weight(.medium)).lineLimit(2...4).accessibilityIdentifier("todo.title"); TextField("补充一些细节…", text: $description, axis: .vertical).lineLimit(3...6) }
+                Section {
+                    TextField("接下来，想完成什么？", text: $title, axis: .vertical)
+                        .font(.title3.weight(.medium)).lineLimit(2...4).focused($focusedField, equals: .title)
+                        .accessibilityIdentifier("todo.title")
+                    TextField("补充一些细节…", text: $description, axis: .vertical)
+                        .lineLimit(3...6).focused($focusedField, equals: .description)
+                }
                 Section {
                     Picker("清单", selection: $list) { ForEach(workspace.lists.filter { !$0["archived"].bool }) { Text($0["name"].string).tag($0.id) } }
                     Picker("优先级", selection: $priority) { Text("无").tag(0); Text("普通").tag(1); Text("重要").tag(2); Text("紧急").tag(3) }
@@ -96,7 +134,8 @@ struct TodoEditor: View {
                 }
                 if workspace.lists.isEmpty { Text("请先从待办页面创建一个清单。").foregroundStyle(.secondary) }
             }.interactiveDismissDisabled(dirty || saving)
-                .toolbar { ToolbarItem(placement: .keyboard) { Button("完成编辑") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
+                .scrollDismissesKeyboard(.interactively)
+                .modifier(EditorKeyboardControl(id: "todo", editing: focusedField != nil))
                 .alert("放弃未提交的内容？", isPresented: $discard) {
                     Button("继续编辑", role: .cancel) {}
                     Button("放弃", role: .destructive) { dismiss() }

@@ -48,16 +48,34 @@ private enum Failure: Error { case failed(String) }
         catch let error as ClientError { blocked = error == .message("草稿不存在") }
         guard blocked else { throw Failure.failed("Cross-account draft exposed") }
         print("PASS private drafts cannot be read by another signed-in account")
+        let imageID = UUID().uuidString.lowercased()
+        let icon = try Data(contentsOf: URL(fileURLWithPath: "ios/KnowledgeCenter/Assets.xcassets/AppIcon.appiconset/AppIcon.png"))
+        let attachment = try await api.upload("assistant/images/" + imageID, data: icon,
+                                             type: "image/png", filename: "synthetic.png", multipart: false)
+        guard attachment.id == imageID, try await api.imageData(imageID) != nil else {
+            throw Failure.failed("Synthetic draft image missing")
+        }
+        workspace.attachments = [attachment]
+        workspace.imagePreviews[imageID] = icon
+        workspace.draft = "Keep this text"
+        await workspace.removeAttachment(imageID)
+        guard workspace.error == nil, workspace.attachments.isEmpty, workspace.imagePreviews[imageID] == nil,
+              workspace.draft == "Keep this text", try await api.imageData(imageID) == nil else {
+            throw Failure.failed("Removing a draft image did not clear only the selected image")
+        }
+        print("PASS unsent attachment removal, preview cleanup and draft text preservation")
         let beforeTheme = workspace.user!
         await workspace.setAppearance(color: "#2563EB", mode: "dark")
         guard workspace.user?["theme_color"].string.uppercased() == "#2563EB", workspace.user?["theme_mode"].string == "dark" else { throw Failure.failed("Appearance did not synchronize") }
         await workspace.setAppearance(color: beforeTheme["theme_color"].string, mode: beforeTheme["theme_mode"].string)
+        guard workspace.user?["theme_mode"] == beforeTheme["theme_mode"],
+              workspace.user?["theme_color"] == beforeTheme["theme_color"] else { throw Failure.failed("Appearance was not restored") }
         print("PASS account appearance round trip, original synthetic preference restored")
         _ = try await api.command("article_discard_draft", ["draft_id": .string(edit.id), "account_id": account["user_id"],
             "library_id": edit.value["library_id"], "expected_version": edit.value["expected_version"]])
         _ = try await api.command("kb_trash_document", ["document_id": .string(published.id), "expected_hash": afterConflict["content_hash"], "expected_version": afterConflict["lifecycle_version"]])
         // Retain synthetic original in recycle bin; no unrelated records touched.
         try await api.logout(); try await other.logout()
-        print("5 mobile REST integration groups passed on fixed synthetic preview 18066.")
+        print("6 mobile REST integration groups passed on fixed synthetic preview 18066.")
     }
 }

@@ -126,6 +126,28 @@ struct ContractTests {
         try check("demo data is isolated and includes all modules") {
             try require(workspace.isDemo && workspace.documents.count == 3 && workspace.todos.count == 4 && workspace.accounts.count == 1, "Demo modules unavailable")
         }
+        let previewID = UUID().uuidString.lowercased()
+        let image: JSONValue = ["id": .string(previewID)]
+        workspace.attachments = [image]
+        workspace.draft = "Unsent"
+        let beforeRemoval = MockProtocol.captured.count
+        await workspace.removeAttachment(UUID().uuidString)
+        try check("unrelated image cannot be removed from a draft") {
+            try require(workspace.attachments == [image] && workspace.draft == "Unsent", "Draft changed")
+        }
+        await workspace.removeAttachment(previewID)
+        try check("demo attachment removal is local and preserves text") {
+            try require(workspace.attachments.isEmpty && workspace.draft == "Unsent", "Attachment not removed")
+            try require(MockProtocol.captured.count == beforeRemoval, "Demo attempted a remote deletion")
+        }
+        let removal = Workspace(client: api)
+        removal.attachments = [image]
+        removal.draft = "Keep"
+        await removal.removeAttachment(previewID)
+        try check("an unconfirmed image removal keeps the original draft intact") {
+            try require(MockProtocol.captured.last?.httpMethod == "DELETE", "Unexpected mutation")
+            try require(removal.error != nil && removal.attachments == [image] && removal.draft == "Keep", "Ambiguous removal cleared draft")
+        }
         let id = "state-machine-test"
         workspace.runs = [["id": .string(id), "event_seq": 0, "state": "running", "blocks": []]]
         let event: JSONValue = ["seq": 1, "kind": "delta", "payload": ["key": "answer", "type": "text", "delta": "One"]]
@@ -156,6 +178,65 @@ struct ContractTests {
             draftWorkspace.runs = [["id": "usage-run", "usage": [["id": "usage", "input_tokens": 12]]]]
             draftWorkspace.replaceRun(["id": "usage-run", "state": "completed"])
             try require(draftWorkspace.runs[0]["usage"].array.first?["input_tokens"].int == 12, "Snapshot lost usage")
+        }
+        try check("usage distinguishes zero, missing and partially reported counts") {
+            let counts: [JSONValue] = [["total_tokens": 2, "input_tokens": 1, "cache_read_tokens": 0],
+                                       ["total_tokens": 3, "input_tokens": .null, "cache_read_tokens": 0]]
+            try require(AssistantUsage.total(counts, key: "total_tokens") == "5", "Wrong total")
+            try require(AssistantUsage.total(counts, key: "cache_read_tokens") == "0", "Zero hidden")
+            try require(AssistantUsage.total(counts, key: "input_tokens") == "未完整报告", "Partial count treated as a total")
+            try require(AssistantUsage.total(counts, key: "output_tokens") == "未提供", "Missing count treated as zero")
+        }
+        try check("timeline separates intermediate text, streamed calls and final answer") {
+            let run: JSONValue = ["state": "completed", "blocks": [
+                ["kind": "text", "key": "0:text", "text": "intro"],
+                ["kind": "tool", "key": "0:tool:1", "state": "completed", "result": ["items": [[:], [:]], "has_more": true]],
+                ["kind": "tool", "key": "0:tool:2", "state": "failed"],
+                ["kind": "text", "key": "1:text", "text": "answer"]]]
+            let activity = AssistantActivity(run)
+            try require(activity.answer.map { $0["text"].string } == ["answer"], "Duplicated preamble")
+            try require(activity.steps.count == 3 && activity.summary == "2 次工具调用 · 1 次失败", "Failed tool not visible")
+            try require(AssistantActivity.detail(activity.steps[1]) == "返回 2 项，还有更多", "Missing partial flag")
+            try require(AssistantActivity.detail(["state": "completed", "result": ["items": [], "truncated": true]]) == "仅返回部分结果", "Truncated result hidden")
+            try require(AssistantActivity(["blocks": [["kind": "text", "key": "answer"]]]).answer.count == 1, "Legacy answer lost")
+        }
+        try check("approval and unknown results stay outside collapsible traces") {
+            let activity = AssistantActivity(["state": "running", "blocks": [
+                ["kind": "tool", "state": "unknown"], ["kind": "tool", "state": "pending"]]])
+            try require(activity.attention && !activity.live && activity.steps.isEmpty && activity.summary == "结果待核对", "Unsafe grouping")
+            let pending = AssistantActivity(["state": "awaiting_approval"])
+            try require(pending.attention && pending.summary == "等待你的确认", "Approval misclassified")
+            try require(!AssistantActivity(["state": "running"], paused: true).live, "Animating a disconnected run")
+        }
+        try check("partial arguments stay private, progress preserves zero and active labels") {
+            let live = AssistantActivity(["state": "running", "blocks": [
+                ["kind": "tool", "state": "executing", "preview": ["label": "查阅账本"],
+                 "progress": ["message": "已读取", "progress": 0, "total": 7]]]])
+            try require(live.summary == "查阅账本" && AssistantActivity.detail(live.steps[0]) == "已读取 · 0 / 7", "Progress lost")
+            let stream: JSONValue = ["kind": "tool_stream", "text": "test-private-input"]
+            try require(AssistantActivity.title(stream) == "准备工具" && AssistantActivity.detail(stream).isEmpty, "Partial input leaked")
+        }
+        try check("layout adapts to readable width and visual preferences are account-scoped") {
+            let a = AssistantLayout.preferenceKey("one|account")
+            try require(a == AssistantLayout.preferenceKey("one|account") && !a.contains("account"), "Unexpected preference key")
+            try require(a != AssistantLayout.preferenceKey("two|account"), "Different servers share preferences")
+            try require(!AssistantLayout.desk.showsColumn(width: 430, largeText: false), "Phone must use a sheet")
+            try require(AssistantLayout.desk.showsColumn(width: 900, largeText: false), "Tablet did not split")
+            try require(!AssistantLayout.desk.showsColumn(width: 900, largeText: true), "Text would be clipped")
+        }
+        try check("streamed evidence replaces matching metadata and hides stale citation targets") {
+            let id = UUID().uuidString.lowercased()
+            let text = "source [[source:\(id)]]"
+            workspace.runs = [["id": "r", "event_seq": 0, "state": "running"]]
+            for n in 1...2 {
+                workspace.applyEvent(["seq": .number(Double(n)), "kind": "sources", "payload": [
+                    "items": [["id": .string(id), "available": .bool(n == 1)]]]], runID: "r")
+                let sources = workspace.runs[0]["sources"].array
+                try require(sources.count == 1, "Citation duplicated")
+                try require(AssistantReferences.readable(text, sources: sources) == (n == 1 ? "source 〔来源 1〕" : "source 〔来源不可用〕"), "Stale source")
+            }
+            workspace.applyEvent(["seq": 3, "kind": "notice", "payload": ["message": "提示"]], runID: "r")
+            try require(workspace.runs[0]["notice"].string == "提示", "Notice became a reconnect request")
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kc-drafts-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

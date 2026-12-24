@@ -20,11 +20,14 @@ struct KnowledgeView: View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Eyebrow(text: "YOUR GROWING LIBRARY")
-                        Text("好想法，值得留下。").font(.title2.weight(.medium))
-                        HStack { Label("\(workspace.documents.count) 份最近资料", systemImage: "doc.on.doc"); Spacer(); if workspace.isDemo { DemoBadge() } }.font(.caption).foregroundStyle(.secondary)
-                    }.padding(.vertical, 10).listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 14, trailing: 0))
+                    HStack {
+                        Label(search.isEmpty ? "最近的资料" : "搜索结果", systemImage: "doc.on.doc")
+                            .font(.headline)
+                        Text("\(visible.count)").font(.footnote.monospacedDigit()).foregroundStyle(KC.muted)
+                        Spacer()
+                        if workspace.isDemo { DemoBadge() }
+                    }.padding(.vertical, 4).listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
                 if workspace.libraries.count > 1 {
                     Picker("资料库", selection: $library) { Text("全部资料").tag(""); ForEach(workspace.libraries) { Text($0["name"].string).tag($0.id) } }
@@ -36,20 +39,31 @@ struct KnowledgeView: View {
                         .swipeActions { Button("移入回收站", systemImage: "trash", role: .destructive) { pendingTrash = document } }
                 }
                 if visible.isEmpty && !searching {
-                    EmptyState(symbol: "books.vertical", title: search.isEmpty ? "你的知识库，从这里开始" : "没有找到相关资料", message: search.isEmpty ? "写一篇文章，或者上传一份资料。" : "试试其他关键词。")
+                    EmptyState(symbol: "books.vertical", title: search.isEmpty ? "这里还没有资料" : "没有找到相关资料", message: search.isEmpty ? "写一篇文章，或者上传一份资料。" : "试试其他关键词。")
                         .listRowBackground(Color.clear)
                 }
                 if workspace.documents.count >= 100 && search.isEmpty { Text("当前显示最近 100 份资料，使用搜索查找更多内容。").font(.caption).foregroundStyle(.secondary) }
             }
-            .listStyle(.insetGrouped).navigationTitle("知识库")
+            .workspaceList().navigationTitle("知识库")
             .searchable(text: $search, prompt: "搜索文章与想法")
             .task(id: search) {
-                guard !search.isEmpty else { results = []; return }
+                let term = search
+                results = []
+                searching = !term.isEmpty
+                guard searching else { return }
+                defer { if !Task.isCancelled { searching = false } }
                 do {
-                    try await Task.sleep(for: .milliseconds(350)); searching = true; defer { searching = false }
-                    let result = try await workspace.query("kb_search", ["query": .string(search)])
-                    results = result["items"].array.map { var d = $0; d["id"] = d["document_id"]; return d }
-                } catch is CancellationError { } catch { workspace.error = error.localizedDescription }
+                    try await Task.sleep(for: .milliseconds(350))
+                    let result = try await workspace.query("kb_search", ["query": .string(term)])
+                    try Task.checkCancellation()
+                    var seen = Set<String>()
+                    results = result["items"].array.compactMap { hit in
+                        guard let id = hit["document_id"].string.nonempty, seen.insert(id).inserted else { return nil }
+                        var document = hit
+                        document["id"] = .string(id)
+                        return document
+                    }
+                } catch { if !Task.isCancelled { workspace.error = error.localizedDescription } }
             }
             .refreshable { await workspace.refresh() }
             .toolbar {
@@ -102,17 +116,19 @@ func lifecycle(_ doc: JSONValue) -> JSONValue {
 }
 
 struct DocumentRow: View {
+    @Environment(Workspace.self) private var workspace
     let document: JSONValue
+    var inset: CGFloat = 14
     var body: some View {
         HStack(spacing: 14) {
             SymbolTile(symbol: document["source_path"].string.lowercased().hasSuffix("pdf") ? "doc.richtext" : "doc.text")
             VStack(alignment: .leading, spacing: 7) {
                 Text(document["title"].string).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                Text(document["text"].string.nonempty ?? Display.timestamp(document["updated_at"].string))
+                Text(document["text"].string.nonempty ?? Display.timestamp(document["updated_at"].string, timezone: workspace.timezone))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-        }.padding(.horizontal, 16).padding(.vertical, 14)
+        }.padding(.horizontal, inset).padding(.vertical, 11).contentShape(Rectangle())
     }
 }
 
@@ -126,7 +142,6 @@ struct DocumentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Eyebrow(text: "KNOWLEDGE · PERSONAL LIBRARY")
                 Text(document["title"].string).font(.title.weight(.semibold)).tracking(-0.8)
                 Label(Display.timestamp(document["updated_at"].string, timezone: workspace.timezone), systemImage: "clock").font(.caption).foregroundStyle(.secondary)
                 Divider()
@@ -174,13 +189,15 @@ struct ArticleEditor: View {
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
     @State private var imageData: String?
-    @FocusState private var textFocused: Bool
+    private enum Field { case title, body }
+    @FocusState private var focusedField: Field?
     var body: some View {
         NavigationStack {
             Group {
                 if let draft {
                     VStack(alignment: .leading, spacing: 10) {
                         TextField("文章标题", text: binding(draft, "title")).font(.title2.weight(.semibold))
+                            .focused($focusedField, equals: .title).submitLabel(.done).onSubmit(hideKeyboard)
                             .padding(.horizontal, 20).accessibilityIdentifier("article.title")
                         HStack(alignment: .top) {
                             Text(draft.status).font(.caption).foregroundStyle(draft.syncError ? Color.orange : .secondary)
@@ -202,7 +219,7 @@ struct ArticleEditor: View {
                                 onImage: { showPhotos = true })
                                 .padding(.horizontal, 18)
                         } else {
-                            TextEditor(text: binding(draft, "body")).font(.body).focused($textFocused)
+                            TextEditor(text: binding(draft, "body")).font(.body).focused($focusedField, equals: .body)
                                 .padding(.horizontal, 14).accessibilityIdentifier("article.body")
                         }
                     }.padding(.top, 12).disabled(draft.publishing)
@@ -219,8 +236,8 @@ struct ArticleEditor: View {
                         .disabled(draft == nil || draft?.publishing == true || draft?.value["title"].string.trimmingCharacters(in: .whitespaces).isEmpty == true || draft?.value["body"].string.isEmpty == true || (draft?.pendingImages ?? 0) > 0)
                         .accessibilityIdentifier("article.save")
                 }
-                ToolbarItem(placement: .keyboard) { Button("完成编辑") { hideKeyboard() } }
             }
+            .modifier(EditorKeyboardControl(id: "article", editing: focusedField != nil))
             .interactiveDismissDisabled()
             .confirmationDialog("发布这份草稿？", isPresented: $confirmPublish, titleVisibility: .visible) {
                 Button("确认发布") { Task { if await draft?.publish() == true { dismiss() } } }
@@ -245,7 +262,7 @@ struct ArticleEditor: View {
     private func binding(_ draft: ArticleDraftSession, _ key: String) -> Binding<String> {
         Binding(get: { draft.value[key].string }, set: { draft.change(key, .string($0)) })
     }
-    private func hideKeyboard() { textFocused = false; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+    private func hideKeyboard() { focusedField = nil; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
     private func close() { hideKeyboard(); Task { if await draft?.close() == true { dismiss() } } }
 }
 

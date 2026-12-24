@@ -1,31 +1,43 @@
 package cn.tabll.knowledgecenter.ui
 
+import android.content.ClipData
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.*
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -33,16 +45,17 @@ import androidx.compose.ui.window.DialogProperties
 import cn.tabll.knowledgecenter.core.*
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AssistantScreen(w: Workspace) {
+fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> Unit) {
     val a = w.assistant
     val list = rememberLazyListState()
-    var options by remember { mutableStateOf(false) }
-    var source by remember { mutableStateOf<Obj?>(null) }
+    var source by remember(a.conversation) { mutableStateOf<Obj?>(null) }
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val uiScope = rememberCoroutineScope()
@@ -72,13 +85,8 @@ fun AssistantScreen(w: Workspace) {
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null && photoTicket == a.ticket)
-                w.task {
-                    val ticket = a.ticket
-                    val data = withContext(Dispatchers.IO) { boundedImage(context, uri) }
-                    if (ticket != a.ticket) return@task
-                    val image =
-                        w.api.upload("assistant/images/${UUID.randomUUID()}", data, "image/jpeg")
-                    if (ticket == a.ticket) a.images = a.images + image
+                a.addImage(photoTicket) {
+                    withContext(Dispatchers.IO) { boundedImage(context, uri) }
                 }
         }
     val last = a.runs.lastOrNull()
@@ -91,12 +99,12 @@ fun AssistantScreen(w: Workspace) {
     // Observe measured height too: Markdown/WebView grows after the SSE event has been applied.
     LaunchedEffect(a.conversation) {
         snapshotFlow {
-                Triple(
-                    list.layoutInfo.totalItemsCount,
-                    list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0,
-                    list.canScrollForward,
-                )
-            }
+            Triple(
+                list.layoutInfo.totalItemsCount,
+                list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0,
+                list.canScrollForward,
+            )
+        }
             .collect { (count, _, forward) ->
                 if (followLatest && forward && count > 0 && !list.isScrollInProgress)
                     list.scrollToItem(count - 1)
@@ -106,227 +114,341 @@ fun AssistantScreen(w: Workspace) {
         if (followLatest && list.layoutInfo.totalItemsCount > 0 && !list.isScrollInProgress)
             list.scrollToItem(list.layoutInfo.totalItemsCount - 1)
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        if (a.runs.isEmpty())
-            Column(
-                Modifier.weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(28.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    null,
-                    Modifier.size(38.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(20.dp))
-                Text("今天，想梳理些什么？", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                Caption("从你的资料出发，把想法整理成清晰的答案与行动。")
-                Spacer(Modifier.height(30.dp))
-                listOf("帮我梳理资料中的重点", "根据资料整理一份成果文档", "创建一个新的待办清单").forEach { prompt ->
-                    OutlinedCard(
-                        onClick = { a.draft = prompt },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        colors =
-                            CardDefaults.outlinedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                    ) {
-                        Row(
-                            Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(prompt, Modifier.weight(1f), fontSize = 14.sp)
-                            Icon(Icons.Outlined.NorthWest, null, Modifier.size(17.dp))
-                        }
-                    }
+    val look = LocalLook.current
+    val settings = LocalLookSettings.current
+    var showMotion by remember { mutableStateOf(false) }
+    var showInspector by remember(a.conversation) { mutableStateOf(false) }
+    var inspectedId by remember(a.conversation, last?.id) { mutableStateOf<String?>(null) }
+    val inspected = a.runs.firstOrNull { it.id == inspectedId } ?: last
+    val promptFocus = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+    val openSource: (String) -> Unit = { id ->
+        val ticket = a.ticket
+        if (runCatching { UUID.fromString(id) }.isSuccess) {
+            followLatest = false
+            w.task {
+                val excerpt = w.api.call("assistant/sources/$id")
+                if (ticket == a.ticket && excerpt.id == id && excerpt.bool("available")) {
+                    source = excerpt
                 }
-                if (w.synthetic) {
-                    Spacer(Modifier.height(20.dp))
-                    Caption("合成预览 · 回答、识别与工具演示均使用测试数据")
-                }
-            }
-        else
-            LazyColumn(
-                Modifier.weight(1f)
-                    .fillMaxWidth()
-                    .nestedScroll(scrollControl)
-                    .testTag("assistant.messages"),
-                state = list,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(28.dp),
-            ) {
-                if (a.runsMore)
-                    item {
-                        TextButton(
-                            onClick = {
-                                followLatest = false
-                                a.older()
-                            },
-                            enabled = w.busy == 0,
-                        ) {
-                            Text("查看更早的消息")
-                        }
-                    }
-                items(a.runs, key = { it.id }) { run ->
-                    RunView(w, run) { id ->
-                        w.task { source = w.api.call("assistant/sources/$id") }
-                    }
-                }
-                if (a.artifacts.isNotEmpty()) item { ArtifactsPanel(w) }
-                item(key = "latest") { Spacer(Modifier.height(1.dp)) }
-            }
-        if (!followLatest && a.runs.isNotEmpty()) {
-            FilledTonalButton(
-                onClick = {
-                    followLatest = true
-                    uiScope.launch {
-                        list.animateScrollToItem(
-                            (list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                        )
-                    }
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("assistant.latest"),
-            ) {
-                Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("回到最新")
-            }
-        }
-        a.streamNotice?.let {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { a.active?.let { a.resume(it.id) } }) { Text("继续接收") }
-            }
-        }
-        Surface(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                if (a.images.isNotEmpty())
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        a.images.forEach { image ->
-                            Box {
-                                PrivateImage(w, image.id, Modifier.size(64.dp))
-                                IconButton(
-                                    onClick = {
-                                        a.removeImage(image.id)
-                                    },
-                                    modifier = Modifier.align(Alignment.TopEnd).size(48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Close, "移除图片", Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                TextField(
-                    value = a.draft,
-                    enabled = !a.sending,
-                    onValueChange = { a.draft = it },
-                    placeholder = {
-                        Text(
-                            if (a.models.isEmpty()) "等待管理员配置模型" else "向助手提问，或分享一个想法…",
-                            fontSize = 15.sp,
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 160.dp),
-                    maxLines = 6,
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedIndicatorColor =
-                                androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                )
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            photoTicket = a.ticket
-                            picker.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
-                            )
-                        },
-                        enabled =
-                            a.model.bool("supports_images") &&
-                                a.images.size < 4 &&
-                                !a.sending &&
-                                a.active == null,
-                    ) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, "添加图片")
-                    }
-                    IconButton(onClick = { options = true }) {
-                        Icon(Icons.Outlined.Tune, "模型与工具设置")
-                    }
-                    Text(
-                        a.model.str("name").ifBlank { "选择模型" }.removePrefix("Synthetic · "),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier.weight(1f)
-                                .heightIn(min = 48.dp)
-                                .wrapContentHeight()
-                                .clickable { options = true },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    IconButton(
-                        onClick = {
-                            focus.clearFocus()
-                            w.speech.open()
-                        },
-                        enabled = !a.sending && a.active == null,
-                    ) {
-                        Icon(Icons.Outlined.Mic, "语音输入")
-                    }
-                    FilledIconButton(
-                        onClick = {
-                            focus.clearFocus()
-                            followLatest = true
-                            if (a.active != null) a.stop() else a.send()
-                        },
-                        enabled =
-                            a.active != null ||
-                                (!a.sending &&
-                                    characters <= 16000 &&
-                                    (a.images.isEmpty() || a.model.bool("supports_images")) &&
-                                    a.modelId.isNotEmpty() &&
-                                    (a.draft.isNotBlank() || a.images.isNotEmpty())),
-                    ) {
-                        Icon(
-                            if (a.active != null) Icons.Outlined.Stop
-                            else Icons.Outlined.ArrowUpward,
-                            if (a.active != null) "停止生成" else "发送消息",
-                        )
-                    }
-                }
-                if (characters >= 14000)
-                    Text(
-                        "$characters / 16000 字符",
-                        style = MaterialTheme.typography.labelSmall,
-                        color =
-                            if (characters > 16000) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
             }
         }
     }
-    if (options) AssistantOptions(w) { options = false }
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val short = maxHeight < 255.dp
+        val compactInput = maxHeight < 156.dp || (short && a.images.isNotEmpty())
+        val wide = !short && look.layout.showsColumn(maxWidth.value, LocalDensity.current.fontScale)
+        // Use the full workspace width before capping the column, not 41% of the cap.
+        val inspectorWidth = minOf(maxWidth * 0.41f, 420.dp)
+        LaunchedEffect(wide) { if (wide) showInspector = false }
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier.widthIn(max = if (look.layout == ChatLayout.Quiet) 620.dp else 740.dp)
+                        .fillMaxSize()
+                ) {
+                    if (a.runs.isEmpty())
+                        Welcome(w, Modifier.weight(1f)) { prompt ->
+                            val next = if (a.draft.isEmpty()) prompt else a.draft + "\n" + prompt
+                            if (!a.sending && next.codePointCount(0, next.length) <= 16000) {
+                                a.draft = next
+                                promptFocus.requestFocus()
+                            }
+                        }
+                    else
+                        LazyColumn(
+                            Modifier.weight(1f)
+                                .fillMaxWidth()
+                                .nestedScroll(scrollControl)
+                                .testTag("assistant.messages"),
+                            state = list,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(28.dp),
+                        ) {
+                            if (a.runsMore)
+                                item {
+                                    TextButton(
+                                        onClick = {
+                                            followLatest = false
+                                            a.older()
+                                        },
+                                        enabled = w.busy == 0,
+                                    ) {
+                                        Text("查看更早的消息")
+                                    }
+                                }
+                            items(a.runs, key = { it.id }) { run ->
+                                RunView(
+                                    w,
+                                    run,
+                                    source = openSource,
+                                    onRead = { followLatest = false },
+                                    inspect = {
+                                        inspectedId = run.id
+                                        if (!wide) {
+                                            focus.clearFocus()
+                                            showInspector = true
+                                        }
+                                    },
+                                )
+                            }
+                            if (a.artifacts.isNotEmpty()) item { ArtifactsPanel(w) }
+                            item(key = "latest") { Spacer(Modifier.height(1.dp)) }
+                        }
+                    if (!followLatest && list.canScrollForward && a.runs.isNotEmpty() && !short) {
+                        FilledTonalButton(
+                            onClick = {
+                                followLatest = true
+                                uiScope.launch {
+                                    val bottom =
+                                        (list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                                    if (look.reduced) list.scrollToItem(bottom)
+                                    else list.animateScrollToItem(bottom)
+                                }
+                            },
+                            modifier =
+                                Modifier.align(Alignment.CenterHorizontally)
+                                    .testTag("assistant.latest"),
+                        ) {
+                            Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("回到最新")
+                        }
+                    }
+                    if (!compactInput)
+                        a.streamNotice?.let {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    it,
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                TextButton(onClick = { a.active?.let { a.resume(it.id) } }) {
+                                    Text("继续接收")
+                                }
+                            }
+                        }
+                    val submit: @Composable () -> Unit = {
+                        FilledIconButton(
+                            modifier = Modifier.size(48.dp),
+                            onClick = {
+                                focus.clearFocus()
+                                followLatest = true
+                                if (a.active != null) a.stop() else a.send()
+                            },
+                            enabled =
+                                a.active != null ||
+                                    (!a.sending &&
+                                        !a.changingAttachments &&
+                                        characters <= 16000 &&
+                                        (a.images.isEmpty() || a.model.bool("supports_images")) &&
+                                        a.modelId.isNotEmpty() &&
+                                        (a.draft.isNotBlank() || a.images.isNotEmpty())),
+                        ) {
+                            Icon(
+                                if (a.active != null) Icons.Outlined.Stop
+                                else Icons.Outlined.ArrowUpward,
+                                if (a.active != null) "停止生成" else "发送消息",
+                            )
+                        }
+                    }
+                    val outline by
+                        animateColorAsState(
+                            if (fieldFocused) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
+                            tween(if (look.reduced) 0 else 170),
+                            label = "输入框焦点",
+                        )
+                    Surface(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = if (short) 2.dp else 8.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        shadowElevation = 1.dp,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, outline),
+                    ) {
+                        Column(
+                            Modifier.padding(
+                                horizontal = 6.dp,
+                                vertical = if (short) 0.dp else 5.dp,
+                            )
+                        ) {
+                            if (a.images.isNotEmpty() && !compactInput)
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    a.images.forEach { image ->
+                                        Box {
+                                            PrivateImage(w, image.id, Modifier.size(64.dp))
+                                            IconButton(
+                                                onClick = {
+                                                    a.removeImage(image.id)
+                                                },
+                                                enabled = !a.sending && !a.changingAttachments,
+                                                modifier =
+                                                    Modifier.align(Alignment.TopEnd).size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Close,
+                                                    "移除图片",
+                                                    Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            // Keep the input mounted through IME changes. Send moves beside it
+                            // when there is no room for a second row.
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (compactInput && a.images.isNotEmpty()) {
+                                    TextButton(onClick = { focus.clearFocus() }) {
+                                        Text("${a.images.size} 张图片")
+                                    }
+                                }
+                                TextField(
+                                    value = a.draft,
+                                    enabled = !a.sending,
+                                    onValueChange = { a.draft = it },
+                                    placeholder = {
+                                        Text(
+                                            if (a.models.isEmpty()) "等待管理员配置模型" else "发消息给 Trove…",
+                                            fontSize = 15.sp,
+                                        )
+                                    },
+                                    modifier =
+                                        Modifier.weight(1f)
+                                            .focusRequester(promptFocus)
+                                            .onFocusChanged { fieldFocused = it.isFocused }
+                                            .testTag("assistant.prompt")
+                                            .heightIn(max = if (short) 58.dp else 136.dp),
+                                    maxLines = if (short) 1 else 4,
+                                    colors =
+                                        TextFieldDefaults.colors(
+                                            focusedContainerColor =
+                                                MaterialTheme.colorScheme.surface,
+                                            unfocusedContainerColor =
+                                                MaterialTheme.colorScheme.surface,
+                                            focusedIndicatorColor =
+                                                androidx.compose.ui.graphics.Color.Transparent,
+                                            unfocusedIndicatorColor =
+                                                androidx.compose.ui.graphics.Color.Transparent,
+                                        ),
+                                )
+                                if (compactInput) {
+                                    if (characters >= 14000) Caption("$characters / 16000")
+                                    submit()
+                                }
+                            }
+                            if (!compactInput)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            photoTicket = a.ticket
+                                            picker.launch(
+                                                PickVisualMediaRequest(
+                                                    ActivityResultContracts.PickVisualMedia
+                                                        .ImageOnly
+                                                )
+                                            )
+                                        },
+                                        enabled =
+                                            a.model.bool("supports_images") &&
+                                                a.images.size < 4 &&
+                                                !a.changingAttachments &&
+                                                !a.sending &&
+                                                a.active == null,
+                                    ) {
+                                        Icon(Icons.Outlined.AddPhotoAlternate, "添加图片")
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            focus.clearFocus()
+                                            changeOptions(true)
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.Tune, "模型与工具设置")
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            focus.clearFocus()
+                                            showMotion = true
+                                        },
+                                        modifier =
+                                            Modifier.testTag("assistant.motion").semantics {
+                                                contentDescription = "选择思考动效"
+                                            },
+                                    ) {
+                                        MotionMark(size = 21.dp)
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = {
+                                            focus.clearFocus()
+                                            w.speech.open()
+                                        },
+                                        enabled = !a.sending && a.active == null,
+                                    ) {
+                                        Icon(Icons.Outlined.Mic, "语音输入")
+                                    }
+                                    submit()
+                                }
+                            if (characters >= 14000 && !compactInput)
+                                Text(
+                                    "$characters / 16000 字符",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color =
+                                        if (characters > 16000) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                        }
+                    }
+                }
+            }
+            if (wide) {
+                VerticalDivider()
+                Surface(
+                    Modifier.width(inspectorWidth).fillMaxHeight().testTag("inspector.column"),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    key(inspected?.id) {
+                        TurnInspector(inspected, a.streamNotice != null, openSource)
+                    }
+                }
+            }
+        }
+    }
+    if (showMotion) MotionSheet(settings) { showMotion = false }
+    if (showInspector) {
+        ModalBottomSheet(
+            onDismissRequest = { showInspector = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Box(Modifier.weight(1f, fill = false)) {
+                TurnInspector(inspected, a.streamNotice != null) { id ->
+                    showInspector = false
+                    openSource(id)
+                }
+            }
+            TextButton(
+                onClick = { showInspector = false },
+                modifier = Modifier.testTag("inspector.done").fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("完成")
+            }
+        }
+    }
+    if (options) AssistantOptions(w) { changeOptions(false) }
     source?.let { value ->
         AlertDialog(
             onDismissRequest = { source = null },
@@ -339,6 +461,60 @@ fun AssistantScreen(w: Workspace) {
             },
             confirmButton = { TextButton(onClick = { source = null }) { Text("关闭") } },
         )
+    }
+}
+
+@Composable
+private fun Welcome(w: Workspace, modifier: Modifier, choose: (String) -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 24.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MotionMark(size = 30.dp)
+            Text("Trove", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            if (w.synthetic) Caption("合成预览")
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("今天想处理什么？", fontSize = 27.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(20.dp))
+        listOf(
+                Triple(Icons.Outlined.Description, "整理最近的设计笔记", "帮我整理最近的设计笔记，提炼要点和下一步行动。"),
+                Triple(Icons.Outlined.Checklist, "安排今天的待办", "请查看我的待办，按优先级安排今天的计划。"),
+                Triple(Icons.Outlined.BarChart, "回顾本月收支", "按账本和币种分别总结本月收支，列出值得注意的变化。"),
+            )
+            .forEachIndexed { index, (icon, title, prompt) ->
+                if (index > 0) HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 57.dp)
+                        .clickable(enabled = !w.assistant.sending) { choose(prompt) }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(icon, null, Modifier.size(21.dp), accent)
+                    Text(
+                        title,
+                        Modifier.weight(1f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Icon(
+                        Icons.Outlined.NorthWest,
+                        null,
+                        Modifier.size(16.dp),
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        if (w.assistant.models.isEmpty() && w.busy == 0) Caption("管理员配置模型后即可开始对话。")
     }
 }
 
@@ -366,10 +542,25 @@ fun PrivateImage(w: Workspace, id: String, modifier: Modifier) {
 }
 
 @Composable
-private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
-    val clipboard = LocalClipboardManager.current
+private fun RunView(
+    w: Workspace,
+    run: Obj,
+    source: (String) -> Unit,
+    onRead: () -> Unit,
+    inspect: () -> Unit,
+) {
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     var usage by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    val paused = w.assistant.streamNotice != null
+    val activity = remember(run, paused) { describeActivity(run, paused) }
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -380,7 +571,10 @@ private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
             ) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                     if (run.items("images").isNotEmpty())
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             run.items("images").forEach {
                                 PrivateImage(w, it.id, Modifier.size(58.dp))
                             }
@@ -390,38 +584,22 @@ private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
-        val work = run.items("blocks").filter { it.str("kind") != "text" }
-        if (work.isNotEmpty()) {
-            TextButton(onClick = { details = !details }, contentPadding = PaddingValues(0.dp)) {
-                Icon(Icons.Outlined.Troubleshoot, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (run.str("state") in listOf("queued", "running")) "正在处理 · ${work.size} 项过程"
-                    else "思考与工具过程 · ${work.size} 项",
-                    fontSize = 13.sp,
-                )
-                Icon(if (details) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
-            }
-            work.forEach { block ->
-                if (block.str("state") == "pending" || details) {
-                    if (block.str("kind") == "tool") ToolCard(w, block)
-                    else {
-                        Caption(if (block.str("kind") == "reasoning") "思考摘要" else "工具参数")
-                        Text(
-                            block.str("text"),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        )
-                    }
-                }
+        if (run.str("created_at").isNotBlank()) {
+            Text(
+                timestamp(run.str("created_at"), w.timezone).take(16),
+                Modifier.align(Alignment.End).padding(top = 7.dp),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(13.dp))
+        ActivityTrace(activity, onRead = onRead, inspect = inspect)
+        activity.attention.forEach { block ->
+            key(block.id.ifBlank { block.str("key") }) {
+                ToolCard(w, block, onRead)
             }
         }
-        val text =
-            run.items("blocks")
-                .filter { it.str("kind") == "text" }
-                .joinToString("\n\n") { it.str("text") }
+        val text = activity.answer
         if (text.isNotEmpty())
             ContentView(
                 w,
@@ -433,130 +611,289 @@ private fun RunView(w: Workspace, run: Obj, source: (String) -> Unit) {
                         openBrowser(context, href)
                 },
             )
-        else if (run.str("state") in listOf("queued", "running")) {
-            Row(
-                Modifier.padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        val sources = run.items("sources")
+        val artifacts = run.items("artifacts")
+        if (sources.isNotEmpty() || artifacts.isNotEmpty()) {
+            TextButton(
+                onClick = {
+                    onRead()
+                    inspect()
+                }
             ) {
-                CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Caption("正在组织回答…")
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    buildList {
+                            if (sources.isNotEmpty()) add("${sources.size} 个来源")
+                            if (artifacts.isNotEmpty()) add("${artifacts.size} 份成果")
+                        }
+                        .joinToString(" · ")
+                )
             }
         }
+        if (run.str("notice").isNotEmpty()) Caption(run.str("notice"))
         if (run.str("error").isNotEmpty())
             Text(run.str("error"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-        FlowRow(verticalArrangement = Arrangement.Center) {
-            val model = run.child("model")
-            val modelName = model.str("name").ifBlank { model.str("model") }.take(22)
-            Caption(
-                listOf(modelName, stateName(run.str("state")))
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-            )
-            IconButton(
-                onClick = { clipboard.setText(AnnotatedString(text)) },
-                enabled = text.isNotEmpty(),
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Outlined.ContentCopy, "复制回复", Modifier.size(16.dp))
-            }
-            Box {
-                IconButton(onClick = { usage = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.DataUsage, "Token 用量", Modifier.size(16.dp))
-                }
-                DropdownMenu(usage, { usage = false }) {
-                    val all = w.assistant.runs.flatMap { it.items("usage") }
-                    listOf(
-                            "input_tokens" to "输入",
-                            "output_tokens" to "输出",
-                            "cache_read_tokens" to "缓存读取",
-                            "cache_write_tokens" to "缓存写入",
-                            "reasoning_tokens" to "思考",
-                            "total_tokens" to "合计",
+        if (!activity.live && (text.isNotBlank() || run.items("usage").isNotEmpty()))
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                val model = run.child("model")
+                val modelName = model.str("name").ifBlank { model.str("model") }.take(22)
+                Caption(
+                    listOf(modelName, toolStateLabel(run.str("state")))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                )
+                if (text.isNotBlank())
+                    IconButton(
+                        onClick = {
+                            clipboardScope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(ClipData.newPlainText("TroveDeck", text))
+                                )
+                                copied = true
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            if (copied) "已复制" else "复制回复",
+                            Modifier.size(18.dp),
+                            tint =
+                                if (copied) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        .forEach { (key, label) ->
-                            val complete =
-                                all.isNotEmpty() &&
-                                    all.all { it[key] != null && it[key] != JsonNull }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "$label    ${if(complete)all.sumOf{it.long(key)}.toString() else "未完整报告"}"
-                                    )
+                    }
+                if (run.items("usage").isNotEmpty())
+                    Box {
+                        IconButton(onClick = { usage = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Outlined.DataUsage, "Token 用量", Modifier.size(16.dp))
+                        }
+                        DropdownMenu(usage, { usage = false }) {
+                            val all = w.assistant.runs.flatMap { it.items("usage") }
+                            listOf(
+                                    "input_tokens" to "输入",
+                                    "output_tokens" to "输出",
+                                    "cache_read_tokens" to "缓存读取",
+                                    "cache_write_tokens" to "缓存写入",
+                                    "reasoning_tokens" to "思考",
+                                    "total_tokens" to "合计",
+                                )
+                                .forEach { (key, label) ->
+                                    Row(
+                                        Modifier.width(248.dp)
+                                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                                            .semantics(mergeDescendants = true) {},
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text(
+                                            label,
+                                            Modifier.weight(1f),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(usageTotal(all, key), fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            Text(
+                                when {
+                                    all.any { !it.bool("complete") } -> "部分用量未完整返回，以供应商账单为准。"
+                                    w.assistant.runsMore -> "仅统计已加载的消息，可继续加载更早的消息。"
+                                    else -> "缓存与思考用量不重复计入合计。"
                                 },
-                                onClick = {},
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier =
+                                    Modifier.width(248.dp)
+                                        .padding(horizontal = 18.dp, vertical = 10.dp),
                             )
                         }
-                    Text(
-                        if (w.assistant.runsMore) "已加载消息合计；可加载更早消息继续汇总" else "本次对话合计；缓存与思考不重复相加",
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
+                    }
             }
-        }
     }
 }
 
-private fun stateName(state: String) =
-    mapOf(
-        "queued" to "排队中",
-        "running" to "生成中",
-        "awaiting_approval" to "等待审批",
-        "completed" to "已完成",
-        "failed" to "未完成",
-        "canceled" to "已停止",
-    )[state] ?: state
-
 @Composable
-private fun ToolCard(w: Workspace, value: Obj) {
-    OutlinedCard(
+private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
+    val preview = value.child("preview")
+    val pending = value.str("state") == "pending"
+    val destructive = value.str("name") in listOf("kb_purge_document", "kb_purge_documents")
+    val diff = preview.child("diff")
+    val changes = diff.items("blocks").filterNot { it.str("kind") == "equal" }
+    val titles = diff.child("title")
+    val renamed = titles.str("before") != titles.str("after")
+    val colors = MaterialTheme.colorScheme
+    var showArguments by remember(value.id) { mutableStateOf(false) }
+    var showChanges by remember(value.id) { mutableStateOf(false) }
+    Surface(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        colors =
-            CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        color = colors.primaryContainer.copy(alpha = .48f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = .16f)),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
                 Icon(
-                    Icons.Outlined.BuildCircle,
+                    if (pending) Icons.Outlined.PanTool else Icons.Outlined.WarningAmber,
                     null,
-                    Modifier.size(19.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                    Modifier.size(20.dp),
+                    tint = if (pending) colors.primary else colors.error,
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(value.str("name"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (pending) "需要你的审批" else "操作结果待核对",
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (pending) colors.onSurface else colors.error,
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Caption(value.child("preview").str("summary").ifBlank { value.str("state") })
-            Text(
-                value["arguments"]?.toString().orEmpty(),
-                fontSize = 12.sp,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            if (value.str("state") == "pending")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(activityTitle(value), fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            val summary = preview.str("summary")
+            if (summary.isNotBlank() && summary != activityTitle(value)) Caption(summary)
+            preview.items("targets").forEach { target ->
+                Text("• " + target.str("title").ifBlank { target.id }, fontSize = 14.sp)
+            }
+            val risk = preview.str("risk")
+            if (!pending || risk.isNotBlank())
+                Text(
+                    if (pending) risk else "操作可能已生效。请先核对实际记录，避免重复执行。",
+                    color = if (destructive || !pending) colors.error else colors.tertiary,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                )
+            if (renamed || changes.isNotEmpty() || diff.bool("images_changed")) {
+                TextButton(
+                    onClick = {
+                        onRead()
+                        showChanges = !showChanges
+                    }
+                ) {
+                    Text(if (showChanges) "收起修改差异" else "查看修改差异")
+                }
+                if (showChanges) {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (renamed) Text(titles.str("before") + " → " + titles.str("after"))
+                            if (diff.bool("images_changed")) Caption("图片也有变化，请核对原文。")
+                            ChangeLines(changes)
+                        }
+                    }
+                }
+            }
+            if (value["arguments"] != null && value["arguments"] != JsonNull) {
+                TextButton(
+                    onClick = {
+                        onRead()
+                        showArguments = !showArguments
+                    }
+                ) {
+                    Text(if (showArguments) "收起具体操作" else "查看具体操作")
+                }
+                if (showArguments)
+                    SelectionContainer {
+                        Text(
+                            value["arguments"].toString(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+            }
+            if (pending) {
+                val expires = value.str("approval_expires_at")
+                if (expires.isNotBlank()) Caption("本次授权有效至 " + timestamp(expires, w.timezone))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     OutlinedButton(
                         onClick = { w.assistant.approve(value, false) },
                         enabled = w.busy == 0,
                     ) {
                         Text("拒绝")
                     }
-                    Button(onClick = { w.assistant.approve(value, true) }, enabled = w.busy == 0) {
-                        Text("允许本次操作")
+                    Button(
+                        onClick = { w.assistant.approve(value, true) },
+                        enabled = w.busy == 0,
+                        colors =
+                            if (destructive)
+                                ButtonDefaults.buttonColors(containerColor = colors.error)
+                            else ButtonDefaults.buttonColors(),
+                    ) {
+                        Text(if (destructive) "允许彻底删除" else "允许本次操作")
                     }
                 }
+            }
         }
     }
 }
 
 @Composable
+private fun ChangeLines(changes: List<Obj>) {
+    changes.forEach { block ->
+        block.strings("before").forEach {
+            Text("− $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
+        block.strings("after").forEach {
+            Text("+ $it", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        }
+    }
+}
+
+internal fun effortLabel(value: String) =
+    when (value) {
+        "default" -> "模型默认"
+        "none" -> "关闭思考"
+        "minimal" -> "最少"
+        "low" -> "低"
+        "medium" -> "中"
+        "high" -> "高"
+        "xhigh" -> "更高"
+        "max" -> "最高"
+        else -> value
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
     val a = w.assistant
-    AlertDialog(
+    val settings = LocalLookSettings.current
+    val layout = LocalLook.current.layout
+    ModalBottomSheet(
         onDismissRequest = dismiss,
-        title = { Text("对话设置") },
-        text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "对话设置",
+                    Modifier.weight(1f),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 20.sp,
+                )
+                TextButton(onClick = dismiss, modifier = Modifier.testTag("options.done")) {
+                    Text("完成")
+                }
+            }
+            Column(
+                Modifier.weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp)
+            ) {
+                SectionLabel("对话布局")
+                LookSegments(ChatLayout.entries.map { it.title }, layout.ordinal) { index ->
+                    settings.change(settings.value.copy(layout = ChatLayout.entries[index]))
+                }
+                Spacer(Modifier.height(8.dp))
+                Caption(
+                    when (layout) {
+                        ChatLayout.Flow -> "工具进度随回复展开，完成后自动收起。"
+                        ChatLayout.Desk -> "点进度查看本轮详情，宽屏可在右侧核对。"
+                        ChatLayout.Quiet -> "优先阅读正文，工具过程按需展开。"
+                    }
+                )
+                SectionLabel("模型")
                 Caption("模型由管理员统一配置")
                 Choice(
                     "选择模型",
@@ -574,17 +911,7 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                     a.model
                         .strings("reasoning_options")
                         .ifEmpty { listOf("default") }
-                        .map {
-                            it to
-                                (mapOf(
-                                    "default" to "模型默认",
-                                    "none" to "关闭",
-                                    "low" to "低",
-                                    "medium" to "中",
-                                    "high" to "高",
-                                    "max" to "最高",
-                                )[it] ?: it)
-                        },
+                        .map { it to effortLabel(it) },
                     { a.reasoning = it },
                 )
                 SectionLabel("工具范围")
@@ -630,9 +957,8 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                 )
                 Caption("写入和外发操作仍需逐次审批。仅阅读文档不会提供给助手。")
             }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text("完成") } },
-    )
+        }
+    }
 }
 
 @Composable
@@ -795,7 +1121,7 @@ private fun ArtifactsPanel(w: Workspace) {
                     }
                 }
             ) {
-                Icon(Icons.Outlined.Assignment, null, Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.Assignment, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(value.str("title"))
             }
@@ -819,26 +1145,11 @@ private fun ArtifactsPanel(w: Workspace) {
                         )
                         if (value.child("diff").items("blocks").isNotEmpty()) {
                             SectionLabel("与当前文档的差异")
-                            value
-                                .child("diff")
-                                .items("blocks")
-                                .filter { it.str("kind") != "equal" }
-                                .forEach { block ->
-                                    block.strings("before").forEach {
-                                        Text(
-                                            "− $it",
-                                            color = MaterialTheme.colorScheme.error,
-                                            fontSize = 13.sp,
-                                        )
-                                    }
-                                    block.strings("after").forEach {
-                                        Text(
-                                            "+ $it",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 13.sp,
-                                        )
-                                    }
+                            ChangeLines(
+                                value.child("diff").items("blocks").filterNot {
+                                    it.str("kind") == "equal"
                                 }
+                            )
                         }
                     } else
                         payload.items().forEachIndexed { index, item ->

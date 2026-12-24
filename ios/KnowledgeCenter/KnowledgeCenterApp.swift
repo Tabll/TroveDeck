@@ -52,12 +52,11 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 34) {
-                    HStack(spacing: 12) { Emblem(); Text("TroveDeck").font(.headline) }.padding(.top, 36)
-                    VStack(alignment: .leading, spacing: 18) {
-                        Eyebrow(text: "YOUR PERSONAL WORKSPACE")
-                        Text("知识与生活，\n自有章法。").font(.largeTitle.weight(.semibold)).tracking(-1).fixedSize(horizontal: false, vertical: true)
-                        Text("收藏每一个好想法，\n照顾每一件重要的小事。").font(.title3).foregroundStyle(.secondary).lineSpacing(5)
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack(spacing: 10) { Emblem(size: 35); Text("TroveDeck").font(.headline) }.padding(.top, 14)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(registering ? "创建你的工作台" : "登录工作台").font(.largeTitle.weight(.semibold)).tracking(-0.8)
+                        Text("管理资料、待办和账本，随时与助手对话。").font(.subheadline).foregroundStyle(KC.muted)
                     }
                     VStack(spacing: 16) {
                         VStack(spacing: 0) {
@@ -72,12 +71,13 @@ struct LoginView: View {
                                 Button(revealPassword ? "隐藏密码" : "显示密码", systemImage: revealPassword ? "eye.slash" : "eye") { revealPassword.toggle() }
                                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
                             }.padding(.horizontal, 18).padding(.vertical, 5)
-                        }.background(KC.card, in: .rect(cornerRadius: 22))
+                        }.background(KC.card, in: .rect(cornerRadius: 16))
+                        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(field == nil ? KC.line : workspace.accent) }
                         Button {
                             submit()
                         } label: {
-                            HStack { Spacer(); if loading { ProgressView().tint(.white) } else { Text(registering ? "创建免费账户" : "登录工作台").fontWeight(.semibold); Image(systemName: "arrow.right") }; Spacer() }.padding(.vertical, 12)
-                        }.buttonStyle(.glassProminent).disabled(loading || username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || (registering && password.count < 12)).accessibilityIdentifier("login.submit")
+                            HStack { Spacer(); if loading { ProgressView().tint(KC.card) } else { Text(registering ? "创建免费账户" : "登录工作台").fontWeight(.semibold); Image(systemName: "arrow.right") }; Spacer() }.padding(.vertical, 12)
+                        }.prominentAction().disabled(loading || username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || (registering && password.count < 12)).accessibilityIdentifier("login.submit")
                         Button(registering ? "已有账户，去登录" : "创建免费账户") { registering.toggle() }.font(.subheadline).frame(minHeight: 44)
                         if !registering, let recovery = try? APIClient.validateServer(server).appendingPathComponent("app/recover") { Link("忘记密码？", destination: recovery).font(.subheadline).frame(minHeight: 44) }
                         if registering { Text("密码至少 12 位。注册后即可使用免费套餐，服务是否开放注册由管理员设置。").font(.caption).foregroundStyle(.secondary) }
@@ -91,8 +91,8 @@ struct LoginView: View {
                         }
                         Text("登录会话由 iOS 钥匙串安全保管。密码不会保存在设备中。").font(.caption).foregroundStyle(.tertiary).lineSpacing(4)
                     }
-                }.padding(.horizontal, 28).padding(.bottom, 40).frame(maxWidth: 520)
-            }.frame(maxWidth: .infinity).background(KC.canvas)
+                }.padding(.horizontal, 22).padding(.bottom, 30).frame(maxWidth: 480)
+            }.scrollDismissesKeyboard(.interactively).frame(maxWidth: .infinity).background(KC.canvas)
         }
     }
     private func submit() {
@@ -111,14 +111,15 @@ struct RootView: View {
     @State private var tab = 0
     var body: some View {
         TabView(selection: $tab) {
-            Tab("工作台", systemImage: "square.grid.2x2", value: 0) { HomeView() }
+            Tab("工作台", systemImage: "square.grid.2x2", value: 0) { HomeView(tab: $tab, scope: workspace.accountScope).id(workspace.accountScope) }
             Tab("知识库", systemImage: "books.vertical", value: 1) { KnowledgeView() }
-            Tab("助手", systemImage: "sparkles", value: 2) { AssistantView() }
+            Tab("助手", systemImage: "sparkles", value: 2) { AssistantView(scope: workspace.accountScope).id(workspace.accountScope) }
             Tab("待办", systemImage: "checkmark.circle", value: 3) { TodosView() }
             Tab("账本", systemImage: "chart.bar.xaxis", value: 4) { FinanceView() }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.never)
+        .sensoryFeedback(.selection, trigger: tab)
         .task {
             if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "--screen"), ProcessInfo.processInfo.arguments.count > i + 1 {
                 tab = ["home": 0, "knowledge": 1, "assistant": 2, "todos": 3, "finance": 4][ProcessInfo.processInfo.arguments[i + 1]] ?? 0

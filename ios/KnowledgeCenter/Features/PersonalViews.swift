@@ -5,12 +5,22 @@ struct CalendarView: View {
     @Environment(Workspace.self) private var workspace
     @State private var date = Date.now
     @State private var events: [JSONValue] = []
+    @State private var loadedDay: String?
+    @State private var failedDay: String?
+    @State private var retry = 0
     private var selectedDay: String { Display.day(date, timezone: workspace.timezone) }
     var body: some View {
         List {
             Section { DatePicker("选择日期", selection: $date, displayedComponents: .date).datePickerStyle(.graphical).labelsHidden() }
             Section(selectedDay) {
-                ForEach(events) { event in
+                if loadedDay != selectedDay {
+                    if failedDay == selectedDay {
+                        Button("重新加载这一天", systemImage: "arrow.clockwise") { retry += 1 }
+                    } else {
+                        ProgressView("正在读取日程…").frame(maxWidth: .infinity).padding()
+                    }
+                }
+                ForEach(loadedDay == selectedDay ? events : []) { event in
                     HStack(alignment: .top, spacing: 14) {
                         RoundedRectangle(cornerRadius: 3).fill(workspace.accent).frame(width: 3)
                         VStack(alignment: .leading, spacing: 8) {
@@ -20,16 +30,30 @@ struct CalendarView: View {
                         }
                     }.padding(.vertical, 10)
                 }
-                if events.isEmpty { EmptyState(symbol: "calendar", title: "这一天，还很宽敞", message: "有关联日期的待办、交易和日程会出现在这里。") }
+                if loadedDay == selectedDay && events.isEmpty { EmptyState(symbol: "calendar", title: "当天没有日程", message: "有关联日期的待办、交易和日程会出现在这里。") }
             }
             if !workspace.isDemo { Section { Link("在网页管理周期日程与工资计划", destination: workspace.client.baseURL.appendingPathComponent("app/calendar")).font(.footnote) } }
-        }.navigationTitle("日历").navigationBarTitleDisplayMode(.inline)
-            .task(id: selectedDay) { await workspace.perform {
-                var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: workspace.timezone) ?? .current
-                let end = calendar.date(byAdding: .day, value: 1, to: date)!
-                events = try await workspace.query("calendar_events", ["start_date": .string(selectedDay), "end_date": .string(Display.day(end, timezone: workspace.timezone)), "timezone": .string(workspace.timezone)])["items"].array
-                if workspace.isDemo { events = workspace.todos.filter { $0["due_date"].string == selectedDay } }
-            } }
+        }.workspaceList().navigationTitle("日历").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("今天") { date = .now }.disabled(selectedDay == Display.day(timezone: workspace.timezone)) }
+            .task(id: selectedDay + "/" + String(retry)) {
+                let day = selectedDay
+                failedDay = nil
+                loadedDay = nil
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = TimeZone(identifier: workspace.timezone) ?? .current
+                guard let end = calendar.date(byAdding: .day, value: 1, to: date) else { failedDay = day; return }
+                await workspace.perform {
+                    let next = try await workspace.query("calendar_events", [
+                        "start_date": .string(day), "end_date": .string(Display.day(end, timezone: workspace.timezone)),
+                        "timezone": .string(workspace.timezone)
+                    ])["items"].array
+                    try Task.checkCancellation()
+                    guard selectedDay == day else { return }
+                    events = workspace.isDemo ? workspace.todos.filter { $0["due_date"].string == day } : next
+                    loadedDay = day
+                }
+                if !Task.isCancelled && loadedDay != day { failedDay = day }
+            }
     }
 }
 
@@ -44,7 +68,7 @@ struct VaultView: View {
     var body: some View {
         List {
             Section {
-                Label("安全，始于恰到好处的保护。", systemImage: "lock.shield").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 10)
+                Label("验证设备身份后查看，切到后台会自动隐藏。", systemImage: "lock.shield").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 10)
             }.listRowBackground(Color.clear)
             ForEach(items) { item in
                 Button { Task { await reveal(item) } } label: {
@@ -52,7 +76,7 @@ struct VaultView: View {
                 }.disabled(loading)
             }
             if items.isEmpty { EmptyState(symbol: "key.horizontal", title: "凭据妥善收好", message: "在网页中创建的凭据会显示在这里。").listRowBackground(Color.clear) }
-        }.navigationTitle("凭据").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "搜索凭据目录")
+        }.workspaceList().navigationTitle("凭据").navigationBarTitleDisplayMode(.inline).searchable(text: $search, prompt: "搜索凭据目录")
             .task(id: search) { await workspace.perform { items = try await workspace.query("secrets_find_entries", ["query": .string(search)])["items"].array } }
             .sheet(isPresented: Binding(get: { revealed != nil }, set: { if !$0 { revealed = nil } })) {
                 if let value = revealed { SecretSheet(value: value) }

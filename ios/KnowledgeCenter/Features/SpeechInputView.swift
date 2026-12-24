@@ -60,8 +60,14 @@ struct SpeechInputView: View {
             .navigationTitle("语音输入").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).accessibilityIdentifier("speech.close") }
-                ToolbarItem(placement: .topBarTrailing) { Button("刷新语音状态", systemImage: "arrow.clockwise") { Task { await speech.load() } }.labelStyle(.iconOnly).disabled(busy || speech.phase != .idle) }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成编辑") { transcriptFocused = false } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if transcriptFocused {
+                        Button("完成编辑", systemImage: "keyboard.chevron.compact.down") { transcriptFocused = false }.labelStyle(.iconOnly)
+                    } else {
+                        Button("刷新语音状态", systemImage: "arrow.clockwise") { Task { await speech.load() } }
+                            .labelStyle(.iconOnly).disabled(busy || speech.phase != .idle)
+                    }
+                }
             }
             .alert("将这段音频发送给语音识别服务？", isPresented: $confirmRecognition) {
                 Button("确认识别（\(speech.clip?.reservedSeconds ?? 0) 秒）") { player.stop(); Task { await speech.recognize() } }.accessibilityIdentifier("speech.confirm")
@@ -116,17 +122,17 @@ struct SpeechInputView: View {
             Text(recorder.phase == .recording ? "切到后台或达到时长上限时自动停止。" : "录音或选择音频，试听并确认后才会上传。")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if recorder.phase == .recording {
-                Button("停止录音", systemImage: "stop.fill") { recorder.stop() }.buttonStyle(.glassProminent).controlSize(.large)
+                Button("停止录音", systemImage: "stop.fill") { recorder.stop() }.prominentAction().controlSize(.large)
             } else if recorder.phase == .permission {
                 Button("取消录音") { recorder.cancel() }.buttonStyle(.glass)
             } else if converting { ProgressView() }
             else {
                 if workspace.isDemo {
                     Button("使用演示音频（2 秒）", systemImage: "waveform") { do { speech.prepare(try .synthetic()) } catch { speech.error = error.localizedDescription } }
-                        .buttonStyle(.glassProminent).controlSize(.large).disabled(busy).accessibilityIdentifier("speech.demo")
+                        .prominentAction().controlSize(.large).disabled(busy).accessibilityIdentifier("speech.demo")
                 } else {
                     Button("开始录音", systemImage: "mic.fill") { player.stop(); Task { await recorder.start(maximumSeconds: speech.maximumSeconds) } }
-                        .buttonStyle(.glassProminent).controlSize(.large).disabled(busy || speech.remainingSeconds == 0).accessibilityIdentifier("speech.record")
+                        .prominentAction().controlSize(.large).disabled(busy || speech.remainingSeconds == 0).accessibilityIdentifier("speech.record")
                 }
                 Button("选择音频文件", systemImage: "waveform.badge.plus") { importing = true }
                     .buttonStyle(.plain).disabled(busy || speech.remainingSeconds == 0).accessibilityIdentifier("speech.file")
@@ -150,7 +156,7 @@ struct SpeechInputView: View {
             Text("本次预占 \(speech.clip?.reservedSeconds ?? 0) 秒").font(.subheadline.weight(.medium))
             Text("识别服务由管理员统一提供。确认后上传这一段音频，聊天记录和其他资料不会随音频发送。").font(.footnote).foregroundStyle(.secondary)
             Button { confirmRecognition = true } label: { Label("识别为文字", systemImage: "text.bubble").frame(maxWidth: .infinity).padding(.vertical, 8) }
-                .buttonStyle(.glassProminent).disabled(!speech.canRecognize || busy).accessibilityIdentifier("speech.recognize")
+                .prominentAction().disabled(!speech.canRecognize || busy).accessibilityIdentifier("speech.recognize")
             if !speech.canRecognize && !speech.loading { Text("当前可用时长不足，需调整套餐额度或使用较短音频。").font(.caption).foregroundStyle(.orange) }
             Button("重新录音或选择文件") { player.stop(); speech.reset() }.font(.footnote).frame(maxWidth: .infinity).disabled(busy)
         }
@@ -164,7 +170,7 @@ struct SpeechInputView: View {
                 TextEditor(text: $speech.text).focused($transcriptFocused).frame(minHeight: 150).padding(10).scrollContentBackground(.hidden)
                     .background(KC.canvas, in: .rect(cornerRadius: 16)).accessibilityLabel("转写文字").accessibilityIdentifier("speech.transcript")
                 Button { insert() } label: { Label("插入输入框", systemImage: "text.insert").frame(maxWidth: .infinity).padding(.vertical, 8) }
-                    .buttonStyle(.glassProminent).disabled(busy || speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || workspace.activeRun != nil)
+                    .prominentAction().disabled(busy || speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || workspace.activeRun != nil)
                     .accessibilityIdentifier("speech.insert")
                 Text("插入后仍可修改，点击发送才会开始对话。").font(.caption).foregroundStyle(.secondary)
             } else {

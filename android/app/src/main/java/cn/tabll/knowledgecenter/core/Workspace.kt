@@ -214,6 +214,9 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
         private set
 
     var images by mutableStateOf<List<Obj>>(emptyList())
+    var changingAttachments by mutableStateOf(false)
+        private set
+
     var modelId by mutableStateOf("")
     var reasoning by mutableStateOf("default")
     var modules by mutableStateOf(setOf("knowledge", "todos", "finance", "calendar"))
@@ -241,13 +244,41 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
         if (models.none { it.id == modelId }) modelId = models.firstOrNull()?.id.orEmpty()
     }
 
-    fun removeImage(id: String) = w.task {
-        w.api.call("assistant/images/$id", "DELETE")
-        images = images.filterNot { it.id == id }
+    private fun changeImages(update: suspend (List<Obj>) -> List<Obj>) = w.task {
+        if (changingAttachments || sending) return@task
+        val context = ticket
+        changingAttachments = true
+        try {
+            val next = update(images)
+            if (context == ticket) images = next
+        } finally {
+            if (context == ticket) changingAttachments = false
+        }
+    }
+
+    fun addImage(selection: String, read: suspend () -> ByteArray) = changeImages { current ->
+        if (
+            selection != ticket ||
+                active != null ||
+                !model.bool("supports_images") ||
+                current.size >= 4
+        )
+            return@changeImages current
+        val bytes = read()
+        if (selection != ticket) return@changeImages current
+        current + w.api.upload("assistant/images/${UUID.randomUUID()}", bytes, "image/jpeg")
+    }
+
+    fun removeImage(id: String) = changeImages { current ->
+        if (current.none { it.id == id }) return@changeImages current
+        val result = w.api.call("assistant/images/$id", "DELETE")
+        check(result.bool("removed")) { "未能确认图片已移除，请核对后重试。" }
+        current.filterNot { it.id == id }
     }
 
     fun clear() {
         unsent.clear()
+        changingAttachments = false
         pause()
         runs = emptyList()
         conversations = emptyList()
@@ -267,7 +298,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
     }
 
     fun newConversation() {
-        if (sending) return
+        if (sending || changingAttachments) return
         keepDraft()
         pause()
         conversation = null
@@ -305,7 +336,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
     }
 
     fun open(id: String) = w.task {
-        if (sending) return@task
+        if (sending || changingAttachments) return@task
         keepDraft()
         pause()
         conversation = id
@@ -349,7 +380,13 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
     }
 
     fun send() = w.task {
-        if (sending || active != null || modelId.isEmpty() || (draft.isBlank() && images.isEmpty()))
+        if (
+            sending ||
+                changingAttachments ||
+                active != null ||
+                modelId.isEmpty() ||
+                (draft.isBlank() && images.isEmpty())
+        )
             return@task
         require(draft.codePointCount(0, draft.length) <= 16000) { "消息不能超过 16000 个字符" }
         require(images.isEmpty() || model.bool("supports_images")) { "所选模型不支持图片" }

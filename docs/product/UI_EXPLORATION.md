@@ -8,6 +8,8 @@
 
 网页以对话与绽放为默认值。保留布局和动效选择，案例回放、速度控制及虚构内容留在离线样本。正式工作台在 981 px 以下使用抽屉，1100 px 及以下从成果入口切换面板。全局搜索范围遵循四个业务模块，对话搜索独立。本文下方的案例、尺寸和比较结论记录评审阶段，正式行为见[使用指南](USER_GUIDE.md#内置智能助手)，实测对照见[设计验收](../../design-qa.md)。
 
+[原生客户端](USER_GUIDE.md#ios-和-android-工作台)沿用三种布局、三种动效与工具状态。手机从面板查看本轮资料，宽屏可以并排查看。动效由 SwiftUI 和 Compose 分别绘制，原生细节见 [iOS 架构](../architecture/IOS.md) 和 [Android 架构](../architecture/ANDROID.md)。
+
 ## 先看结论
 
 建议先采用**松绿单栏对话**作为日常入口。用户看到一句进度、一份答案和明确的下一步。长文、账目、对比任务在桌面按需打开右侧成果，用户主动进入专注模式时才隐藏导航。三个视图适合承担不同任务。评审时通过布局选择器、动效切换、回放速度和案例导航体验差异。
@@ -106,7 +108,7 @@
 - 小于 840 CSS px 时侧栏改为抽屉。分栏要求侧栏展开时总宽至少 1110 px，侧栏收起时至少 900 px。窄于门槛则通过独立成果页查阅，返回仍能看到原问题与确认区。
 - 手机优先保留当前动作和单列内容。审批按钮、主要输入控件在常规竖屏按 44 px 高度设计。行内引用至少 24 px。有关标准和例外见 [WCAG 2.2 目标尺寸](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)。普通文本以 [4.5∶1 对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 为检查目标。
 - 用按钮和 [Disclosure 语义](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) 展开记录。用户主动打开细节时保留选择，收起后内容退出键盘路径。对话框支持 Escape、Tab 循环与焦点恢复。[状态播报](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)聚焦阶段变化，避免逐字朗读增量。遵循[减少交互动效](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html)。
-- [iOS](../../ios/KnowledgeCenter/Features/AssistantView.swift) 与 [Android](../../android/app/src/main/java/cn/tabll/knowledgecenter/ui/Assistant.kt) 可以复用阶段、摘要和确认文案。建议保留 SwiftUI 和 Compose 的原生弹层、返回手势、动态字体和读屏行为。留意结果未知的记录只出现一次，展开历史后不应存在两个操作入口。样本只验证网页布局。
+- [iOS](../../ios/KnowledgeCenter/Features/AssistantView.swift) 与 [Android](../../android/app/src/main/java/cn/tabll/knowledgecenter/ui/Assistant.kt) 沿用阶段、摘要和确认文案，保留 SwiftUI 和 Compose 的原生弹层、返回手势、动态字体和读屏行为。留意结果未知的记录只出现一次，展开历史后不应存在两个操作入口。样本只验证网页布局。
 
 ## 如何做选择
 
@@ -118,4 +120,4 @@
 | [外部日历](http://127.0.0.1:18127/?case=share)失去回执 | 能说清内容发给谁、为何要去目标日历核对 | 把已确认理解为已成功，或试图重复提交 |
 | 暂停、单步、拒绝、过期、读失败、减少动态效果 | 每次都能找到当前状态和仍可执行的动作 | 状态只能靠动画猜测，确认消失后焦点丢失，失败被写成空结果 |
 
-**建议决策顺序**　先选择日常入口与成果打开方式，再选择动效和信息密度，最后确定全站色彩。建议先在真实助手上保留既有事件和审批契约做小范围替换，再推广到导航、总览和模块详情。真实弱网续读、长对话、权限变化、完整读屏、移动端软键盘与真机性能都需要单独验证。评审阶段不替换正式界面，范围决策见 [TODO](../../TODO.md)。
+**样本评审时的建议顺序**　先选择日常入口与成果打开方式，再选择动效和信息密度，最后确定全站色彩。建议先在真实助手上保留既有事件和审批契约做小范围替换，再推广到导航、总览和模块详情。真实弱网续读、长对话、权限变化、完整读屏、移动端软键盘与真机性能都需要单独验证。后续验收计划见 [TODO](../../TODO.md)。
