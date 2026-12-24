@@ -1,5 +1,6 @@
 package cn.tabll.knowledgecenter.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -204,8 +207,23 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
                     }
                 }
                 LookSegments(listOf("思考中", "调用工具", "已完成"), stage) { stage = it }
-                Box(Modifier.heightIn(min = 245.dp)) {
-                    key(stage) { ActivityTrace(remember { sample(stage) }, preview = true) }
+                // Start with the full tool example. Reserve its measured height so a
+                // shorter phase never moves the controls under a user's finger.
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val density = LocalDensity.current
+                    var reserved by remember(maxWidth, density) { mutableStateOf(0.dp) }
+                    Crossfade(
+                        targetState = stage,
+                        modifier =
+                            Modifier.fillMaxWidth().heightIn(min = reserved).onSizeChanged {
+                                val height = with(density) { it.height.toDp() }
+                                if (height > reserved) reserved = height
+                            },
+                        animationSpec = tween(if (look.reduced) 0 else 160),
+                        label = "预览阶段",
+                    ) { phase ->
+                        ActivityTrace(remember(phase) { sample(phase) }, preview = true)
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
             }

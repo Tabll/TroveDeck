@@ -85,13 +85,21 @@ class ClientUiTest {
         }
         compose.onNodeWithText("本地预览 · 不调用模型或工具").assertIsDisplayed()
         // Large text layouts also spell out each completed tool's status.
+        fun stage(label: String) =
+            compose.onNode(
+                hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+            )
+        val buttons = stage("调用工具")
+        val top = buttons.fetchSemanticsNode().boundsInWindow.top
         for (phase in listOf("思考中", "已完成", "调用工具")) {
-            compose
-                .onNode(
-                    hasText(phase) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-                )
-                .performClick()
-                .assertIsSelected()
+            stage(phase).performClick().assertIsSelected()
+            compose.waitForIdle()
+            assertEquals(
+                "Phase controls moved after selecting $phase",
+                top,
+                buttons.fetchSemanticsNode().boundsInWindow.top,
+                1f,
+            )
         }
         val reduced = compose.onNodeWithTag("motion.reduced")
         if (
