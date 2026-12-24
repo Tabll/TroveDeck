@@ -4,12 +4,16 @@
  classes = {};
  objectVersion = 77;
  objects = {
+  AA0000000000000000000065 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../web/src/locales/shared/service.en.json; sourceTree = SOURCE_ROOT; };
+  AA0000000000000000000066 = {isa = PBXBuildFile; fileRef = AA0000000000000000000065; };
+  AA0000000000000000000063 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../web/src/locales/shared/interface.en.json; sourceTree = SOURCE_ROOT; };
+  AA0000000000000000000064 = {isa = PBXBuildFile; fileRef = AA0000000000000000000063; };
   AA0000000000000000000060 = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); alwaysOutOfDate = 1; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "bash \"$SRCROOT/../tools/ios/editor.sh\""; name = "Bundle private mobile editor"; };
   AA0000000000000000000061 = {isa = PBXFileReference; lastKnownFileType = folder; path = ../.local/ios/editor; sourceTree = SOURCE_ROOT; };
   AA0000000000000000000062 = {isa = PBXBuildFile; fileRef = AA0000000000000000000061; };
 
-  AA0000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2710; TargetAttributes = {AA0000000000000000000010 = {CreatedOnToolsVersion = 27.1; }; AA0000000000000000000020 = {CreatedOnToolsVersion = 27.1; TestTargetID = AA0000000000000000000010; }; }; }; buildConfigurationList = AA0000000000000000000030; compatibilityVersion = "Xcode 16.0"; developmentRegion = zh_CN; knownRegions = (zh_CN, en, Base); mainGroup = AA0000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = AA0000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (AA0000000000000000000010, AA0000000000000000000020); };
-  AA0000000000000000000002 = {isa = PBXGroup; children = (AA0000000000000000000061, AA0000000000000000000004, AA0000000000000000000005, AA0000000000000000000003); sourceTree = "<group>"; };
+  AA0000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2710; TargetAttributes = {AA0000000000000000000010 = {CreatedOnToolsVersion = 27.1; }; AA0000000000000000000020 = {CreatedOnToolsVersion = 27.1; TestTargetID = AA0000000000000000000010; }; }; }; buildConfigurationList = AA0000000000000000000030; compatibilityVersion = "Xcode 16.0"; developmentRegion = zh_CN; knownRegions = (zh_CN, "zh-Hans", en, Base); mainGroup = AA0000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = AA0000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (AA0000000000000000000010, AA0000000000000000000020); };
+  AA0000000000000000000002 = {isa = PBXGroup; children = (AA0000000000000000000061, AA0000000000000000000063, AA0000000000000000000065, AA0000000000000000000004, AA0000000000000000000005, AA0000000000000000000003); sourceTree = "<group>"; };
   AA0000000000000000000003 = {isa = PBXGroup; children = (AA0000000000000000000006, AA0000000000000000000007); name = Products; sourceTree = "<group>"; };
   AA0000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (AA0000000000000000000008); path = KnowledgeCenter; sourceTree = "<group>"; };
   AA0000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
@@ -19,7 +23,7 @@
   AA0000000000000000000010 = {isa = PBXNativeTarget; buildConfigurationList = AA0000000000000000000031; buildPhases = (AA0000000000000000000060, AA0000000000000000000011, AA0000000000000000000012, AA0000000000000000000013); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (AA0000000000000000000004); name = KnowledgeCenter; packageProductDependencies = (); productName = KnowledgeCenter; productReference = AA0000000000000000000006; productType = "com.apple.product-type.application"; };
   AA0000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   AA0000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  AA0000000000000000000013 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000062); runOnlyForDeploymentPostprocessing = 0; };
+  AA0000000000000000000013 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000062, AA0000000000000000000064, AA0000000000000000000066); runOnlyForDeploymentPostprocessing = 0; };
   AA0000000000000000000020 = {isa = PBXNativeTarget; buildConfigurationList = AA0000000000000000000032; buildPhases = (AA0000000000000000000021, AA0000000000000000000022, AA0000000000000000000023); buildRules = (); dependencies = (AA0000000000000000000024); fileSystemSynchronizedGroups = (AA0000000000000000000005); name = KnowledgeCenterUITests; productName = KnowledgeCenterUITests; productReference = AA0000000000000000000007; productType = "com.apple.product-type.bundle.ui-testing"; };
   AA0000000000000000000021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   AA0000000000000000000022 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

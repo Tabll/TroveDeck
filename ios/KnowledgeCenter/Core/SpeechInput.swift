@@ -15,7 +15,7 @@ struct SpeechClip: Sendable {
     init(pcm: Data, maximumSeconds: Int = Self.maximumSeconds) throws {
         guard (1...Self.maximumSeconds).contains(maximumSeconds), !pcm.isEmpty,
               pcm.count.isMultiple(of: 2), pcm.count <= maximumSeconds * Self.sampleRate * 2 else {
-            throw ClientError.message("音频为空或超过单段时长限制，请重新录制或选择较短的音频。")
+            throw ClientError.message(tr("音频为空或超过单段时长限制，请重新录制或选择较短的音频。"))
         }
         frames = pcm.count / 2
         var header = Data("RIFF".utf8)
@@ -99,14 +99,14 @@ struct SpeechHTTPError: LocalizedError, Sendable {
             && (remainingSeconds == nil || remainingSeconds! >= clip!.reservedSeconds)
     }
     var quotaDescription: String {
-        guard membership != .null else { return "额度尚未读取，请刷新后再识别。" }
-        if let remainingSeconds { return "本周期剩余 \(remainingSeconds) 秒 · 已用 \(membership["speech"]["used"].int) 秒" }
-        return "本周期不限时长 · 仍受单段及全站限制"
+        guard membership != .null else { return tr("额度尚未读取，请刷新后再识别。") }
+        if let remainingSeconds { return tr("本周期剩余 {0} 秒 · 已用 {1} 秒", remainingSeconds, membership["speech"]["used"].int) }
+        return tr("本周期不限时长 · 仍受单段及全站限制")
     }
     private func valid(_ token: Int) -> Bool { !disposed && isCurrent() && token == generation }
     private func handle(_ problem: Error) {
         if problem as? ClientError == .unauthenticated { dispose(); unauthorized(); return }
-        error = problem is URLError ? "网络暂不可用，请稍后刷新。" : problem.localizedDescription
+        error = problem is URLError ? tr("网络暂不可用，请稍后刷新。") : problem.localizedDescription
     }
     func load() async {
         guard !disposed, isCurrent(), !loading else { return }
@@ -134,7 +134,7 @@ struct SpeechHTTPError: LocalizedError, Sendable {
     func prepare(_ audio: SpeechClip) {
         guard !disposed, isCurrent(), phase != .recognizing, !loading else { return }
         reset()
-        guard enabled, audio.duration <= Double(maximumSeconds) else { error = "语音服务未启用或音频超过当前时长限制。"; return }
+        guard enabled, audio.duration <= Double(maximumSeconds) else { error = tr("语音服务未启用或音频超过当前时长限制。"); return }
         clip = audio; requestID = UUID().uuidString.lowercased(); phase = .ready
     }
     func reset() {
@@ -158,7 +158,7 @@ struct SpeechHTTPError: LocalizedError, Sendable {
                 phase = .ready; self.error = http.message
             } else {
                 phase = .pending
-                self.error = "连接中断，识别可能仍在处理。请查询本次结果，不会自动重复提交。"
+                self.error = tr("连接中断，识别可能仍在处理。请查询本次结果，不会自动重复提交。")
             }
         }
     }
@@ -175,7 +175,7 @@ struct SpeechHTTPError: LocalizedError, Sendable {
             display(value); await refreshUsage(token: token)
         } catch {
             guard valid(token) else { return }
-            if let http = error as? SpeechHTTPError, http.status == 404 { self.error = "服务器尚无此识别记录。请稍后再查询，避免重复上传。" }
+            if let http = error as? SpeechHTTPError, http.status == 404 { self.error = tr("服务器尚无此识别记录。请稍后再查询，避免重复上传。") }
             else { handle(error) }
         }
     }
@@ -189,13 +189,13 @@ struct SpeechHTTPError: LocalizedError, Sendable {
     private func display(_ value: JSONValue) {
         charge = value; error = nil; notice = nil
         if value["state"].string == "reserved" {
-            phase = .pending; notice = "正在识别，可稍后查询；关闭面板不会撤回已提交的请求。"; return
+            phase = .pending; notice = tr("正在识别，可稍后查询；关闭面板不会撤回已提交的请求。"); return
         }
         phase = .result
         text = value["result_available"].bool ? value["text"].string : ""
-        if value["state"].string == "unknown" { notice = "结果待核对，时长暂时预占。请联系管理员核对，不会自动重试。" }
-        else if !value["result_available"].bool { notice = "转写结果已过期、清除或未生成；用量记录仍保留。" }
-        else if text.isEmpty { notice = "未识别到文字，本次时长仍按识别记录计入。" }
+        if value["state"].string == "unknown" { notice = tr("结果待核对，时长暂时预占。请联系管理员核对，不会自动重试。") }
+        else if !value["result_available"].bool { notice = tr("转写结果已过期、清除或未生成；用量记录仍保留。") }
+        else if text.isEmpty { notice = tr("未识别到文字，本次时长仍按识别记录计入。") }
     }
     func clear(id: String) async {
         guard !disposed, isCurrent(), !querying, phase != .recognizing else { return }
@@ -210,11 +210,11 @@ struct SpeechHTTPError: LocalizedError, Sendable {
     }
     func inserting(into draft: String) throws -> String {
         guard !disposed, isCurrent(), phase == .result, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ClientError.message("当前对话或登录状态已变化，请重新打开语音输入。")
+            throw ClientError.message(tr("当前对话或登录状态已变化，请重新打开语音输入。"))
         }
         let combined = draft + (draft.isEmpty ? "" : "\n") + text
         // Swift Character groups emoji/combining sequences. The API counts Unicode scalars.
-        guard combined.unicodeScalars.count <= 16_000 else { throw ClientError.message("插入后超过 16000 字符，请缩短文字后再插入。") }
+        guard combined.unicodeScalars.count <= 16_000 else { throw ClientError.message(tr("插入后超过 16000 字符，请缩短文字后再插入。")) }
         return combined
     }
 }
@@ -223,7 +223,7 @@ struct SpeechHTTPError: LocalizedError, Sendable {
     private var records: [JSONValue] = []
     func speechCatalog() async throws -> JSONValue {
         ["items": [["id": "00000000-0000-4000-8000-000000000043", "kind": "speech", "enabled": true,
-                    "name": "Demo · 语音识别", "version": 1, "asr_max_seconds": 120]]]
+                    "name": .string(tr("Demo · 语音识别")), "version": 1, "asr_max_seconds": 120]]]
     }
     func speechMembership() async throws -> JSONValue {
         ["entitlement": ["limits": ["asr_seconds_limit": 600]], "speech": ["used": .number(Double(records.reduce(0) { $0 + $1["charged_seconds"].int }))]]
@@ -233,13 +233,13 @@ struct SpeechHTTPError: LocalizedError, Sendable {
         try await Task.sleep(for: .milliseconds(700))
         let seconds = max(1, (audio.count - 44 + 31999) / 32000)
         let result: JSONValue = ["id": .string(id), "state": "settled", "result_available": true, "http_status": 200,
-            "text": "把今天的想法整理成一份笔记，再列出下一步行动。\n这是本机合成转写，没有调用真实语音服务。",
+            "text": .string(tr("把今天的想法整理成一份笔记，再列出下一步行动。\n这是本机合成转写，没有调用真实语音服务。")),
             "duration_ms": .number(Double(seconds * 1000)), "reserved_seconds": .number(Double(seconds)), "charged_seconds": .number(Double(seconds)),
             "created_at": .string(Date.now.ISO8601Format())]
         records.insert(result, at: 0); return result
     }
     func speechResult(id: String) async throws -> JSONValue {
-        guard let row = records.first(where: { $0.id == id }) else { throw SpeechHTTPError(status: 404, message: "没有此演示记录") }; return row
+        guard let row = records.first(where: { $0.id == id }) else { throw SpeechHTTPError(status: 404, message: tr("没有此演示记录")) }; return row
     }
     func recentSpeech() async throws -> JSONValue { ["items": .array(Array(records.filter { $0["result_available"].bool }.prefix(5)))] }
     func clearSpeechResult(id: String) async throws {

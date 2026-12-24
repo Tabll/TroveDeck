@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n.ts'
 import { computed, ref } from 'vue'
 import { Check } from '@lucide/vue'
 import { marks, type Layout, type Mark } from '../assistantAppearance'
@@ -10,32 +11,32 @@ defineProps<{ layout: Layout }>()
 const mark = defineModel<Mark>('mark', { required: true })
 const reduced = defineModel<boolean>('reduced', { required: true })
 defineEmits<{ close: [] }>()
-const stages = [
-  { id: 'thinking', name: '思考中' }, { id: 'tools', name: '调用工具' }, { id: 'completed', name: '已完成' },
-] as const
-type Stage = (typeof stages)[number]['id']
+const stages = computed(() => [
+  { id: 'thinking', name: tr('思考中') }, { id: 'tools', name: tr('调用工具') }, { id: 'completed', name: tr('已完成') },
+] as const)
+type Stage = (typeof stages.value)[number]['id']
 const stage = ref<Stage>('tools')
 const expanded = ref(true)
 // Static visual examples only. No event subscription or model request.
-const messages = ['按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。', '已选定本月账本。', '按本月日期范围读取收支分类。']
+const messages = computed(() => [tr('按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。'), tr('已选定本月账本。'), tr('按本月日期范围读取收支分类。')])
 const sample = computed(() => {
-  const rows: TraceItem[] = [{ key: 'summary', icon: 'reasoning', label: '思考摘要' }]
+  const rows: TraceItem[] = [{ key: 'summary', icon: 'reasoning', label: tr('思考摘要') }]
   if (stage.value !== 'thinking') {
-    rows.push({ key: 'book', icon: 'book', label: '查看账本', detail: '个人账本 · CNY', state: 'completed' },
-      { key: 'stat', icon: 'stat', label: '查询账本统计', detail: '12 月 · 人民币', state: stage.value === 'tools' ? 'executing' : 'completed' })
+    rows.push({ key: 'book', icon: 'book', label: tr('查看账本'), detail: tr('个人账本 · CNY'), state: 'completed' },
+      { key: 'stat', icon: 'stat', label: tr('查询账本统计'), detail: tr('12 月 · 人民币'), state: stage.value === 'tools' ? 'executing' : 'completed' })
   }
-  return { rows, summary: { thinking: '正在思考', tools: '正在查阅资料', completed: '2 次工具调用' }[stage.value] }
+  return { rows, summary: { thinking: tr('正在思考'), tools: tr('正在查阅资料'), completed: tr('2 次工具调用') }[stage.value] }
 })
 </script>
 <template>
   <div class="motion-review">
-    <div class="mark-grid" role="group" aria-label="对比思考动效">
+    <div class="mark-grid" role="group" :aria-label="tr('对比思考动效')">
       <button type="button" v-for="item in marks" :key="item.id" :aria-pressed="mark === item.id" @click="mark = item.id">
         <AgentMark :kind="item.id" active :size="30"/>{{ item.name }}
         <Check v-if="mark === item.id" class="choice-check" :size="15"/>
       </button>
     </div>
-    <div class="filter-bar" role="group" aria-label="预览阶段">
+    <div class="filter-bar" role="group" :aria-label="tr('预览阶段')">
       <button type="button" v-for="item in stages" :key="item.id" :aria-pressed="stage === item.id"
         @click="stage = item.id; expanded = true">{{ item.name }}</button>
     </div>
@@ -47,11 +48,10 @@ const sample = computed(() => {
     </div>
     <div class="motion-foot">
       <button type="button" class="quiet-btn" :aria-pressed="reduced" @click="reduced = !reduced">
-        <span class="still-check"><Check v-if="reduced" :size="13"/></span>减少动态效果
-      </button>
-      <button type="button" class="primary" @click="$emit('close')">完成</button>
+        <span class="still-check"><Check v-if="reduced" :size="13"/></span>{{ tr('减少动态效果') }} </button>
+      <button type="button" class="primary" @click="$emit('close')">{{ tr('完成') }}</button>
     </div>
-    <p class="system-motion">系统已启用减少动态效果，预览将保持静止。</p>
+    <p class="system-motion">{{ tr('系统已启用减少动态效果，预览将保持静止。') }}</p>
   </div>
 </template>
 

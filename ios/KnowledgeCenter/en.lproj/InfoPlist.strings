@@ -1,0 +1,2 @@
+"NSFaceIDUsageDescription" = "Verify your identity before viewing credentials in TroveDeck.";
+"NSMicrophoneUsageDescription" = "Recording starts when you tap Record. You can listen first. Only confirmed recordings go to the configured transcription service. You control when the transcript is edited and sent.";

@@ -35,12 +35,12 @@ fun validateServer(value: String, debug: Boolean): String {
             uri.query == null &&
             uri.fragment == null
     ) {
-        "请输入 HTTPS 服务器根地址"
+        tr("请输入 HTTPS 服务器根地址")
     }
     require(
         uri.isHttps || (debug && uri.host in setOf("127.0.0.1", "localhost", "::1", "10.0.2.2"))
     ) {
-        "服务器必须使用 HTTPS"
+        tr("服务器必须使用 HTTPS")
     }
     return uri.toString().removeSuffix("/")
 }
@@ -103,8 +103,8 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
             val token =
                 Cookie.parseAll(req.url, it.headers)
                     .firstOrNull { c -> c.name == "kc_session" }
-                    ?.value ?: throw IOException("服务器未返回登录会话")
-            require(value.str("csrf_token").isNotEmpty()) { "登录响应缺少校验令牌" }
+                    ?.value ?: throw IOException(tr("服务器未返回登录会话"))
+            require(value.str("csrf_token").isNotEmpty()) { tr("登录响应缺少校验令牌") }
             session = Session(server, token, value.str("csrf_token"))
             store?.write(
                 "session",
@@ -122,7 +122,7 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
     }
 
     fun ensure(version: String) {
-        if (version != generation) throw CancellationException("账户已变化")
+        if (version != generation) throw CancellationException(tr("账户已变化"))
     }
 
     private fun request(
@@ -280,14 +280,15 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
                             check(
                                 it.header("Content-Type").orEmpty().startsWith("text/event-stream")
                             ) {
-                                "服务器未返回事件流"
+                                tr("服务器未返回事件流")
                             }
                             SseReader().read(it.body.byteStream()) { frame ->
                                 ensure(version)
                                 if (frame.event == "auth-expired")
-                                    throw ApiFailure(401, "session_expired", "登录已过期，请重新登录")
+                                    throw ApiFailure(401, "session_expired", tr("登录已过期，请重新登录"))
                                 val event = wire.parseToJsonElement(frame.data).jsonObject
-                                if (!trySend(event).isSuccess) throw IOException("接收缓冲已满，重新同步快照")
+                                if (!trySend(event).isSuccess)
+                                    throw IOException(tr("接收缓冲已满，重新同步快照"))
                             }
                         }
                         close()
@@ -341,10 +342,12 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
     }
 
     private fun bounded(response: Response, maximum: Int): ByteArray {
-        require(response.body.contentLength() <= maximum) { "响应超过本机处理上限" }
+        require(response.body.contentLength() <= maximum) { tr("响应超过本机处理上限") }
         val source = response.body.source()
         val buffer = okio.Buffer()
-        while (source.read(buffer, 8192) != -1L) require(buffer.size <= maximum) { "响应超过本机处理上限" }
+        while (source.read(buffer, 8192) != -1L) require(buffer.size <= maximum) {
+            tr("响应超过本机处理上限")
+        }
         return buffer.readByteArray()
     }
 
@@ -362,18 +365,18 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
 
     private fun decode(response: Response): Obj {
         if (response.code in 300..399)
-            throw ApiFailure(response.code, "redirect_rejected", "服务器返回重定向，请核对服务器根地址")
+            throw ApiFailure(response.code, "redirect_rejected", tr("服务器返回重定向，请核对服务器根地址"))
         val raw = bounded(response, 24 * 1024 * 1024)
         val result = runCatching {
             wire.parseToJsonElement(raw.decodeToString()).jsonObject
         }
-            .getOrElse { throw IOException("服务器响应格式无效") }
+            .getOrElse { throw IOException(tr("服务器响应格式无效")) }
         if (!response.isSuccessful) {
             val error = result.child("error")
             throw ApiFailure(
                 response.code,
                 error.str("code"),
-                error.str("message").ifEmpty { "请求未完成（${response.code}）" },
+                serviceText(error.str("message")).ifEmpty { tr("请求未完成（{0}）", response.code) },
                 error,
             )
         }

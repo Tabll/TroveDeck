@@ -47,17 +47,17 @@ fun HomeScreen(w: Workspace) {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     ) {
         item {
-            Caption(w.name + if (w.synthetic) " · 合成预览" else " · 个人空间")
+            Caption(w.name + if (w.synthetic) tr(" · 合成预览") else tr(" · 个人空间"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "我的一天",
+                    tr("我的一天"),
                     Modifier.weight(1f).semantics { heading() },
                     fontSize = 30.sp,
                     lineHeight = 38.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                TextButton(onClick = { w.page = "日历" }) {
-                    Icon(Icons.Outlined.CalendarMonth, "日历", Modifier.size(18.dp))
+                TextButton(onClick = { w.page = "calendar" }) {
+                    Icon(Icons.Outlined.CalendarMonth, tr("日历"), Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(day)
                 }
@@ -79,9 +79,9 @@ fun HomeScreen(w: Workspace) {
                     MotionMark(active = status == "running" && w.assistant.streamNotice == null)
                     Text(
                         when {
-                            status == "awaiting_approval" -> "助手正在等待确认"
-                            w.assistant.conversation == null -> "和助手对话"
-                            else -> "继续和助手对话"
+                            status == "awaiting_approval" -> tr("助手正在等待确认")
+                            w.assistant.conversation == null -> tr("和助手对话")
+                            else -> tr("继续和助手对话")
                         },
                         Modifier.weight(1f),
                         fontWeight = FontWeight.Medium,
@@ -89,15 +89,17 @@ fun HomeScreen(w: Workspace) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(20.dp))
                 }
             }
-            HomeHeading("接下来", "全部待办") { w.tab = 3 }
+            HomeHeading(tr("接下来"), tr("全部待办")) { w.tab = 3 }
         }
         items(upcoming, key = { "todo:" + it.id }) { item ->
             HomeTask(w, item)
             HorizontalDivider(Modifier.padding(start = 48.dp))
         }
-        if (upcoming.isEmpty() && w.busy == 0) item { HomeNote("暂无待处理事项") }
+        if (upcoming.isEmpty() && w.busy == 0) item { HomeNote(tr("暂无待处理事项")) }
         item {
-            HomeHeading(if (documents.library.isEmpty()) "最近的资料" else "所选资料库", "查看文档") { w.tab = 1 }
+            HomeHeading(if (documents.library.isEmpty()) tr("最近的资料") else tr("所选资料库"), tr("查看文档")) {
+                w.tab = 1
+            }
         }
         items(recent, key = { "doc:" + it.id }) { document ->
             WorkspaceLink(
@@ -111,12 +113,14 @@ fun HomeScreen(w: Workspace) {
         }
         if (recent.isEmpty() && w.busy == 0)
             item {
-                HomeNote(if (documents.trash) "当前正在查看回收站" else "还没有资料")
+                HomeNote(if (documents.trash) tr("当前正在查看回收站") else tr("还没有资料"))
             }
         item {
             Spacer(Modifier.height(24.dp))
-            WorkspaceLink("凭据保险库", "验证设备身份后查看", Icons.Outlined.Shield) { w.page = "凭据保险库" }
-            WorkspaceLink("会员与用量", "查看套餐与使用额度", Icons.Outlined.DataUsage) { w.page = "会员与用量" }
+            WorkspaceLink(tr("凭据保险库"), tr("验证设备身份后查看"), Icons.Outlined.Shield) { w.page = "vault" }
+            WorkspaceLink(tr("会员与用量"), tr("查看套餐与使用额度"), Icons.Outlined.DataUsage) {
+                w.page = "membership"
+            }
         }
     }
 }
@@ -175,7 +179,7 @@ private fun HomeTask(w: Workspace, item: Obj) {
             ) {
                 Icon(
                     Icons.Outlined.RadioButtonUnchecked,
-                    "完成：$title",
+                    tr("完成：{0}", title),
                     Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -196,10 +200,10 @@ private fun HomeTask(w: Workspace, item: Obj) {
             Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 23.sp)
             val detail =
                 listOf(
-                        if (manual) "由我处理" else "AI 协作",
-                        if (item.bool("overdue")) "已逾期 " + item.str("due_date")
+                        if (manual) tr("由我处理") else tr("AI 协作"),
+                        if (item.bool("overdue")) tr("已逾期 ") + item.str("due_date")
                         else item.str("due_date"),
-                        if (item.int("priority") == 3) "高优先级" else "",
+                        if (item.int("priority") == 3) tr("高优先级") else "",
                     )
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")

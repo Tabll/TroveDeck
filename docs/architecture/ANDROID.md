@@ -8,6 +8,8 @@
 
 ## 代码分层
 
+登录和设置页共用 `core/InterfaceLanguage.kt`。语言选择保存在应用私有 SharedPreferences，由 Compose 状态、局部语言配置和编辑器配置更新界面。沿用当前 Activity、工作台和认证上下文。Gradle 将[共享词表](../development/UI_SYSTEM.md#界面语言)打入应用 assets，首次使用英文时读取。
+
 | 位置 | 职责 |
 | --- | --- |
 | `core/Api.kt` | Cookie / Origin / CSRF、严格服务器地址、响应上限、账户代次、幂等请求、GET 读取重连 |

@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { onScopeDispose, reactive } from 'vue'
 
 export interface ReadState {
@@ -27,8 +28,8 @@ export function useReadState() {
       if (current !== generation) return false
       const message = error instanceof Error ? error.message : ''
       state.error = message === 'Failed to fetch'
-        ? '网络未连接，请恢复连接后重试。'
-        : message || '暂时无法读取数据，请稍后重试。'
+        ? tr('网络未连接，请恢复连接后重试。')
+        : message || tr('暂时无法读取数据，请稍后重试。')
       return false
     } finally {
       if (current === generation) state.pending = false

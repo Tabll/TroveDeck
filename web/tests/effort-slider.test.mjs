@@ -1,3 +1,4 @@
+import { moduleURL } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ const { createApp, h, nextTick, ref } = await import('vue')
 const { descriptor } = parse(readFileSync(new URL('../src/components/AssistantEffortSlider.vue', import.meta.url), 'utf8'))
 const compiled = compileScript(descriptor, { id:'effort-test', inlineTemplate:true }).content
 const code = stripTypeScriptTypes(compiled).replace(/from (['"])vue\1/g, `from '${import.meta.resolve('vue')}'`)
-const { default: Slider } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+const { default: Slider } = await import(moduleURL(code))
 after(() => dom.window.close())
 
 function mount() {

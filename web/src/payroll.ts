@@ -1,5 +1,6 @@
-export const benefitLabels: Record<string, string> = { provident: '公积金', pension: '养老保险', medical: '医保' }
-export const salaryStates: Record<string, string> = { pending: '待确认', confirmed: '已入账', canceled: '已取消', reversed: '已冲销' }
+import { translatedLabels } from './i18n.ts'
+export const benefitLabels: Record<string, string> = translatedLabels({ provident: '公积金', pension: '养老保险', medical: '医保' })
+export const salaryStates: Record<string, string> = translatedLabels({ pending: '待确认', confirmed: '已入账', canceled: '已取消', reversed: '已冲销' })
 export interface SalaryLine { name: string; amount: string }
 export interface BenefitConfig {
   kind: string; employee_base: string; employer_base: string; employee_rate: string; employer_rate: string;

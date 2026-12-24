@@ -262,6 +262,19 @@ struct ContractTests {
         draftWorkspace.user = nil
         let staleSave = await recovered.sync()
         try check("a departed account cannot save a stale editor") { try require(!staleSave, "Stale draft saved") }
+        try check("interface copy keeps user text opaque and handles English counts") {
+            let file = URL(fileURLWithPath: "web/src/locales/shared/interface.en.json")
+            let copy = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+            try require(InterfaceCopy.render("{0} 次工具调用", [1], in: copy) == "1 tool call", "singular")
+            try require(InterfaceCopy.render("{0} 次工具调用", [3], in: copy) == "3 tool calls", "plural")
+            try require(InterfaceCopy.render("复制{0}", ["登录{0}"], in: copy) == "Copy 登录{0}", "literal data")
+            try require(InterfaceCopy.render("复制{0}", ["登录"], in: [:]) == "复制登录", "source fallback")
+            try require(InterfaceLanguage(rawValue: "fr") == nil, "unknown language")
+            let noticesFile = file.deletingLastPathComponent().appendingPathComponent("service.en.json")
+            let notices = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: noticesFile))
+            try require(notices["用户名或密码不正确"] == "Incorrect username or password.", "sign-in error")
+            try require(notices["创建待办清单"] == "Create task list", "tool label")
+        }
         passed += try await SpeechTests.run()
         print("\(passed) iOS contract tests passed; no real server was contacted.")
     }

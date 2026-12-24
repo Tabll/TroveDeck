@@ -1,6 +1,7 @@
 package cn.tabll.knowledgecenter.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -26,9 +27,12 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
@@ -46,6 +50,7 @@ import androidx.core.net.toUri
 import cn.tabll.knowledgecenter.BuildConfig
 import cn.tabll.knowledgecenter.R
 import cn.tabll.knowledgecenter.core.*
+import java.util.Locale
 
 @Composable
 fun KnowledgeTheme(w: Workspace, content: @Composable () -> Unit) {
@@ -118,7 +123,21 @@ fun KnowledgeTheme(w: Workspace, content: @Composable () -> Unit) {
                 surfaceVariant = Color(0xFFF4F6F5),
                 outline = Color(0xFF7F8C86),
             )
+    val context = LocalContext.current
+    val system = LocalConfiguration.current
+    val language = LanguagePreference.current
+    val configuration =
+        remember(system, language) {
+            Configuration(system).apply { setLocale(Locale.forLanguageTag(language.tag)) }
+        }
+    val resources =
+        remember(context, configuration) {
+            context.createConfigurationContext(configuration).resources
+        }
+    // Keep the activity context for biometric prompts and activity results.
     CompositionLocalProvider(
+        LocalConfiguration provides configuration,
+        LocalResources provides resources,
         LocalLookSettings provides settings,
         LocalLook provides preferences.copy(reduced = reduce),
     ) {
@@ -156,7 +175,7 @@ fun KnowledgeApp(w: Workspace) =
         }
         val feedback = LocalHapticFeedback.current
         var options by remember(w.accountScope) { mutableStateOf(false) }
-        val tabs = listOf("工作台", "知识库", "助手", "待办", "账本")
+        val tabs = listOf(tr("工作台"), tr("知识库"), tr("助手"), tr("待办"), tr("账本"))
         val icons =
             listOf(
                 Icons.Outlined.Dashboard,
@@ -215,7 +234,9 @@ fun KnowledgeApp(w: Workspace) =
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                w.assistant.model.str("name").ifEmpty { "选择模型" },
+                                                w.assistant.model.str("name").ifEmpty {
+                                                    tr("选择模型")
+                                                },
                                                 Modifier.weight(1f, fill = false),
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -251,7 +272,13 @@ fun KnowledgeApp(w: Workspace) =
                                     }
                                 } else {
                                     Text(
-                                        if (w.page.isEmpty()) tabs[w.tab] else w.page,
+                                        when (w.page) {
+                                            "settings" -> tr("设置")
+                                            "vault" -> tr("凭据保险库")
+                                            "calendar" -> tr("日历")
+                                            "membership" -> tr("会员与用量")
+                                            else -> tabs[w.tab]
+                                        },
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -262,13 +289,13 @@ fun KnowledgeApp(w: Workspace) =
                             navigationIcon = {
                                 if (w.page.isNotEmpty())
                                     IconButton(onClick = back) {
-                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("返回"))
                                     }
                             },
                             actions = {
                                 if (keyboard)
                                     IconButton(onClick = { focus.clearFocus() }) {
-                                        Icon(Icons.Outlined.KeyboardHide, "收起键盘")
+                                        Icon(Icons.Outlined.KeyboardHide, tr("收起键盘"))
                                     }
                                 if (w.page.isEmpty() && w.tab == 2) {
                                     IconButton(
@@ -281,7 +308,7 @@ fun KnowledgeApp(w: Workspace) =
                                             !w.assistant.sending &&
                                                 !w.assistant.changingAttachments,
                                     ) {
-                                        Icon(Icons.Outlined.History, "对话记录")
+                                        Icon(Icons.Outlined.History, tr("对话记录"))
                                     }
                                     IconButton(
                                         onClick = {
@@ -292,22 +319,22 @@ fun KnowledgeApp(w: Workspace) =
                                             !w.assistant.sending &&
                                                 !w.assistant.changingAttachments,
                                     ) {
-                                        Icon(Icons.Outlined.Add, "新对话")
+                                        Icon(Icons.Outlined.Add, tr("新对话"))
                                     }
                                 } else if (w.page.isEmpty()) {
                                     IconButton(
                                         onClick = { w.task { w.refresh() } },
                                         enabled = w.busy == 0,
                                     ) {
-                                        Icon(Icons.Outlined.Refresh, "刷新")
+                                        Icon(Icons.Outlined.Refresh, tr("刷新"))
                                     }
                                     IconButton(
                                         onClick = {
                                             focus.clearFocus()
-                                            w.page = "设置"
+                                            w.page = "settings"
                                         }
                                     ) {
-                                        Icon(Icons.Outlined.Settings, "设置")
+                                        Icon(Icons.Outlined.Settings, tr("设置"))
                                     }
                                 }
                             },
@@ -430,10 +457,10 @@ fun KnowledgeApp(w: Workspace) =
                                             )
                                         w.user == null -> LoginScreen(w)
                                         editor -> DocumentEditor(w)
-                                        w.page == "设置" -> SettingsScreen(w)
-                                        w.page == "凭据保险库" -> VaultScreen(w)
-                                        w.page == "日历" -> CalendarScreen(w)
-                                        w.page == "会员与用量" -> MembershipScreen(w)
+                                        w.page == "settings" -> SettingsScreen(w)
+                                        w.page == "vault" -> VaultScreen(w)
+                                        w.page == "calendar" -> CalendarScreen(w)
+                                        w.page == "membership" -> MembershipScreen(w)
                                         w.tab == 0 -> HomeScreen(w)
                                         w.tab == 1 -> DocumentsScreen(w)
                                         w.tab == 2 -> AssistantScreen(w, options) { options = it }
@@ -506,20 +533,32 @@ fun LoginScreen(w: Workspace) {
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            Spacer(Modifier.weight(1f))
+            val context = LocalContext.current
+            val next = LanguagePreference.current.other
+            TextButton(
+                onClick = { LanguagePreference.select(context, next) },
+                modifier = Modifier.testTag("login.language"),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Icon(Icons.Outlined.Language, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(next.nativeName)
+            }
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            if (register) "创建你的工作台" else "登录工作台",
+            if (register) tr("创建你的工作台") else tr("登录工作台"),
             fontSize = 28.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(10.dp))
-        Caption("管理资料、待办和账本，随时与助手对话。")
+        Caption(tr("管理资料、待办和账本，随时与助手对话。"))
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             username,
             { username = it },
-            label = { Text("用户名") },
+            label = { Text(tr("用户名")) },
             keyboardOptions =
                 KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
@@ -530,7 +569,7 @@ fun LoginScreen(w: Workspace) {
         OutlinedTextField(
             password,
             { password = it },
-            label = { Text(if (register) "密码（至少 12 位）" else "密码") },
+            label = { Text(if (register) tr("密码（至少 12 位）") else tr("密码")) },
             singleLine = true,
             visualTransformation =
                 if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -542,7 +581,7 @@ fun LoginScreen(w: Workspace) {
                     Icon(
                         if (revealPassword) Icons.Outlined.VisibilityOff
                         else Icons.Outlined.Visibility,
-                        if (revealPassword) "隐藏密码" else "显示密码",
+                        if (revealPassword) tr("隐藏密码") else tr("显示密码"),
                     )
                 }
             },
@@ -557,19 +596,19 @@ fun LoginScreen(w: Workspace) {
             enabled = w.busy == 0 && username.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Text(if (w.busy > 0) "正在连接…" else if (register) "创建免费账户" else "登录")
+            Text(if (w.busy > 0) tr("正在连接…") else if (register) tr("创建免费账户") else tr("登录"))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { register = !register }) {
-                Text(if (register) "已有账户，去登录" else "创建账户")
+                Text(if (register) tr("已有账户，去登录") else tr("创建账户"))
             }
-            TextButton(onClick = { advanced = !advanced }) { Text("服务器设置") }
+            TextButton(onClick = { advanced = !advanced }) { Text(tr("服务器设置")) }
         }
         AnimatedVisibility(advanced) {
             OutlinedTextField(
                 server,
                 { server = it },
-                label = { Text("HTTPS 服务器地址") },
+                label = { Text(tr("HTTPS 服务器地址")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -586,10 +625,10 @@ fun LoginScreen(w: Workspace) {
             ) {
                 Icon(Icons.Outlined.Science, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("进入本机合成预览")
+                Text(tr("进入本机合成预览"))
             }
             Text(
-                "仅连接独立测试数据，不调用真实模型",
+                tr("仅连接独立测试数据，不调用真实模型"),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -685,8 +724,8 @@ fun ConfirmDialog(title: String, text: String, onDismiss: () -> Unit, onConfirm:
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("确认") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(tr("确认")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("取消")) } },
     )
 }
 

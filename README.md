@@ -4,6 +4,8 @@
 
 **TroveDeck** 是一套面向自托管场景的个人数据工作台，将**文档知识库、复式账本、内置凭据保险库与人工 / AI 待办**整合在同一套权限与数据边界内，通过统一日历和跨模块关联衔接。Web、iOS / Android 原生客户端与标准 MCP 共用同一业务层与审计体系。
 
+Web、iOS 和 Android 支持[简体中文与英文切换](docs/product/USER_GUIDE.md#切换界面语言)。Select **English** on the sign-in screen or change **Interface language** in Settings. Your content stays in its original language.
+
 > 注：为保持容器、数据库迁移、移动端包名及既有自托管实例的向后兼容，项目内部 Python 包名与容器服务名保留 `knowledgecenter`。
 
 ## 核心能力

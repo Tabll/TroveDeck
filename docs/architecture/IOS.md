@@ -4,6 +4,8 @@
 
 ## 设计与结构
 
+登录页和设置页共用 `Core/InterfaceLanguage.swift`。SwiftUI 观察 `LanguagePreference`，以 `UserDefaults` 保存本机选择，更新视图环境的 Locale 和嵌入编辑器的语言。切换不重建 Workspace。工程随应用打包[共享词表](../development/UI_SYSTEM.md#界面语言)，录音和 Face ID 用途说明由系统从两份 `InfoPlist.strings` 选择。
+
 iPhone 使用系统底部 TabView，iPad 使用可适配侧栏。工作台、知识库、助手、待办、账本各自保留 NavigationStack。工作台显示近期待办与资料，连接日历、凭据和设置。导航、菜单、按钮和表单使用系统 Liquid Glass，正文、审批和输入框使用实色表面。输入焦点改变描边，编辑时可直接收起键盘。默认松绿，按账户读取主题色和显示模式，支持动态字体、深浅色、安全区和 VoiceOver 标签。
 
 助手默认使用对话布局和绽放动效。布局、动效和减少动态效果通过 AppStorage 保存在设备上，键名由服务地址与账户标识的摘要派生。AssistantMotion 用 Canvas 绘制当前阶段，进入后台、系统要求减少动态效果或用户关闭动效时停止循环。动效选项只读本地示例。分栏布局在内容宽度达到 780 pt 且未启用辅助字号时显示 TurnInspector，其他情况使用系统面板。用户向上翻看、展开记录或阅读详情时暂停自动跟随。

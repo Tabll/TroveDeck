@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import type {DraftRecord} from './articleDrafts'
 
 const database='knowledgecenter-article-drafts'
@@ -25,11 +26,11 @@ function db(){
     request.onupgradeneeded=()=>{const store=request.result.createObjectStore('drafts',{keyPath:'key'});store.createIndex('owner','owner')}
     request.onerror=()=>{opening=undefined;reject(request.error)}
     request.onsuccess=()=>{request.result.onversionchange=()=>{request.result.close();opening=undefined};resolve(request.result)}
-    request.onblocked=()=>{opening=undefined;reject(new Error('本机草稿存储被另一页面占用'))}
+    request.onblocked=()=>{opening=undefined;reject(new Error(tr('本机草稿存储被另一页面占用')))}
   })
   return opening
 }
-function completed(transaction:IDBTransaction){return new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(transaction.error||new Error('本机草稿未保存'))})}
+function completed(transaction:IDBTransaction){return new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(transaction.error||new Error(tr('本机草稿未保存')))})}
 export function allowDraftCache(owner:string){revoked.delete(owner)}
 export async function cacheDraft(record:DraftRecord){
   if(revoked.has(record.owner))return

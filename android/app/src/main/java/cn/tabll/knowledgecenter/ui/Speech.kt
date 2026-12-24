@@ -31,7 +31,7 @@ fun SpeechDialog(w: Workspace) {
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) s.startRecording(permissionTicket)
-            else if (s.current(permissionTicket)) s.message = "麦克风权限未授予，仍可选择音频文件。"
+            else if (s.current(permissionTicket)) s.message = tr("麦克风权限未授予，仍可选择音频文件。")
         }
     val file =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -53,33 +53,35 @@ fun SpeechDialog(w: Workspace) {
                     Icon(Icons.Outlined.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "语音输入",
+                        tr("语音输入"),
                         fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { s.dispose() }) { Icon(Icons.Outlined.Close, "关闭语音输入") }
+                    IconButton(onClick = { s.dispose() }) {
+                        Icon(Icons.Outlined.Close, tr("关闭语音输入"))
+                    }
                 }
-                Caption(if (s.enabled) s.connection.str("name") else "语音服务尚未启用，请联系管理员配置。")
+                Caption(if (s.enabled) s.connection.str("name") else tr("语音服务尚未启用，请联系管理员配置。"))
                 Caption(
-                    if (s.remaining == null) "本周期不限时长 · 单段最多 ${s.maximum} 秒"
-                    else "本周期剩余 ${s.remaining} 秒 · 单段最多 ${s.maximum} 秒"
+                    if (s.remaining == null) tr("本周期不限时长 · 单段最多 {0} 秒", s.maximum)
+                    else tr("本周期剩余 {0} 秒 · 单段最多 {1} 秒", s.remaining, s.maximum)
                 )
                 if (s.phase in listOf("loading", "converting", "recognizing", "querying")) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Caption(
                         mapOf(
-                                "loading" to "读取服务与额度…",
-                                "converting" to "正在本机转换音频…",
-                                "recognizing" to "识别中，请稍候…",
-                                "querying" to "正在查询原请求…",
+                                "loading" to tr("读取服务与额度…"),
+                                "converting" to tr("正在本机转换音频…"),
+                                "recognizing" to tr("识别中，请稍候…"),
+                                "querying" to tr("正在查询原请求…"),
                             )[s.phase]
                             .orEmpty()
                     )
                 }
                 if (s.phase == "recording") {
                     Text(
-                        "正在录音  ${"%.1f".format(s.elapsed)} 秒",
+                        tr("正在录音  {0} 秒", "%.1f".format(s.elapsed)),
                         fontSize = 22.sp,
                         modifier = Modifier.padding(vertical = 20.dp),
                     )
@@ -89,7 +91,7 @@ fun SpeechDialog(w: Workspace) {
                     )
                     Button(onClick = { s.stopRecording() }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Stop, null)
-                        Text("停止录音")
+                        Text(tr("停止录音"))
                     }
                 } else if (
                     s.phase !in
@@ -112,7 +114,7 @@ fun SpeechDialog(w: Workspace) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp))
-                            Text("开始录音")
+                            Text(tr("开始录音"))
                         }
                         OutlinedButton(
                             onClick = {
@@ -122,34 +124,34 @@ fun SpeechDialog(w: Workspace) {
                             enabled = s.enabled,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("选择音频")
+                            Text(tr("选择音频"))
                         }
                     }
                     if (w.synthetic)
                         TextButton(onClick = { s.syntheticClip() }, enabled = s.enabled) {
                             Icon(Icons.Outlined.Science, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("使用 2 秒合成音频")
+                            Text(tr("使用 2 秒合成音频"))
                         }
                 }
                 s.clip?.let { clip ->
                     if (s.phase != "recording") {
                         Panel {
                             Text(
-                                "${"%.1f".format(clip.seconds)} 秒 · 预占 ${clip.reserved} 秒",
+                                tr("{0} 秒 · 预占 {1} 秒", "%.1f".format(clip.seconds), clip.reserved),
                                 fontWeight = FontWeight.Medium,
                             )
-                            Caption("已在本机转换为标准 WAV")
+                            Caption(tr("已在本机转换为标准 WAV"))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(
                                     onClick = { s.play() },
                                     enabled = s.phase !in listOf("recognizing", "converting"),
                                 ) {
                                     Icon(Icons.Outlined.PlayArrow, null)
-                                    Text("试听")
+                                    Text(tr("试听"))
                                 }
                                 Button(onClick = { s.confirm = true }, enabled = s.canRecognize) {
-                                    Text("识别为文字")
+                                    Text(tr("识别为文字"))
                                 }
                             }
                         }
@@ -158,13 +160,13 @@ fun SpeechDialog(w: Workspace) {
                 s.message?.let { Caption(it) }
                 if (s.phase == "unknown")
                     OutlinedButton(onClick = { s.lookup() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("查询原请求")
+                        Text(tr("查询原请求"))
                     }
                 if (s.phase == "result") {
                     OutlinedTextField(
                         s.text,
                         { s.text = it },
-                        label = { Text("转写结果 · 可以编辑") },
+                        label = { Text(tr("转写结果 · 可以编辑")) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 300.dp),
                         minLines = 4,
                     )
@@ -173,12 +175,12 @@ fun SpeechDialog(w: Workspace) {
                         enabled = s.text.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("插入输入框")
+                        Text(tr("插入输入框"))
                     }
-                    Caption("插入后仍由你确认发送，不会自动调用助手。")
+                    Caption(tr("插入后仍由你确认发送，不会自动调用助手。"))
                 }
                 if (s.recent.isNotEmpty()) {
-                    SectionLabel("近期本人转写")
+                    SectionLabel(tr("近期本人转写"))
                     s.recent.forEach { value ->
                         Row(
                             Modifier.fillMaxWidth(),
@@ -191,7 +193,11 @@ fun SpeechDialog(w: Workspace) {
                                 Column(horizontalAlignment = Alignment.Start) {
                                     Text(
                                         value.str("text").take(36).ifBlank {
-                                            "${value.str("state")} · ${value.int("charged_seconds")} 秒"
+                                            tr(
+                                                "{0} · {1} 秒",
+                                                value.str("state"),
+                                                value.int("charged_seconds"),
+                                            )
                                         },
                                         maxLines = 2,
                                     )
@@ -199,19 +205,19 @@ fun SpeechDialog(w: Workspace) {
                                 }
                             }
                             IconButton(onClick = { s.clearResult(value.id) }) {
-                                Icon(Icons.Outlined.DeleteOutline, "清除转写文字")
+                                Icon(Icons.Outlined.DeleteOutline, tr("清除转写文字"))
                             }
                         }
                     }
-                    Caption("清除文字不会删除计量记录。原音频不上传到公开存储。")
+                    Caption(tr("清除文字不会删除计量记录。原音频不上传到公开存储。"))
                 }
             }
         }
     }
     if (s.confirm)
         ConfirmDialog(
-            "确认发送音频识别？",
-            "将向 ${s.connection.str("name")} 发送所选音频，预占 ${s.clip?.reserved?:0} 秒额度。",
+            tr("确认发送音频识别？"),
+            tr("将向 {0} 发送所选音频，预占 {1} 秒额度。", s.connection.str("name"), s.clip?.reserved ?: 0),
             { s.confirm = false },
             { s.recognize() },
         )

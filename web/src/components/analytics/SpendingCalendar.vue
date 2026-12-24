@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../../i18n.ts'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { ArrowUpRight, ChevronLeft, ChevronRight } from '@lucide/vue'
 import { monthDays } from '../../calendar'
@@ -29,10 +30,10 @@ const current = computed(() => rows.value.get(selected.value))
 </script>
 <template>
   <div class="spending-calendar">
-    <div class="spending-month"><UiButton class="icon-button" aria-label="查看上个月消费" :disabled="months.indexOf(month) <= 0" @click="navigate(-1)"><ChevronLeft :size="17"/></UiButton><UiSelect v-model="month" aria-label="消费日历月份" :options="months.map(m => ({ value: m, label: m }))" @change="selected = days.find(d => d.date.startsWith(month))?.date || ''"/><UiButton class="icon-button" aria-label="查看下个月消费" :disabled="months.indexOf(month) >= months.length - 1" @click="navigate(1)"><ChevronRight :size="17"/></UiButton></div>
-    <div class="spending-weekdays" aria-hidden="true"><span v-for="d in ['一','二','三','四','五','六','日']" :key="d">{{ d }}</span></div>
-    <div class="spending-grid" role="group" aria-label="每日支出发生额，方向键选择日期"><button v-for="d in cells" :key="d.value" :id="`${id}-${d.value}`" type="button" :disabled="d.outside || !rows.has(d.value)" :tabindex="selected === d.value ? 0 : -1" :class="['heat-' + (d.outside ? 0 : level(d.value)), { 'is-outside': d.outside || !rows.has(d.value) }]" :aria-pressed="selected === d.value" :aria-label="`${d.value}，支出发生额 ${amountText(rows.get(d.value)?.spending || '0', currency)}`" @click="selected = d.value" @focus="selected = d.value" @keydown="key($event, d.value)"><span>{{ d.day }}</span><small>{{ !d.outside && rows.has(d.value) && Number(rows.get(d.value)!.spending) > 0 ? axisText(Number(rows.get(d.value)!.spending)) : '·' }}</small></button></div>
-    <div class="heat-legend"><span>少</span><i v-for="n in 5" :key="n" :class="'heat-' + (n - 1)"/><span>多</span><small>按所选期间相对金额</small></div>
-    <div v-if="current" class="calendar-readout"><div><strong>{{ current.date }}</strong><p>发生 {{ amountText(current.spending, currency) }} · 抵减 {{ amountText(current.credits, currency) }}</p></div><UiButton class="icon-button" :aria-label="`查看 ${current.date} 的记录`" @click="$emit('select', current.date)"><ArrowUpRight :size="18"/></UiButton></div>
+    <div class="spending-month"><UiButton class="icon-button" :aria-label="tr('查看上个月消费')" :disabled="months.indexOf(month) <= 0" @click="navigate(-1)"><ChevronLeft :size="17"/></UiButton><UiSelect v-model="month" :aria-label="tr('消费日历月份')" :options="months.map(m => ({ value: m, label: m }))" @change="selected = days.find(d => d.date.startsWith(month))?.date || ''"/><UiButton class="icon-button" :aria-label="tr('查看下个月消费')" :disabled="months.indexOf(month) >= months.length - 1" @click="navigate(1)"><ChevronRight :size="17"/></UiButton></div>
+    <div class="spending-weekdays" aria-hidden="true"><span v-for="d in [tr('一'),tr('二'),tr('三'),tr('四'),tr('五'),tr('六'),tr('日')]" :key="d">{{ d }}</span></div>
+    <div class="spending-grid" role="group" :aria-label="tr('每日支出发生额，方向键选择日期')"><button v-for="d in cells" :key="d.value" :id="`${id}-${d.value}`" type="button" :disabled="d.outside || !rows.has(d.value)" :tabindex="selected === d.value ? 0 : -1" :class="['heat-' + (d.outside ? 0 : level(d.value)), { 'is-outside': d.outside || !rows.has(d.value) }]" :aria-pressed="selected === d.value" :aria-label="tr('{0}，支出发生额 {1}', d.value, amountText(rows.get(d.value)?.spending || '0', currency))" @click="selected = d.value" @focus="selected = d.value" @keydown="key($event, d.value)"><span>{{ d.day }}</span><small>{{ !d.outside && rows.has(d.value) && Number(rows.get(d.value)!.spending) > 0 ? axisText(Number(rows.get(d.value)!.spending)) : '·' }}</small></button></div>
+    <div class="heat-legend"><span>{{ tr('少') }}</span><i v-for="n in 5" :key="n" :class="'heat-' + (n - 1)"/><span>{{ tr('多') }}</span><small>{{ tr('按所选期间相对金额') }}</small></div>
+    <div v-if="current" class="calendar-readout"><div><strong>{{ current.date }}</strong><p>{{ tr('发生 {0} · 抵减 {1}', amountText(current.spending, currency), amountText(current.credits, currency)) }}</p></div><UiButton class="icon-button" :aria-label="tr('查看 {0} 的记录', current.date)" @click="$emit('select', current.date)"><ArrowUpRight :size="18"/></UiButton></div>
   </div>
 </template>

@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { sourceLocation } from './assistantResults.ts'
@@ -20,7 +21,7 @@ const markdown = new Marked({
     // Model image URLs must never silently contact tracking servers.
     image({ href, text }) {
       const safe = assistantLink(href)
-      return safe ? `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer">${escape(text || '查看图片')}</a>` : escape(text)
+      return safe ? `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer">${escape(text || tr('查看图片'))}</a>` : escape(text)
     },
     link({ href, tokens }) {
       const text = this.parser.parseInline(tokens), safe = assistantLink(href)
@@ -31,11 +32,11 @@ const markdown = new Marked({
   markdown.use({extensions:[{
     name:'citation',level:'inline',start:src=>src.indexOf('[[source:'),
     tokenizer(src){const match=/^\[\[source:([a-f0-9-]{36})\]\]/.exec(src);if(match)return {type:'citation',raw:match[0],id:match[1]}},
-    renderer(token){const source=verified.get(token.id);if(!source)return '<span class="assistant-citation-unverified">[未核验引用]</span>'
-      if(!source.available)return '<span class="assistant-citation-unverified">[来源不可用]</span>'
+    renderer(token){const source=verified.get(token.id);if(!source)return `<span class="assistant-citation-unverified">${escape(tr('[未核验引用]'))}</span>`
+      if(!source.available)return `<span class="assistant-citation-unverified">${escape(tr('[来源不可用]'))}</span>`
       if(!numbers.has(source.id))numbers.set(source.id,numbers.size+1)
       const index=numbers.get(source.id)
-      return `<a class="assistant-citation" href="#source-${source.id}" data-source-id="${source.id}" aria-label="来源 ${index}：${escape(source.title)}" title="${escape(source.title+' · '+sourceLocation(source.location)+(source.historical?' · 历史版本':''))}">[${index}]</a>`},
+      return `<a class="assistant-citation" href="#source-${source.id}" data-source-id="${source.id}" aria-label="${escape(tr('来源 {0}：{1}',index,source.title))}" title="${escape(source.title+' · '+sourceLocation(source.location)+(source.historical?tr(' · 历史版本'):''))}">[${index}]</a>`},
   }]})
   return DOMPurify.sanitize(markdown.parse(text, { async: false }), {
     ALLOWED_TAGS: ['p','br','h1','h2','h3','h4','h5','h6','strong','em','del','code','pre','blockquote','ul','ol','li','a','hr','table','thead','tbody','tr','th','td','input','span'],

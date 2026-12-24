@@ -82,7 +82,7 @@ class Workspace(application: Application) : AndroidViewModel(application) {
     }
 
     fun fail(e: Exception) {
-        error = if (e is ApiFailure) e.message else e.message ?: "操作未完成，请重试"
+        error = if (e is ApiFailure) e.message else e.message ?: tr("操作未完成，请重试")
         if (e is ApiFailure && e.status == 401) clear(preserveDrafts = true)
     }
 
@@ -272,7 +272,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
     fun removeImage(id: String) = changeImages { current ->
         if (current.none { it.id == id }) return@changeImages current
         val result = w.api.call("assistant/images/$id", "DELETE")
-        check(result.bool("removed")) { "未能确认图片已移除，请核对后重试。" }
+        check(result.bool("removed")) { tr("未能确认图片已移除，请核对后重试。") }
         current.filterNot { it.id == id }
     }
 
@@ -388,8 +388,8 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
                 (draft.isBlank() && images.isEmpty())
         )
             return@task
-        require(draft.codePointCount(0, draft.length) <= 16000) { "消息不能超过 16000 个字符" }
-        require(images.isEmpty() || model.bool("supports_images")) { "所选模型不支持图片" }
+        require(draft.codePointCount(0, draft.length) <= 16000) { tr("消息不能超过 16000 个字符") }
+        require(images.isEmpty() || model.bool("supports_images")) { tr("所选模型不支持图片") }
         sending = true
         try {
             val draftKey = conversation ?: "new"
@@ -400,7 +400,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
             w.api.call(
                 "assistant/conversations",
                 "POST",
-                obj("id" to id, "title" to draft.take(60).ifBlank { "图片对话" }),
+                obj("id" to id, "title" to draft.take(60).ifBlank { tr("图片对话") }),
             )
             val run =
                 w.api.call(
@@ -461,7 +461,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
             for (attempt in 0..4) {
                 try {
                     if (attempt > 0) {
-                        streamNotice = "连接中断，正在恢复已有对话…"
+                        streamNotice = tr("连接中断，正在恢复已有对话…")
                         delay((1L shl attempt) * 500)
                     }
                     val snapshot = w.api.call("assistant/runs/$id")
@@ -495,7 +495,7 @@ class AssistantState(private val w: Workspace, private val scope: CoroutineScope
                     /* only GET snapshot + events are retried */
                 }
             }
-            streamNotice = "暂时无法接收，点击继续接收。已提交的消息不会重发。"
+            streamNotice = tr("暂时无法接收，点击继续接收。已提交的消息不会重发。")
         }
     }
 

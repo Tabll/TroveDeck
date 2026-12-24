@@ -60,15 +60,15 @@ struct AssistantView: View {
                 }.onChange(of: wide) { _, open in if open { showDetails = false } }
             }
             .background(KC.card)
-            .navigationTitle("智能助手").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("智能助手")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("对话记录", systemImage: "clock.arrow.circlepath") { focused = false; showHistory = true }
+                    Button(tr("对话记录"), systemImage: "clock.arrow.circlepath") { focused = false; showHistory = true }
                         .labelStyle(.iconOnly).disabled(workspace.busy || uploading)
                 }
                 ToolbarItem(placement: .principal) { modelMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("新对话", systemImage: "square.and.pencil") {
+                    Button(tr("新对话"), systemImage: "square.and.pencil") {
                         focused = false
                         workspace.newConversation()
                     }.labelStyle(.iconOnly).disabled(workspace.busy || uploading)
@@ -83,7 +83,7 @@ struct AssistantView: View {
             .sheet(isPresented: $showDetails) {
                 NavigationStack {
                     TurnInspector(run: inspected)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showDetails = false } } }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("完成")) { showDetails = false } } }
                         .navigationBarTitleDisplayMode(.inline)
                 }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
@@ -135,7 +135,7 @@ struct AssistantView: View {
                 proxy.scrollTo(last == nil ? "top" : "bottom", anchor: last == nil ? .top : .bottom)
             }
             if !atBottom && !following && !workspace.runs.isEmpty {
-                Button("回到最新", systemImage: "arrow.down") {
+                Button(tr("回到最新"), systemImage: "arrow.down") {
                     following = true
                     withAnimation(style.transition) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }.font(.footnote.weight(.medium)).buttonStyle(.bordered).controlSize(.regular)
@@ -151,15 +151,15 @@ struct AssistantView: View {
                 Text("Trove").font(.headline)
                 if workspace.isDemo { DemoBadge() }
             }
-            Text("今天想处理什么？").font(.title.weight(.semibold)).tracking(-0.6)
+            Text(tr("今天想处理什么？")).font(.title.weight(.semibold)).tracking(-0.6)
             VStack(spacing: 0) {
-                prompt("整理最近的设计笔记", icon: "doc.text.magnifyingglass", value: "帮我整理最近的设计笔记，提炼要点和下一步行动。")
+                prompt(tr("整理最近的设计笔记"), icon: "doc.text.magnifyingglass", value: tr("帮我整理最近的设计笔记，提炼要点和下一步行动。"))
                 Divider()
-                prompt("安排今天的待办", icon: "checklist", value: "请查看我的待办，按优先级安排今天的计划。")
+                prompt(tr("安排今天的待办"), icon: "checklist", value: tr("请查看我的待办，按优先级安排今天的计划。"))
                 Divider()
-                prompt("回顾本月收支", icon: "chart.bar", value: "按账本和币种分别总结本月收支，列出值得注意的变化。")
+                prompt(tr("回顾本月收支"), icon: "chart.bar", value: tr("按账本和币种分别总结本月收支，列出值得注意的变化。"))
             }
-            if workspace.models.isEmpty { Label("管理员配置模型后即可开始对话。", systemImage: "info.circle").font(.footnote).foregroundStyle(KC.muted) }
+            if workspace.models.isEmpty { Label(tr("管理员配置模型后即可开始对话。"), systemImage: "info.circle").font(.footnote).foregroundStyle(KC.muted) }
         }.padding(.vertical, 8)
     }
 
@@ -180,20 +180,20 @@ struct AssistantView: View {
 
     private var modelMenu: some View {
         Menu {
-            Picker("对话布局", selection: $layout) {
+            Picker(tr("对话布局"), selection: $layout) {
                 ForEach(AssistantLayout.allCases, id: \.self) { choice in
                     Label(choice.title, systemImage: choice == .desk ? "rectangle.split.2x1" : choice == .quiet ? "text.alignleft" : "bubble.left.and.bubble.right")
                         .tag(choice)
                 }
             }.pickerStyle(.inline)
-            Section("选择模型") {
+            Section(tr("选择模型")) {
                 ForEach(workspace.models) { model in
                     Button { workspace.selectedModel = model.id } label: {
                         Label(model["name"].string, systemImage: model.id == workspace.selectedModel ? "checkmark" : "circle")
                     }.disabled(workspace.activeRun != nil || uploading || workspace.busy)
                 }
             }
-            Section("思考级别") {
+            Section(tr("思考级别")) {
                 ForEach(["default"] + workspace.model["reasoning_options"].array.map(\.string).filter { $0 != "default" }, id: \.self) { value in
                     Button { workspace.reasoning = value } label: {
                         Label(effort(value), systemImage: workspace.reasoning == value ? "checkmark" : "circle")
@@ -203,14 +203,14 @@ struct AssistantView: View {
         } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(workspace.model["name"].string.nonempty ?? "选择模型")
+                    Text(workspace.model["name"].string.nonempty ?? tr("选择模型"))
                         .font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                 }
                 Text(layout.title + " · " + effort(workspace.reasoning)).font(.caption2).foregroundStyle(KC.muted).lineLimit(1)
             }.foregroundStyle(.primary).frame(minHeight: 44)
         }
-        .accessibilityLabel("模型与对话布局").accessibilityIdentifier("assistant.options")
+        .accessibilityLabel(tr("模型与对话布局")).accessibilityIdentifier("assistant.options")
         .accessibilityValue("\(workspace.model["name"].string) · \(layout.title) · \(effort(workspace.reasoning))")
     }
 
@@ -223,7 +223,7 @@ struct AssistantView: View {
                 .font(.system(size: 18)).frame(width: 44, height: 44).foregroundStyle(KC.muted)
                 .contentShape(Rectangle())
         }.buttonStyle(TouchStyle(reduced: style.reduced))
-            .accessibilityLabel("收起键盘").accessibilityIdentifier("assistant.dismissKeyboard")
+            .accessibilityLabel(tr("收起键盘")).accessibilityIdentifier("assistant.dismissKeyboard")
     }
 
     @ViewBuilder private var submitButton: some View {
@@ -231,7 +231,7 @@ struct AssistantView: View {
             Button { Task { await workspace.stop() } } label: {
                 Image(systemName: "stop.fill").frame(width: 44, height: 44)
                     .foregroundStyle(style.tint).background(style.tint.opacity(0.12), in: Circle())
-            }.accessibilityLabel("停止回复").disabled(workspace.busy)
+            }.accessibilityLabel(tr("停止回复")).disabled(workspace.busy)
         } else {
             let enabled = workspace.canSend && !uploading && (workspace.attachments.isEmpty || workspace.model["supports_images"].bool)
             Button {
@@ -243,7 +243,7 @@ struct AssistantView: View {
                     .foregroundStyle(enabled ? KC.card : KC.muted).frame(width: 44, height: 44)
                     .background(enabled ? style.tint : KC.soft, in: Circle())
                     .animation(style.transition, value: enabled)
-            }.disabled(!enabled).accessibilityLabel("发送消息").accessibilityIdentifier("assistant.send")
+            }.disabled(!enabled).accessibilityLabel(tr("发送消息")).accessibilityIdentifier("assistant.send")
         }
     }
 
@@ -252,7 +252,7 @@ struct AssistantView: View {
         let uploadSymbol = uploading ? "hourglass" : "plus"
         return VStack(spacing: 6) {
             if let notice = workspace.streamNotice, !compact {
-                HStack { Text(notice).font(.caption); Spacer(); Button("继续接收") { if let run = workspace.activeRun { workspace.resumeStream(run.id) } }.font(.caption.weight(.semibold)) }.padding(12).background(KC.canvas, in: .rect(cornerRadius: 14))
+                HStack { Text(notice).font(.caption); Spacer(); Button(tr("继续接收")) { if let run = workspace.activeRun { workspace.resumeStream(run.id) } }.font(.caption.weight(.semibold)) }.padding(12).background(KC.canvas, in: .rect(cornerRadius: 14))
             }
             VStack(alignment: .leading, spacing: 5) {
                 if !workspace.attachments.isEmpty && !compact {
@@ -265,7 +265,7 @@ struct AssistantView: View {
                                     Button { Task { await workspace.removeAttachment(image.id) } } label: {
                                         Image(systemName: "xmark.circle.fill").font(.title3)
                                             .frame(width: 44, height: 44).contentShape(Rectangle())
-                                    }.accessibilityLabel("移除图片").disabled(workspace.busy || uploading)
+                                    }.accessibilityLabel(tr("移除图片")).disabled(workspace.busy || uploading)
                                 }.font(.caption).padding(6).background(.quaternary, in: .rect(cornerRadius: 14))
                             }
                         }
@@ -275,10 +275,10 @@ struct AssistantView: View {
                     if focused && compact {
                         dismissKeyboard
                         if !workspace.attachments.isEmpty {
-                            Text("\(workspace.attachments.count) 张图片").font(.caption)
+                            Text(tr("{0} 张图片", workspace.attachments.count)).font(.caption)
                         }
                     }
-                    TextField("发消息给 Trove…", text: $state.draft, axis: .vertical)
+                    TextField(tr("发消息给 Trove…"), text: $state.draft, axis: .vertical)
                         .lineLimit(1...(compact ? 1 : typeSize.isAccessibilitySize ? 2 : 4))
                         .disabled(workspace.busy).font(.body).focused($focused)
                         .padding(.horizontal, 8).padding(.vertical, 6)
@@ -292,58 +292,58 @@ struct AssistantView: View {
                     HStack(spacing: 2) {
                         PhotosPicker(selection: $photos, maxSelectionCount: max(1, 4 - workspace.attachments.count), matching: .images) {
                             Image(systemName: uploadSymbol).font(.system(size: 20, weight: .regular)).frame(width: 44, height: 44)
-                        }.disabled(!workspace.model["supports_images"].bool || uploading || workspace.attachments.count >= 4 || workspace.activeRun != nil).accessibilityLabel("添加图片")
+                        }.disabled(!workspace.model["supports_images"].bool || uploading || workspace.attachments.count >= 4 || workspace.activeRun != nil).accessibilityLabel(tr("添加图片"))
                         Menu {
-                            Section("工具范围") {
-                                ForEach([("knowledge", "知识库"), ("todos", "待办"), ("finance", "账本"), ("calendar", "日历"), ("secret_metadata", "凭据目录")], id: \.0) { key, label in
+                            Section(tr("工具范围")) {
+                                ForEach([("knowledge", tr("知识库")), ("todos", tr("待办")), ("finance", tr("账本")), ("calendar", tr("日历")), ("secret_metadata", tr("凭据目录"))], id: \.0) { key, label in
                                     Button { if workspace.modules.contains(key) { workspace.modules.remove(key) } else { workspace.modules.insert(key) } } label: { Label(label, systemImage: workspace.modules.contains(key) ? "checkmark" : "circle") }
                                 }
                             }
                             if !workspace.externalTools.isEmpty {
-                                Section("管理员提供的外部工具") {
+                                Section(tr("管理员提供的外部工具")) {
                                     ForEach(workspace.externalTools) { tool in
                                         Button { if workspace.selectedExternal.contains(tool.id) { workspace.selectedExternal.remove(tool.id) } else { workspace.selectedExternal.insert(tool.id) } } label: { Label(tool["name"].string, systemImage: workspace.selectedExternal.contains(tool.id) ? "checkmark" : "circle") }
                                     }
                                 }
                             }
-                            Text("写入和外部工具操作始终需要审批。")
-                        } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)).frame(width: 44, height: 44) }.accessibilityLabel("选择工具范围")
+                            Text(tr("写入和外部工具操作始终需要审批。"))
+                        } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)).frame(width: 44, height: 44) }.accessibilityLabel(tr("选择工具范围"))
                         Button { focused = false; showMotion = true } label: {
                             AgentMark(size: 21).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("选择思考动效").accessibilityIdentifier("assistant.motion")
+                        }.accessibilityLabel(tr("选择思考动效")).accessibilityIdentifier("assistant.motion")
                         Spacer(minLength: 0)
                         Button { focused = false; showSpeech = true } label: {
                             Image(systemName: "mic").font(.system(size: 18)).frame(width: 44, height: 44)
-                        }.disabled(workspace.activeRun != nil || uploading || workspace.busy).accessibilityLabel("语音输入").accessibilityIdentifier("assistant.speech")
+                        }.disabled(workspace.activeRun != nil || uploading || workspace.busy).accessibilityLabel(tr("语音输入")).accessibilityIdentifier("assistant.speech")
                         submitButton
                     }.buttonStyle(TouchStyle(reduced: style.reduced)).foregroundStyle(KC.muted)
                 }
                 if workspace.draft.unicodeScalars.count >= 14000 {
-                    Text("\(workspace.draft.unicodeScalars.count) / 16000 字符").font(.caption).foregroundStyle(workspace.draft.unicodeScalars.count > 16000 ? Color.red : .secondary)
+                    Text(tr("{0} / 16000 字符", workspace.draft.unicodeScalars.count)).font(.caption).foregroundStyle(workspace.draft.unicodeScalars.count > 16000 ? Color.red : .secondary)
                 }
-                if !compact && !workspace.attachments.isEmpty && !workspace.model["supports_images"].bool { Text("当前模型不支持图片，请切换模型或移除附件。").font(.caption).foregroundStyle(.orange) }
+                if !compact && !workspace.attachments.isEmpty && !workspace.model["supports_images"].bool { Text(tr("当前模型不支持图片，请切换模型或移除附件。")).font(.caption).foregroundStyle(.orange) }
             }.padding(compact ? 5 : 9)
                 .background(KC.card, in: .rect(cornerRadius: 22))
                 .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(focused ? style.tint : KC.line, lineWidth: 1) }
                 .shadow(color: .black.opacity(0.055), radius: 10, y: 3)
                 .animation(style.transition, value: focused)
             if !focused && !typeSize.isAccessibilitySize {
-                Text(workspace.isDemo ? "本地合成演示 · 不调用真实 AI" : "AI 可能出错，请核对重要信息")
+                Text(workspace.isDemo ? tr("本地合成演示 · 不调用真实 AI") : tr("AI 可能出错，请核对重要信息"))
                     .font(.caption2).foregroundStyle(KC.muted)
             }
         }.padding(.horizontal, 13).padding(.vertical, compact ? 2 : 7).frame(maxWidth: 740)
     }
-    private func effort(_ key: String) -> String { ["default": "模型默认", "none": "关闭", "minimal": "最少", "low": "低", "medium": "中", "high": "高", "xhigh": "更高", "max": "最高"][key] ?? key }
+    private func effort(_ key: String) -> String { ["default": tr("模型默认"), "none": tr("关闭思考"), "minimal": tr("最少"), "low": tr("低"), "medium": tr("中"), "high": tr("高"), "xhigh": tr("更高"), "max": tr("最高")][key] ?? key }
     private func uploadPhotos(_ items: [PhotosPickerItem]) async {
         uploading = true; defer { uploading = false }
         let ticket = workspace.speechContext
         await workspace.perform {
-            guard workspace.model["supports_images"].bool else { throw ClientError.message("此模型尚未启用图片支持") }
+            guard workspace.model["supports_images"].bool else { throw ClientError.message(tr("此模型尚未启用图片支持")) }
             for item in items {
                 guard let raw = try await item.loadTransferable(type: Data.self), raw.count <= 20 * 1024 * 1024,
                       let source = CGImageSourceCreateWithData(raw as CFData, nil),
                       let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1536, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary),
-                      let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85), data.count <= 5 * 1024 * 1024 else { throw ClientError.message("无法读取图片，请选择较小的图片") }
+                      let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85), data.count <= 5 * 1024 * 1024 else { throw ClientError.message(tr("无法读取图片，请选择较小的图片")) }
                 guard ticket == workspace.speechContext else { return }
                 let id = UUID().uuidString.lowercased()
                 let attachment: JSONValue
@@ -397,21 +397,21 @@ struct AssistantTurn: View {
             ForEach(blocks.filter { $0["kind"].string == "tool" && $0["state"].string == "pending" }) { tool in ApprovalCard(tool: tool, runID: run.id, onRead: onRead) }
             ForEach(blocks.filter { $0["kind"].string == "tool" && $0["state"].string == "unknown" }) { tool in
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("操作结果待核对", systemImage: "exclamationmark.triangle").font(.headline)
-                    Text(AssistantActivity.title(tool) + "的结果尚未确认。请先检查实际记录，再决定下一步。").font(.subheadline)
+                    Label(tr("操作结果待核对"), systemImage: "exclamationmark.triangle").font(.headline)
+                    Text(tr("{0}的结果尚未确认。请先检查实际记录，再决定下一步。", AssistantActivity.title(tool))).font(.subheadline)
                     ForEach(Array(tool["preview"]["targets"].array.enumerated()), id: \.offset) { _, target in
                         Text(target["title"].string.nonempty ?? target.id).font(.footnote)
                     }
                 }.foregroundStyle(KC.warning).padding(18).background(KC.warning.opacity(0.07), in: .rect(cornerRadius: 20))
             }
-            if let notice = run["notice"].string.nonempty { Text(notice).font(.footnote).foregroundStyle(KC.muted) }
-            if let error = run["error"].string.nonempty { Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange) }
+            if let notice = run["notice"].string.nonempty { Text(serviceText(notice)).font(.footnote).foregroundStyle(KC.muted) }
+            if let error = run["error"].string.nonempty { Label(serviceText(error), systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange) }
             if !["queued", "running"].contains(run["state"].string) {
                 HStack(spacing: 16) {
                     if let model = run["model"]["name"].string.nonempty ?? run["model"].string.nonempty {
                         Text(model).font(.caption).foregroundStyle(KC.muted).lineLimit(1)
                     }
-                    if let label = ["canceled": "已停止", "failed": "未完成", "interrupted": "已中断", "awaiting_approval": "等待审批"][run["state"].string] {
+                    if let label = ["canceled": tr("已停止"), "failed": tr("未完成"), "interrupted": tr("已中断"), "awaiting_approval": tr("等待审批")][run["state"].string] {
                         Text(label).font(.caption).foregroundStyle(KC.muted)
                     }
                     if !activity.answer.isEmpty {
@@ -421,7 +421,7 @@ struct AssistantTurn: View {
                             copied = true
                         } label: {
                             Image(systemName: copied ? "checkmark" : "square.on.square").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                        }.accessibilityLabel(copied ? "已复制" : "复制回复")
+                        }.accessibilityLabel(copied ? tr("已复制") : tr("复制回复"))
                         .task(id: copied) {
                             if copied {
                                 try? await Task.sleep(for: .seconds(2))
@@ -430,7 +430,7 @@ struct AssistantTurn: View {
                         }
                     }
                     if !run["usage"].array.isEmpty {
-                        Button { showUsage = true } label: { Image(systemName: "chart.donut").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }.accessibilityLabel("查看已加载对话的 Token 用量")
+                        Button { showUsage = true } label: { Image(systemName: "chart.donut").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }.accessibilityLabel(tr("查看已加载对话的 Token 用量"))
                             .sheet(isPresented: $showUsage) { UsageView(usage: workspace.runs.flatMap { $0["usage"].array }).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
                     }
                     Spacer(minLength: 0)
@@ -456,7 +456,7 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("需要你的审批", systemImage: "hand.raised").font(.headline)
+            Label(tr("需要你的审批"), systemImage: "hand.raised").font(.headline)
             Text(AssistantActivity.title(tool)).font(.subheadline.weight(.semibold))
             if let summary = preview["summary"].string.nonempty, summary != AssistantActivity.title(tool) {
                 Text(summary).font(.subheadline)
@@ -466,13 +466,13 @@ struct ApprovalCard: View {
                     .font(.footnote).textSelection(.enabled)
             }
             if let risk = preview["risk"].string.nonempty {
-                Text(risk).font(.footnote).foregroundStyle(KC.warning).fixedSize(horizontal: false, vertical: true)
+                Text(serviceText(risk)).font(.footnote).foregroundStyle(KC.warning).fixedSize(horizontal: false, vertical: true)
             }
             if renamed || !changes.isEmpty || diff["images_changed"].bool {
-                DisclosureGroup("查看修改差异", isExpanded: $diffOpen) {
+                DisclosureGroup(tr("查看修改差异"), isExpanded: $diffOpen) {
                     VStack(alignment: .leading, spacing: 5) {
                         if renamed { Text(diff["title"]["before"].string + " → " + diff["title"]["after"].string) }
-                        if diff["images_changed"].bool { Text("图片也有变化，请核对原文。") }
+                        if diff["images_changed"].bool { Text(tr("图片也有变化，请核对原文。")) }
                         ForEach(Array(changes.enumerated()), id: \.offset) { _, block in
                             ForEach(Array(block["before"].array.enumerated()), id: \.offset) { _, line in
                                 Text("− " + line.string).foregroundStyle(.red)
@@ -485,12 +485,12 @@ struct ApprovalCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 }.font(.subheadline).frame(minHeight: 44)
             }
-            DisclosureGroup("查看具体操作", isExpanded: $argumentsOpen) {
+            DisclosureGroup(tr("查看具体操作"), isExpanded: $argumentsOpen) {
                 Text(tool["arguments"].pretty).font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
             }.font(.subheadline).frame(minHeight: 44)
             if let expires = tool["approval_expires_at"].string.nonempty {
-                Text("本次授权有效至 " + Display.timestamp(expires, timezone: workspace.timezone))
+                Text(tr("本次授权有效至 ") + Display.timestamp(expires, timezone: workspace.timezone))
                     .font(.caption).foregroundStyle(KC.muted)
             }
             ViewThatFits(in: .horizontal) {
@@ -506,10 +506,10 @@ struct ApprovalCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("拒绝", role: .cancel) {
+        Button(tr("拒绝"), role: .cancel) {
             Task { await workspace.approve(tool, allow: false, runID: runID) }
         }.buttonStyle(.glass).frame(minHeight: 44)
-        Button(destructive ? "允许彻底删除" : "允许本次操作", role: destructive ? .destructive : nil) {
+        Button(destructive ? tr("允许彻底删除") : tr("允许本次操作"), role: destructive ? .destructive : nil) {
             Task { await workspace.approve(tool, allow: true, runID: runID) }
         }.prominentAction().tint(destructive ? KC.destructive : style.tint).frame(minHeight: 44)
     }
@@ -520,11 +520,11 @@ struct UsageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("已加载对话的 Token 用量").font(.headline)
-                ForEach([("input_tokens", "输入"), ("output_tokens", "输出"), ("cache_read_tokens", "缓存读取"), ("cache_write_tokens", "缓存写入"), ("reasoning_tokens", "思考"), ("total_tokens", "合计")], id: \.0) { key, label in
+                Text(tr("已加载对话的 Token 用量")).font(.headline)
+                ForEach([("input_tokens", tr("输入")), ("output_tokens", tr("输出")), ("cache_read_tokens", tr("缓存读取")), ("cache_write_tokens", tr("缓存写入")), ("reasoning_tokens", tr("思考")), ("total_tokens", tr("合计"))], id: \.0) { key, label in
                     LabeledContent(label) { Text(AssistantUsage.total(usage, key: key)).monospacedDigit() }
                 }
-                Text(usage.contains { !$0["complete"].bool } ? "部分用量未完整返回，以供应商账单为准。" : "缓存与思考用量不重复计入合计。")
+                Text(usage.contains { !$0["complete"].bool } ? tr("部分用量未完整返回，以供应商账单为准。") : tr("缓存与思考用量不重复计入合计。"))
                     .font(.footnote).foregroundStyle(KC.muted)
             }.font(.subheadline).padding(24).frame(maxWidth: 520)
         }.background(KC.card)
@@ -554,9 +554,9 @@ struct ConversationHistory: View {
                 Button { Task { await workspace.openConversation(conversation); dismiss() } } label: {
                     HStack(spacing: 13) { Image(systemName: "bubble").foregroundStyle(workspace.accent); VStack(alignment: .leading, spacing: 7) { Text(conversation["title"].string).font(.body.weight(.medium)).foregroundStyle(.primary); Text(Display.timestamp(conversation["updated_at"].string)).font(.caption).foregroundStyle(.secondary) } }.padding(.vertical, 10)
                 }
-            }.overlay { if workspace.conversations.isEmpty { EmptyState(symbol: "bubble.left.and.bubble.right", title: "还没有对话", message: "从一个问题开始，记录会保存在这里。") } }
-                .navigationTitle("对话记录").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }.task { await workspace.loadHistory() }
+            }.overlay { if workspace.conversations.isEmpty { EmptyState(symbol: "bubble.left.and.bubble.right", title: tr("还没有对话"), message: tr("从一个问题开始，记录会保存在这里。")) } }
+                .navigationTitle(tr("对话记录")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("完成")) { dismiss() } } }.task { await workspace.loadHistory() }
         }
     }
 }

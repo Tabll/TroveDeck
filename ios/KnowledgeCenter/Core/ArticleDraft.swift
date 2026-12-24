@@ -20,24 +20,24 @@ actor ProtectedDrafts {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { _, b in b } as CFDictionary, &result)
         if status == errSecSuccess, let data = result as? Data { return SymmetricKey(data: data) }
-        guard status == errSecItemNotFound else { throw ClientError.message("设备暂无法解锁本机草稿") }
+        guard status == errSecItemNotFound else { throw ClientError.message(tr("设备暂无法解锁本机草稿")) }
         let key = SymmetricKey(size: .bits256), data = key.withUnsafeBytes { Data($0) }
         let saved = SecItemAdd(query.merging([kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { _, b in b } as CFDictionary, nil)
-        guard saved == errSecSuccess else { throw ClientError.message("无法建立受保护的草稿存储") }
+        guard saved == errSecSuccess else { throw ClientError.message(tr("无法建立受保护的草稿存储")) }
         return key
     }
     func read(scope: String) throws -> [JSONValue] {
         let path = root.appendingPathComponent(name(scope))
         guard FileManager.default.fileExists(atPath: path.path) else { return [] }
         let data = try Data(contentsOf: path)
-        guard data.count <= 32 * 1024 * 1024 + 64 else { throw ClientError.message("本机草稿文件超过限制") }
+        guard data.count <= 32 * 1024 * 1024 + 64 else { throw ClientError.message(tr("本机草稿文件超过限制")) }
         let opened = try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key(), authenticating: Data(scope.utf8))
         return try JSONDecoder().decode([JSONValue].self, from: opened)
     }
     private func write(_ values: [JSONValue], scope: String) throws {
         let data = try JSONEncoder().encode(values)
-        guard data.count <= 32 * 1024 * 1024 else { throw ClientError.message("本机草稿缓存已满，请发布或清理旧草稿") }
+        guard data.count <= 32 * 1024 * 1024 else { throw ClientError.message(tr("本机草稿缓存已满，请发布或清理旧草稿")) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var directory = root; var attributes = URLResourceValues(); attributes.isExcludedFromBackup = true
         try directory.setResourceValues(attributes)
@@ -72,7 +72,7 @@ final class ArticleDraftSession {
     private var syncing = false
     var publishing = false
     var capture: (() async throws -> (String, Int))?
-    var status = "私人草稿 · 编辑后自动保存"
+    var status = tr("私人草稿 · 编辑后自动保存")
     var pendingImages = 0
     var syncError = false
     var valid: Bool { workspace.accountScope == scope && workspace.user != nil }
@@ -82,7 +82,7 @@ final class ArticleDraftSession {
         self.workspace = workspace; self.store = store; scope = workspace.accountScope
         if let restored {
             value = restored["editor"]; pending = restored["pending"]; pendingKey = restored["key"].string
-            status = "已恢复私人草稿，请核对内容后继续"
+            status = tr("已恢复私人草稿，请核对内容后继续")
         } else {
             value = ["draft_id": .string(UUID().uuidString.lowercased()), "account_id": workspace.user?["user_id"] ?? "demo",
                 "library_id": existing?["library_id"] ?? .string(workspace.libraries.first?.id ?? ""),
@@ -95,7 +95,7 @@ final class ArticleDraftSession {
     }
     func change(_ field: String, _ next: JSONValue) {
         guard valid, !publishing, value[field] != next else { return }
-        value[field] = next; status = "正在保存本机草稿…"; syncError = false
+        value[field] = next; status = tr("正在保存本机草稿…"); syncError = false
         Task { await preserve() }
         timer?.cancel()
         timer = Task { do { try await Task.sleep(for: .milliseconds(900)); await sync() } catch {} }
@@ -108,7 +108,7 @@ final class ArticleDraftSession {
         do {
             try await store.save(["editor": value, "pending": pending, "key": .string(pendingKey)], scope: scope)
             return true
-        } catch { status = "本机保存失败：" + error.localizedDescription; syncError = true; return false }
+        } catch { status = tr("本机保存失败：") + error.localizedDescription; syncError = true; return false }
     }
     @discardableResult func sync() async -> Bool {
         guard valid else { return false }
@@ -129,20 +129,20 @@ final class ArticleDraftSession {
                 guard await preserve() else { return false }
                 var acknowledged = body; acknowledged["expected_version"] = result["version"]
                 if acknowledged == value {
-                    status = workspace.isDemo ? "草稿已保存在本机演示" : "草稿已同步 · " + Display.timestamp(result["updated_at"].string, timezone: workspace.timezone)
+                    status = workspace.isDemo ? tr("草稿已保存在本机演示") : tr("草稿已同步 · ") + Display.timestamp(result["updated_at"].string, timezone: workspace.timezone)
                     syncError = false; return true
                 }
             }
-            status = "本机已保存，仍有改动待同步"; return false
+            status = tr("本机已保存，仍有改动待同步"); return false
         } catch {
-            status = "本机草稿已保留，尚未同步：" + error.localizedDescription; syncError = true; return false
+            status = tr("本机草稿已保留，尚未同步：") + error.localizedDescription; syncError = true; return false
         }
     }
     private func captureLatest() async -> Bool {
         do {
             if let capture { let (html, count) = try await capture(); value["body"] = .string(html); pendingImages = count }
             return true
-        } catch { status = "未能读取最后的编辑内容，请保留页面并重试。"; syncError = true; return false }
+        } catch { status = tr("未能读取最后的编辑内容，请保留页面并重试。"); syncError = true; return false }
     }
     func close() async -> Bool {
         guard await captureLatest() else { return false }
@@ -165,6 +165,6 @@ final class ArticleDraftSession {
             guard valid else { return false }
             try await store.remove(id: id, scope: scope)
             await workspace.refresh(); return true
-        } catch { status = "尚未发布：" + error.localizedDescription; syncError = true; return false }
+        } catch { status = tr("尚未发布：") + error.localizedDescription; syncError = true; return false }
     }
 }

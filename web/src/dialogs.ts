@@ -24,7 +24,7 @@ export function installDialogs() {
   observer.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:['role']})
   document.addEventListener('keydown', event => {
     if (!active) return
-    if (event.key === 'Escape') { active.querySelector<HTMLButtonElement>('button[aria-label^="关闭"]')?.click(); event.preventDefault() }
+    if (event.key === 'Escape') { active.querySelector<HTMLButtonElement>('button[data-dialog-close]')?.click(); event.preventDefault() }
     if (event.key === 'Tab') {
       const list = controls(), first = list[0], last = list.at(-1)
       if (event.shiftKey && document.activeElement === first) { last?.focus(); event.preventDefault() }

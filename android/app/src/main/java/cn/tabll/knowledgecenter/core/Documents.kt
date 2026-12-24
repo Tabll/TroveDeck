@@ -14,6 +14,36 @@ fun lifecycle(value: Obj) =
         "expected_version" to value["lifecycle_version"],
     )
 
+private enum class DraftState {
+    Idle,
+    New,
+    Saving,
+    LocalError,
+    SyncError,
+    Saved,
+    Changed,
+    Recovered,
+    Conflict,
+    Restored,
+}
+
+private data class DraftStatus(val state: DraftState, val detail: String? = null) {
+    val text: String
+        get() =
+            when (state) {
+                DraftState.Idle -> ""
+                DraftState.New -> tr("私人草稿 · 编辑后自动保存")
+                DraftState.Saving -> tr("正在保存草稿…")
+                DraftState.LocalError -> tr("本机保存未完成：{0}", detail)
+                DraftState.SyncError -> tr("保存在本机，尚未同步：{0}", detail)
+                DraftState.Saved -> tr("草稿已保存 · {0}", detail)
+                DraftState.Changed -> tr("有新改动待保存")
+                DraftState.Recovered -> tr("已恢复本机草稿，请核对后同步")
+                DraftState.Conflict -> tr("原文已有新版本；内容保留，发布时会核对冲突")
+                DraftState.Restored -> tr("已恢复私人草稿")
+            }
+}
+
 class DocumentsState(private val w: Workspace, private val scope: CoroutineScope) {
     var items by mutableStateOf<List<Obj>>(emptyList())
     var total by mutableIntStateOf(0)
@@ -28,7 +58,13 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
     var drafts by mutableStateOf<List<Obj>>(emptyList())
     var versions by mutableStateOf<List<Obj>>(emptyList())
     var comparison by mutableStateOf<Obj?>(null)
-    var saveStatus by mutableStateOf("")
+    private var draftStatus by mutableStateOf(DraftStatus(DraftState.Idle))
+    val saveStatus
+        get() = draftStatus.text
+
+    val draftSynced
+        get() = draftStatus.state == DraftState.Saved
+
     var localBuffers by mutableStateOf<List<Obj>>(emptyList())
     var saving by mutableStateOf(false)
     var capture: (suspend () -> Pair<String, Int>)? = null
@@ -117,7 +153,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
 
     fun edit(value: Obj? = null) {
         capture = null
-        require(w.libraries.isNotEmpty()) { "请先创建资料库" }
+        require(w.libraries.isNotEmpty()) { tr("请先创建资料库") }
         autosave?.cancel()
         maximumWait?.cancel()
         changes = 0
@@ -139,7 +175,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                 "base_version" to value?.get("lifecycle_version"),
                 "expected_version" to 0,
             )
-        saveStatus = "私人草稿 · 编辑后自动保存"
+        draftStatus = DraftStatus(DraftState.New)
     }
 
     fun change(vararg fields: Pair<String, Any?>) {
@@ -147,12 +183,12 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         if (saving) return
         editor = current.with(*fields)
         changes++
-        saveStatus = "正在保存草稿…"
+        draftStatus = DraftStatus(DraftState.Saving)
         scope.launch {
             try {
                 persist()
             } catch (e: Exception) {
-                saveStatus = "本机保存未完成：${e.message}"
+                draftStatus = DraftStatus(DraftState.LocalError, e.message)
             }
         }
         autosave?.cancel()
@@ -161,27 +197,27 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             try {
                 do {
                     save()
-                } while (saveStatus == "有新改动待保存")
+                } while (draftStatus.state == DraftState.Changed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                saveStatus = "保存在本机，尚未同步：${e.message}"
+                draftStatus = DraftStatus(DraftState.SyncError, e.message)
             }
         }
         if (maximumWait?.isActive != true) {
             val token = editorKey
             maximumWait = scope.launch {
                 delay(5000)
-                if (token == editorKey && !saveStatus.startsWith("草稿已保存")) {
+                if (token == editorKey && !draftSynced) {
                     autosave?.cancelAndJoin()
                     try {
                         do {
                             save()
-                        } while (saveStatus == "有新改动待保存")
+                        } while (draftStatus.state == DraftState.Changed)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        saveStatus = "保存在本机，尚未同步：${e.message}"
+                        draftStatus = DraftStatus(DraftState.SyncError, e.message)
                     }
                 }
             }
@@ -200,7 +236,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                         it.child("editor").str("draft_id") == content.str("draft_id")
                     } + buffer
                 val data = obj("items" to entries).toString().toByteArray()
-                require(data.size <= 32 * 1024 * 1024) { "本机草稿缓存已满，请发布或清理旧草稿后重试" }
+                require(data.size <= 32 * 1024 * 1024) { tr("本机草稿缓存已满，请发布或清理旧草稿后重试") }
                 w.privateStore.write(name, data)
             }
         }
@@ -240,16 +276,16 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         editor = editor?.with("expected_version" to result.int("version"))
         pendingSave = null
         persist()
-        saveStatus =
+        draftStatus =
             if (editor == payload.with("expected_version" to result.int("version")))
-                "草稿已保存 · ${timestamp(result.str("updated_at"), w.timezone)}"
-            else "有新改动待保存"
+                DraftStatus(DraftState.Saved, timestamp(result.str("updated_at"), w.timezone))
+            else DraftStatus(DraftState.Changed)
     }
 
     fun saveNow() = w.task {
         autosave?.cancelAndJoin()
         save()
-        if (saveStatus == "有新改动待保存") save()
+        if (draftStatus.state == DraftState.Changed) save()
     }
 
     private suspend fun captureLatest(): Int {
@@ -269,13 +305,13 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
     }
 
     fun publish() = w.task {
-        require(captureLatest() == 0) { "请等待图片归档完成或移除失败图片" }
+        require(captureLatest() == 0) { tr("请等待图片归档完成或移除失败图片") }
         maximumWait?.cancelAndJoin()
         autosave?.cancelAndJoin()
         saving = true
         try {
             save()
-            if (saveStatus == "有新改动待保存") save()
+            if (draftStatus.state == DraftState.Changed) save()
             val value = editor ?: return@task
             val result =
                 w.api.command(
@@ -293,7 +329,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             article =
                 w.api.query("kb_read_article", obj("document_id" to result.child("document").id))
             reload()
-            w.notice = "文章已发布，新版本已保留"
+            w.notice = tr("文章已发布，新版本已保留")
         } finally {
             saving = false
         }
@@ -307,19 +343,19 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            w.error = "服务器草稿暂不可读，本机备份仍可恢复：${e.message}"
+            w.error = tr("服务器草稿暂不可读，本机备份仍可恢复：{0}", e.message)
         }
     }
 
     fun recoverLocal(data: Obj) {
         val value = data.child("editor")
-        require(value.str("account_id") == w.account) { "草稿不属于当前账户" }
+        require(value.str("account_id") == w.account) { tr("草稿不属于当前账户") }
         autosave?.cancel()
         maximumWait?.cancel()
         editor = value
         pendingSave = data["pending"] as? Obj
         editorKey = UUID.randomUUID().toString()
-        saveStatus = "已恢复本机草稿，请核对后同步"
+        draftStatus = DraftStatus(DraftState.Recovered)
     }
 
     fun openDraft(id: String) = w.task {
@@ -345,7 +381,10 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                 "parent_id" to value["parent_id"],
                 "search_enabled" to value["search_enabled"],
             )
-        saveStatus = if (value.bool("base_changed")) "原文已有新版本；内容保留，发布时会核对冲突" else "已恢复私人草稿"
+        draftStatus =
+            DraftStatus(
+                if (value.bool("base_changed")) DraftState.Conflict else DraftState.Restored
+            )
     }
 
     fun lifecycleAction(value: Obj, operation: String) = w.task {

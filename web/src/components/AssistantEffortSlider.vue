@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{ options: { value: string; label: string }[] }>()
@@ -69,7 +70,7 @@ defineExpose({ focus: () => slider.value?.focus() })
 </script>
 
 <template>
- <div ref="slider" class="assistant-effort-slider" :class="{'is-dragging':dragging!==null}" :style="{'--effort-progress':progress,'--effort-peak':peak}" role="slider" tabindex="0" data-initial-focus aria-label="思考级别" aria-orientation="horizontal" :aria-valuemin="0" :aria-valuemax="last" :aria-valuenow="index" :aria-valuetext="options[index]?.label" :aria-disabled="!last" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @keydown="key" @dragstart.prevent>
+ <div ref="slider" class="assistant-effort-slider" :class="{'is-dragging':dragging!==null}" :style="{'--effort-progress':progress,'--effort-peak':peak}" role="slider" tabindex="0" data-initial-focus :aria-label="tr('思考级别')" aria-orientation="horizontal" :aria-valuemin="0" :aria-valuemax="last" :aria-valuenow="index" :aria-valuetext="options[index]?.label" :aria-disabled="!last" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @keydown="key" @dragstart.prevent>
   <div class="assistant-effort-rail" aria-hidden="true">
    <div class="assistant-effort-fill">
     <div class="assistant-effort-gradient"/>

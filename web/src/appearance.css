@@ -33,7 +33,7 @@
 .theme-custom-value .ui-label { margin-bottom:7px; }
 .theme-custom-value .ui-input { max-width:210px; font-family:var(--font-mono); }
 .theme-custom-value .footnote { margin-top:7px; }
-.theme-color-axis { display:grid; grid-template-columns:48px minmax(0,1fr) 42px; gap:12px; align-items:center; font-size:11px; color:var(--text-secondary); margin:12px 0; }
+.theme-color-axis { display:grid; grid-template-columns:62px minmax(0,1fr) 42px; gap:12px; align-items:center; font-size:11px; color:var(--text-secondary); margin:12px 0; }
 .theme-color-axis output { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
 .theme-color-axis input[type=range] { appearance:none; -webkit-appearance:none; width:100%; min-width:0; height:30px; min-height:30px; border:1px solid var(--control-border); border-radius:9px; background:var(--surface); padding:0 8px; cursor:pointer; outline:none; box-shadow:none; }
 .theme-color-axis input[type=range]:hover { border-color:var(--control-hover); }

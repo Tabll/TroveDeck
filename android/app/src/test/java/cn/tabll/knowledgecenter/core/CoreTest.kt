@@ -13,6 +13,20 @@ import org.junit.Test
 
 class CoreTest {
     @Test
+    fun languageUsesStableKeysAndNeverInterpretsArguments() {
+        val copy =
+            mapOf(
+                "{0} 次工具调用" to "{0} tool calls",
+                "{0} 次工具调用#one" to "{0} tool call",
+                "复制{0}" to "Copy {0}",
+            )
+        assertEquals("1 tool call", LanguagePreference.render("{0} 次工具调用", arrayOf(1), copy))
+        assertEquals("2 tool calls", LanguagePreference.render("{0} 次工具调用", arrayOf(2), copy))
+        assertEquals("Copy 登录{0}", LanguagePreference.render("复制{0}", arrayOf("登录{0}"), copy))
+        assertEquals("复制登录", LanguagePreference.render("复制{0}", arrayOf("登录"), emptyMap()))
+    }
+
+    @Test
     fun ssePreservesUtf8MultilineAndCrLf() {
         val frames = mutableListOf<SseFrame>()
         SseReader()

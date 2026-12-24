@@ -502,7 +502,7 @@ button.earlier-messages { display: flex; margin: 0 auto 24px; font-size: 12px; m
   .chat-actions { gap: 0 }
 }
 @media (max-width: 375px) {
-  .chat-actions > button[aria-label="切换外观"] { display: none }
+  .chat-actions > button.workspace-theme { display: none }
 }
 @media (max-height: 600px) {
   .chat-header { min-height: 50px }

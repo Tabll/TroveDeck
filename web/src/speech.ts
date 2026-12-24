@@ -1,9 +1,10 @@
+import { tr } from './i18n.ts'
 export const MAX_AUDIO_BYTES = 8 * 1024 ** 2
 export const SAMPLE_RATE = 16000
 
 export function durationText(seconds: number) {
   const n = Math.max(0, Math.ceil(seconds))
-  return n >= 60 ? `${Math.floor(n / 60)} 分 ${n % 60} 秒` : `${n} 秒`
+  return n >= 60 ? tr('{0} 分 {1} 秒', Math.floor(n / 60), n % 60) : tr('{0} 秒', n)
 }
 
 export function encodeWav(samples: Float32Array): ArrayBuffer {
@@ -20,28 +21,28 @@ export function encodeWav(samples: Float32Array): ArrayBuffer {
 function metadata(blob: Blob): Promise<number> {
   return new Promise((resolve, reject) => {
     const audio = new Audio(), url = URL.createObjectURL(blob)
-    const timer = setTimeout(() => finish(new Error('无法读取音频时长，请转换为 WAV 后重试。')), 10000)
+    const timer = setTimeout(() => finish(new Error(tr('无法读取音频时长，请转换为 WAV 后重试。'))), 10000)
     function finish(error?: Error) {
       const duration = audio.duration
       clearTimeout(timer); audio.onloadedmetadata = null; audio.onerror = null; audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(url)
       error ? reject(error) : resolve(duration)
     }
-    audio.preload = 'metadata'; audio.onloadedmetadata = () => finish(); audio.onerror = () => finish(new Error('浏览器无法读取这个音频，请选择 WAV、MP3、M4A 或可播放的音频。')); audio.src = url
+    audio.preload = 'metadata'; audio.onloadedmetadata = () => finish(); audio.onerror = () => finish(new Error(tr('浏览器无法读取这个音频，请选择 WAV、MP3、M4A 或可播放的音频。'))); audio.src = url
   })
 }
 
 export async function normalizeAudio(blob: Blob, limit: number, recorded = false) {
-  if (!blob.size || blob.size > MAX_AUDIO_BYTES) throw new Error('请选择 8 MiB 以内的音频。')
+  if (!blob.size || blob.size > MAX_AUDIO_BYTES) throw new Error(tr('请选择 8 MiB 以内的音频。'))
   if (!recorded) {
     const duration = await metadata(blob)
-    if (!Number.isFinite(duration) || duration <= 0) throw new Error('音频没有可靠的时长信息，请转换为 WAV 或重新录音。')
-    if (duration > limit) throw new Error(`单段音频不能超过 ${limit} 秒，请先裁剪。`)
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error(tr('音频没有可靠的时长信息，请转换为 WAV 或重新录音。'))
+    if (duration > limit) throw new Error(tr('单段音频不能超过 {0} 秒，请先裁剪。', limit))
   }
   const context = new AudioContext()
   try {
     const decoded = await context.decodeAudioData(await blob.arrayBuffer())
     // Recording encoders can append a few milliseconds of padding at the stop boundary.
-    if (decoded.duration <= 0 || decoded.duration > limit + (recorded ? 1 : 0)) throw new Error(`单段音频不能超过 ${limit} 秒。`)
+    if (decoded.duration <= 0 || decoded.duration > limit + (recorded ? 1 : 0)) throw new Error(tr('单段音频不能超过 {0} 秒。', limit))
     const frames = Math.min(Math.ceil(decoded.duration * SAMPLE_RATE), limit * SAMPLE_RATE)
     const renderer = new OfflineAudioContext(1, frames, SAMPLE_RATE), source = renderer.createBufferSource()
     source.buffer = decoded; source.connect(renderer.destination); source.start()
@@ -53,7 +54,7 @@ export async function normalizeAudio(blob: Blob, limit: number, recorded = false
         return peak
       }) }
   } catch (error) {
-    if (error instanceof DOMException) throw new Error('浏览器暂不支持此音频编码，请转换为 WAV 后重试。')
+    if (error instanceof DOMException) throw new Error(tr('浏览器暂不支持此音频编码，请转换为 WAV 后重试。'))
     throw error
   } finally { await context.close() }
 }
@@ -83,10 +84,10 @@ export class SpeechRecorder {
       recorder.ondataavailable = event => {
         if (this.cancelled) return
         size += event.data.size
-        if (size > MAX_AUDIO_BYTES) { this.cancel(); this.failed(new Error('录音超过大小上限，请缩短后重录。')); return }
+        if (size > MAX_AUDIO_BYTES) { this.cancel(); this.failed(new Error(tr('录音超过大小上限，请缩短后重录。'))); return }
         if (event.data.size) chunks.push(event.data)
       }
-      recorder.onerror = () => { this.cancel(); this.failed(new Error('录音中断，请检查麦克风后重录。')) }
+      recorder.onerror = () => { this.cancel(); this.failed(new Error(tr('录音中断，请检查麦克风后重录。'))) }
       recorder.onstop = () => { this.release(); if (!this.cancelled) this.complete(new Blob(chunks, { type: recorder.mimeType })) }
       const started = performance.now()
       recorder.start(250); this.tick(0)
@@ -94,7 +95,7 @@ export class SpeechRecorder {
     } catch {
       const notify = !this.cancelled
       this.cancel()
-      if (notify) this.failed(new Error('无法使用麦克风，请检查浏览器权限；也可以选择音频文件。'))
+      if (notify) this.failed(new Error(tr('无法使用麦克风，请检查浏览器权限；也可以选择音频文件。')))
     }
   }
   private release() { if (this.timer) clearInterval(this.timer); this.timer = undefined; this.stream?.getTracks().forEach(track => track.stop()); this.stream = undefined }

@@ -26,6 +26,9 @@ before(async () => {
           import Page from './src/pages/AssistantPage.vue'
           import { ui } from './src/api'
           import { installDialogs } from './src/dialogs'
+          import { language, registerWebCopy } from './src/i18n.ts'
+          import { messages, notices } from './src/locales/english.ts'
+          registerWebCopy(messages, notices)
           ${controls.map(n => "import " + n + " from './src/components/ui/" + n + ".vue'").join('\n')}
           const router = createRouter({ history: createMemoryHistory(), routes: [{path: '/assistant', component: Page}] })
           ui.user = { user_id: 'synthetic', admin: false }
@@ -38,7 +41,7 @@ before(async () => {
           window.ready = router.push('/assistant?conversation=one').then(() => {
             installDialogs()
             const view = app.use(router).mount('#app')
-            return { app, view, state }
+            return { app, view, state, language }
           })
         `
       },
@@ -94,7 +97,7 @@ async function mount(t, record, answer) {
     return { ok: true, json: async () => structuredClone(responses[path]) }
   }
   win.eval(script)
-  const { app, state, view } = await win.ready
+  const { app, state, view, language } = await win.ready
   t.after(() => {
     app.unmount()
     win.close()
@@ -113,7 +116,7 @@ async function mount(t, record, answer) {
     box.value = value
     box.dispatchEvent(new win.Event('input', { bubbles: true }))
   }
-  return { doc, requests, streams, state, page: view.$refs.page, button, click, type }
+  return { doc, requests, streams, state, language, page: view.$refs.page, button, click, type }
 }
 
 test('all three layouts keep approval actions visible and a double click authorizes one exact proposal', async t => {
@@ -232,4 +235,39 @@ test('a lost approval response disables both actions and never automatically rep
   assert.equal(button('允许一次'), undefined)
   assert.match(doc.querySelector('.needs-review').textContent, /不要直接重复执行/)
   assert.equal(requests.filter(r => r.path === 'assistant/approvals/call').length, 1)
+})
+
+test('language changes update the live approval without sending, granting or changing the payload', async t => {
+  const proposal = tool('pending')
+  const original = '登录 {0} · 创建待办清单'
+  proposal.preview.label = '创建待办清单'
+  proposal.preview.risk = '将修改所列记录。请核对目标和全部参数后决定。'
+  proposal.preview.targets = [{ id:'target', title: original }]
+  proposal.arguments.name = original
+  const record = { ...run('awaiting_approval'), prompt: original, blocks: [proposal] }
+  const { doc, language, requests, streams, button } = await mount(t, record, ({ path }) =>
+    path === 'assistant/approvals/call' ? { ...run('completed'), blocks: [tool('denied')] } : undefined)
+  const count = requests.length
+  const streamCount = streams.length
+  const card = doc.querySelector('.needs-approval')
+  assert.ok(button('拒绝'))
+  language.value = 'en'
+  await flush()
+  assert.equal(doc.querySelector('.needs-approval'), card)
+  assert.equal(card.getAttribute('aria-label'), 'Create task list')
+  assert.match(card.textContent, /Review the targets and all arguments/)
+  assert.match(card.querySelector('.assistant-targets').textContent, /登录 \{0\} · 创建待办清单/)
+  assert.equal(JSON.parse(card.querySelector('pre').textContent).name, original)
+  assert.equal(doc.querySelector('.assistant-user-message').textContent, original)
+  assert.ok(button('Deny'))
+  assert.ok(button('Allow once'))
+  assert.equal(requests.length, count)
+  assert.equal(streams.length, streamCount)
+  language.value = 'zh-CN'
+  await flush()
+  assert.equal(card.getAttribute('aria-label'), '创建待办清单')
+  button('拒绝').click()
+  await flush()
+  assert.deepEqual(requests.filter(r => r.path.startsWith('assistant/approvals')).map(a => a.body),
+    [{ allow: false, fingerprint: 'current' }])
 })

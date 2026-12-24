@@ -7,22 +7,22 @@ struct TurnInspector: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("本轮详情").font(.title3.weight(.semibold))
+                Text(tr("本轮详情")).font(.title3.weight(.semibold))
                 if let run {
                     let activity = AssistantActivity(run, paused: workspace.streamNotice != nil)
-                    Text(run["prompt"].string.nonempty ?? "图片对话")
+                    Text(run["prompt"].string.nonempty ?? tr("图片对话"))
                         .font(.subheadline).foregroundStyle(KC.muted).lineLimit(3)
                     if !run["sources"].array.isEmpty {
-                        Text("引用来源").font(.headline)
+                        Text(tr("引用来源")).font(.headline)
                         ForEach(Array(run["sources"].array.enumerated()), id: \.element.id) { index, source in
                             Button { selectedSource = source } label: {
                                 HStack(spacing: 10) {
                                     Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(source["available"].bool ? source["title"].string : "来源不可用")
+                                        Text(source["available"].bool ? source["title"].string : tr("来源不可用"))
                                             .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                                         if source["available"].bool {
-                                            Text(source["kind"].string == "web" ? "网页快照" : source["historical"].bool ? "引用时版本" : "资料片段")
+                                            Text(source["kind"].string == "web" ? tr("网页快照") : source["historical"].bool ? tr("引用时版本") : tr("资料片段"))
                                                 .font(.caption).foregroundStyle(KC.muted)
                                         }
                                     }
@@ -33,30 +33,30 @@ struct TurnInspector: View {
                         }
                     }
                     if !run["artifacts"].array.isEmpty {
-                        Text("对话成果").font(.headline)
+                        Text(tr("对话成果")).font(.headline)
                         ForEach(run["artifacts"].array) { artifact in
-                            Label(artifact["title"].string.nonempty ?? "未命名成果",
+                            Label(artifact["title"].string.nonempty ?? tr("未命名成果"),
                                   systemImage: artifact["kind"].string == "document" ? "doc" : "checklist")
                                 .font(.subheadline)
                         }
                         if !workspace.isDemo {
-                            Link("在网页审阅成果", destination: workspace.client.baseURL.appendingPathComponent("app/assistant"))
+                            Link(tr("在网页审阅成果"), destination: workspace.client.baseURL.appendingPathComponent("app/assistant"))
                                 .font(.footnote).frame(minHeight: 44)
                         }
                     }
                     if !activity.steps.isEmpty {
-                        Text("执行过程").font(.headline)
+                        Text(tr("执行过程")).font(.headline)
                         AssistantTrace(activity: activity, alwaysOpen: true)
                     } else {
-                        Text(activity.live ? activity.summary : "本轮没有可展开的执行记录。")
+                        Text(activity.live ? activity.summary : tr("本轮没有可展开的执行记录。"))
                             .font(.subheadline).foregroundStyle(KC.muted)
                     }
                     if activity.attention {
-                        Label("请在对话中核对操作。", systemImage: "exclamationmark.circle")
+                        Label(tr("请在对话中核对操作。"), systemImage: "exclamationmark.circle")
                             .font(.footnote).foregroundStyle(KC.warning)
                     }
                 } else {
-                    Text("开始对话后，可以在这里核对工具记录、来源与成果。").foregroundStyle(KC.muted)
+                    Text(tr("开始对话后，可以在这里核对工具记录、来源与成果。")).foregroundStyle(KC.muted)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }.background(KC.canvas).id(run?.id)
@@ -84,15 +84,15 @@ private struct SourceExcerpt: View {
                         Text(value["text"].string).lineSpacing(5).textSelection(.enabled)
                         if value["kind"].string == "web", let url = URL(string: value["url"].string),
                            ["http", "https"].contains(url.scheme), url.host != nil, url.user == nil, url.password == nil {
-                            Link("打开原网页", destination: url).frame(minHeight: 44)
+                            Link(tr("打开原网页"), destination: url).frame(minHeight: 44)
                         }
                     } else if failed {
-                        EmptyState(symbol: "doc.questionmark", title: "暂时无法读取引用", message: "请核对连接和原资料的访问权限。")
-                    } else { ProgressView("正在读取引用…") }
+                        EmptyState(symbol: "doc.questionmark", title: tr("暂时无法读取引用"), message: tr("请核对连接和原资料的访问权限。"))
+                    } else { ProgressView(tr("正在读取引用…")) }
                 }.padding(20).frame(maxWidth: 680, alignment: .leading)
             }
-            .navigationTitle("引用片段").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .navigationTitle(tr("引用片段")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("完成")) { dismiss() } } }
             .task(id: source.id) {
                 guard !workspace.isDemo, source["available"].bool, UUID(uuidString: source.id) != nil else {
                     failed = true

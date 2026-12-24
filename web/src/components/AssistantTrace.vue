@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n.ts'
 import { computed, ref, useId } from 'vue'
 import { ArrowUpRight, BookOpen, CalendarDays, ChartColumn, Check, ChevronDown, CircleAlert, FileText,
   Globe, KeyRound, ListChecks, Pause, ReceiptText, Search, Sparkles, Wallet, Wrench, X } from '@lucide/vue'
@@ -35,7 +36,7 @@ function inspect(key: string) {
 </script>
 
 <template>
-  <section class="activity" :class="[layout, { 'is-live': running && !paused, 'is-paused': paused, warn }]" aria-label="执行过程">
+  <section class="activity" :class="[layout, { 'is-live': running && !paused, 'is-paused': paused, warn }]" :aria-label="tr('执行过程')">
     <div class="agent-line">
       <AssistantMark v-if="running" :kind="mark" active :size="26"/>
       <Sparkles v-else :size="23" class="assistant-signature" aria-hidden="true"/>
@@ -60,7 +61,7 @@ function inspect(key: string) {
                 <CircleAlert v-else-if="row.state === 'failed'" :size="14"/>
                 <X v-else-if="['denied', 'expired', 'canceled'].includes(row.state)" :size="14"/>
                 <span :class="{ 'visually-hidden': row.state === 'completed' && layout !== 'desk' }">
-                  {{ row.state === 'executing' ? '进行中' : stateLabel[row.state] || row.state }}
+                  {{ row.state === 'executing' ? tr('进行中') : stateLabel[row.state] || row.state }}
                 </span>
               </span>
               <ChevronDown :size="14" class="twist"/>

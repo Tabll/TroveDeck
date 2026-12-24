@@ -62,6 +62,51 @@ class ClientUiTest {
     }
 
     @Test
+    fun languagePreservesSettingsRouteAndChatDraft() {
+        val original = LanguagePreference.current
+        val draft = "登录 {0} · Keep this draft"
+        val account = w.accountScope
+        try {
+            compose.runOnIdle {
+                w.assistant.newConversation()
+                w.assistant.draft = draft
+                w.tab = 2
+                w.page = "settings"
+            }
+            compose.onNodeWithTag("settings.language.en").performScrollTo().performClick()
+            compose.onNodeWithText("Interface language").assertIsDisplayed()
+            capture("language-settings-en")
+            compose.runOnIdle {
+                assertEquals("settings", w.page)
+                assertEquals(account, w.accountScope)
+                LanguagePreference.restore(compose.activity)
+                assertEquals(InterfaceLanguage.English, LanguagePreference.current)
+                assertEquals("Incorrect username or password.", serviceText("用户名或密码不正确"))
+                assertEquals("Create task list", toolLabel("创建待办清单", "todo_create_list"))
+                assertEquals("Web search · 登录", toolLabel("网页搜索 · 登录", "web_search"))
+                assertEquals(draft, serviceText(draft))
+                w.page = ""
+            }
+            compose.onNodeWithText("Plan my day").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Send message").assertIsDisplayed()
+            assertEquals(draft, w.assistant.draft)
+            capture("language-chat-en")
+            compose.runOnIdle { w.page = "settings" }
+            compose.onNodeWithTag("settings.language.zh-CN").performScrollTo().performClick()
+            compose.onNodeWithText("界面语言").assertIsDisplayed()
+            assertEquals("创建待办清单", toolLabel("创建待办清单", "todo_create_list"))
+            assertEquals(account, w.accountScope)
+            assertEquals(draft, w.assistant.draft)
+        } finally {
+            compose.runOnIdle {
+                LanguagePreference.select(compose.activity, original)
+                w.page = ""
+                w.assistant.draft = ""
+            }
+        }
+    }
+
+    @Test
     fun localMotionPreviewKeepsDraftAcrossLayouts() {
         compose.runOnIdle {
             w.assistant.newConversation()
@@ -683,7 +728,7 @@ class ClientUiTest {
         try {
             compose.waitUntil(10000) {
                 w.documents.editor?.str("body")?.contains("<strong>") == true &&
-                    w.documents.saveStatus.startsWith("草稿已保存")
+                    w.documents.draftSynced
             }
         } catch (e: Exception) {
             fail(
@@ -772,7 +817,7 @@ class ClientUiTest {
             device.executeShellCommand("getprop ro.boot.qemu.avd_name").trim() ==
                 "KnowledgeCenter_API_36_1"
         )
-        compose.runOnIdle { w.page = "凭据保险库" }
+        compose.runOnIdle { w.page = "vault" }
         compose.waitUntil(10000) { w.secrets.any { it.str("name") == "演示服务 · 合成凭据" } }
         compose.onNodeWithText("演示服务 · 合成凭据").performClick()
         assertNotNull(

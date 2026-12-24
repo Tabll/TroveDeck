@@ -63,7 +63,7 @@ final class Workspace {
     @ObservationIgnored var streamTask: Task<Void, Never>?
     @ObservationIgnored private var demoData = DemoData()
 
-    var displayName: String { user?["display_name"].string.nonempty ?? user?["username"].string ?? "你" }
+    var displayName: String { user?["display_name"].string.nonempty ?? user?["username"].string ?? tr("你") }
     var timezone: String { user?["timezone"].string.nonempty ?? "Asia/Shanghai" }
     var model: JSONValue { models.first { $0.id == selectedModel } ?? .null }
     var activeRun: JSONValue? { runs.last { ["queued", "running", "awaiting_approval"].contains($0["state"].string) } }
@@ -102,7 +102,7 @@ final class Workspace {
     }
     func expireSession() {
         speechDraftGeneration = UUID(); clearPrivateState(); client.clear()
-        error = "登录已过期，请重新登录。本机文章草稿将在同一账户登录后恢复。"
+        error = tr("登录已过期，请重新登录。本机文章草稿将在同一账户登录后恢复。")
     }
     private func clearPrivateState() {
         streamTask?.cancel(); streamTask = nil; user = nil; isDemo = false; unsent = [:]
@@ -116,7 +116,7 @@ final class Workspace {
         catch is CancellationError { }
         catch {
             if error as? ClientError == .unauthenticated { expireSession() }
-            self.error = (error as? URLError) != nil ? "网络暂不可用。若刚才提交了操作，请刷新核对结果后重试。" : error.localizedDescription
+            self.error = (error as? URLError) != nil ? tr("网络暂不可用。若刚才提交了操作，请刷新核对结果后重试。") : error.localizedDescription
         }
     }
     func query(_ name: String, _ payload: JSONValue = [:]) async throws -> JSONValue {
@@ -188,7 +188,7 @@ final class Workspace {
         await perform {
             if !self.isDemo {
                 let result = try await self.client.call("assistant/images/" + id, method: "DELETE")
-                guard result["removed"].bool else { throw ClientError.message("未能确认图片已移除，请核对后重试。") }
+                guard result["removed"].bool else { throw ClientError.message(tr("未能确认图片已移除，请核对后重试。")) }
             }
             guard context == self.speechContext else { return }
             self.attachments.removeAll { $0.id == id }
@@ -209,7 +209,7 @@ final class Workspace {
             let draftKey = self.currentConversation ?? "new"
             if self.currentConversation == nil {
                 let id = UUID().uuidString.lowercased()
-                let conversation: JSONValue = ["id": .string(id), "title": .string(String(self.draft.prefix(60)).nonempty ?? "图片对话")]
+                let conversation: JSONValue = ["id": .string(id), "title": .string(String(self.draft.prefix(60)).nonempty ?? tr("图片对话"))]
                 if !self.isDemo { _ = try await self.client.call("assistant/conversations", method: "POST", payload: conversation) }
                 self.currentConversation = id
             }
@@ -240,7 +240,7 @@ final class Workspace {
             for attempt in 0..<5 {
                 do {
                     if attempt > 0 {
-                        self.streamNotice = "连接中断，正在恢复已有对话…"
+                        self.streamNotice = tr("连接中断，正在恢复已有对话…")
                         try await Task.sleep(for: .seconds(min(8, 1 << (attempt - 1))))
                     }
                     try Task.checkCancellation()
@@ -262,7 +262,7 @@ final class Workspace {
                 }
             }
             if generation == self.client.sessionGeneration && conversation == self.currentConversation {
-                self.streamNotice = "暂未恢复连接。可继续接收，已提交的消息不会重发。"
+                self.streamNotice = tr("暂未恢复连接。可继续接收，已提交的消息不会重发。")
             }
         }
     }
@@ -271,7 +271,7 @@ final class Workspace {
         var run = runs[index]; let seq = event["seq"].int
         guard seq > run["event_seq"].int else { return }
         guard seq == run["event_seq"].int + 1 else {
-            streamTask?.cancel(); streamNotice = "接收进度有变化，请继续接收以核对快照。"; return
+            streamTask?.cancel(); streamNotice = tr("接收进度有变化，请继续接收以核对快照。"); return
         }
         let payload = event["payload"]; var blocks = run["blocks"].array
         switch event["kind"].string {
@@ -317,7 +317,7 @@ final class Workspace {
             if self.isDemo {
                 if let i = self.runs.firstIndex(where: { $0.id == runID }) {
                     self.runs[i]["state"] = "completed"
-                    self.runs[i]["blocks"] = [["key": "final", "kind": "text", "text": .string(allow ? "已按你的审批完成演示操作。真实资料未受影响。" : "已拒绝本次操作，资料保持原样。")]]
+                    self.runs[i]["blocks"] = [["key": "final", "kind": "text", "text": .string(allow ? tr("已按你的审批完成演示操作。真实资料未受影响。") : tr("已拒绝本次操作，资料保持原样。"))]]
                 }
             } else {
                 let run = try await self.client.call("assistant/approvals/" + tool.id, method: "POST", payload: ["allow": .bool(allow), "fingerprint": tool["fingerprint"]])
@@ -336,28 +336,28 @@ final class Workspace {
         streamTask = Task { [weak self] in
             guard let self else { return }
             guard let index = self.runs.firstIndex(where: { $0.id == id }) else { return }
-            self.runs[index]["blocks"] = [["key": "thinking", "kind": "reasoning", "text": "正在查找相关资料，整理内容之间的关联。"]]
+            self.runs[index]["blocks"] = [["key": "thinking", "kind": "reasoning", "text": .string(tr("正在查找相关资料，整理内容之间的关联。"))]]
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
             if prompt.contains("删除") || prompt.contains("移入") || prompt.localizedCaseInsensitiveContains("delete") {
                 self.runs[index]["state"] = "awaiting_approval"
                 self.runs[index]["blocks"] = [["id": "demo-approval", "key": "approval", "kind": "tool", "name": "kb_trash_document", "state": "pending",
-                    "arguments": ["title": "设计系统笔记"], "preview": [
-                        "label": "移入回收站", "targets": [["title": "设计系统笔记"]],
-                        "risk": "演示文章将从资料列表移除，可在回收站恢复。"
+                    "arguments": ["title": .string(tr("设计系统笔记"))], "preview": [
+                        "label": .string(tr("移入回收站")), "targets": [["title": .string(tr("设计系统笔记"))]],
+                        "risk": .string(tr("演示文章将从资料列表移除，可在回收站恢复。"))
                     ], "fingerprint": .string(String(repeating: "a", count: 64))]]
                 return
             }
             let reply = DemoData.reply
             var tool: JSONValue = ["id": "demo-search", "key": "0:tool:0", "kind": "tool", "name": "kb_search",
-                "state": "executing", "preview": ["label": "搜索知识库", "summary": "查找设计相关笔记"],
-                "progress": ["message": "正在阅读资料", "progress": 1, "total": 3]]
-            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": "正在查找演示资料。"], tool]
+                "state": "executing", "preview": ["label": .string(tr("搜索知识库")), "summary": .string(tr("查找设计相关笔记"))],
+                "progress": ["message": .string(tr("正在阅读资料")), "progress": 1, "total": 3]]
+            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": .string(tr("正在查找演示资料。"))], tool]
             try? await Task.sleep(for: .milliseconds(850))
             guard !Task.isCancelled, self.runs.indices.contains(index), self.runs[index].id == id else { return }
             tool["state"] = "completed"
             tool["result"] = ["items": [[:], [:], [:]]]
-            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": "已阅读 3 份演示资料，以下内容按主题整理。"], tool, ["key": "1:text", "kind": "text", "text": ""]]
+            self.runs[index]["blocks"] = [["key": "0:thinking", "kind": "reasoning", "text": .string(tr("已阅读 3 份演示资料，以下内容按主题整理。"))], tool, ["key": "1:text", "kind": "text", "text": ""]]
             for part in reply.map(String.init) {
                 guard !Task.isCancelled, self.runs.indices.contains(index) else { return }
                 var blocks = self.runs[index]["blocks"].array; blocks[2]["text"] = .string(blocks[2]["text"].string + part)

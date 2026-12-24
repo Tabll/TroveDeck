@@ -1,10 +1,16 @@
+import { moduleURL as url } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
-import { durationText, encodeWav, SpeechRecorder } from '../src/speech.ts'
+
+
+const dom=new JSDOM('<body></body>',{url:'http://localhost/app/assistant'})
+for(const key of ['window','document','Element','HTMLElement','SVGElement','location'])globalThis[key]=dom.window[key]
+const {createApp,h,nextTick}=await import('vue')
+const { durationText, encodeWav, SpeechRecorder } = await import('../src/speech.ts')
 
 test('PCM normalization writes exact duration, clamps samples and never invents a container', () => {
  const data=encodeWav(new Float32Array([-2,-1,0,1,2,NaN])),view=new DataView(data)
@@ -39,10 +45,6 @@ test('stop releases microphone tracks and emits captured audio once; cancel disc
  await cancelled.start();cancelled.cancel();await Promise.resolve();assert.equal(stops,2)
 })
 
-const dom=new JSDOM('<body></body>',{url:'http://localhost/app/assistant'})
-for(const key of ['window','document','Element','HTMLElement','SVGElement','location'])globalThis[key]=dom.window[key]
-const {createApp,h,nextTick}=await import('vue')
-const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
 const fixtureURL=url(`
 export const state={calls:[],recent:[],delayUpload:false,resolveUpload:null,result:{id:'speech-request',state:'settled',http_status:200,charged_seconds:1,result_available:true,text:'合成转写文字'},connection:{id:'speech',kind:'speech',name:'合成 ASR',endpoint:'https://asr.example',enabled:false,version:2,key_configured:true,asr_max_seconds:120,config:{asr_daily_seconds:60,asr_max_seconds:120,asr_max_concurrent:2}}};
 export async function api(path,options){state.calls.push({path,options});if(options?.method==='PUT'&&state.delayUpload)return new Promise(resolve=>state.resolveUpload=resolve);if(path==='assistant/speech/recent')return {items:state.recent};if(path.startsWith('assistant/speech/'))return state.result;if(path==='admin/speech/test')return {state:'settled',charged_seconds:1,http_status:200};return {items:[state.connection]}}

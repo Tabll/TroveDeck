@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../../i18n.ts'
 import { computed, inject, nextTick, ref, useAttrs, useId, watch } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
 import UiPopover from './UiPopover.vue'
@@ -6,7 +7,7 @@ import { fieldKey } from './context'
 defineOptions({ inheritAttrs: false })
 type Value = string | number | null
 type Option = { label: string; value: Value; disabled?: boolean }
-const props = withDefaults(defineProps<{ options: Option[]; placeholder?: string; disabled?: boolean; required?: boolean; editable?: boolean; menuWidth?: number }>(), { placeholder: '请选择', menuWidth: 220 })
+const props = withDefaults(defineProps<{ options: Option[]; placeholder?: string; disabled?: boolean; required?: boolean; editable?: boolean; menuWidth?: number }>(), { menuWidth: 220 })
 const model = defineModel<Value>()
 const emit = defineEmits<{ change: [value: Value] }>()
 const attrs = useAttrs(), field = inject(fieldKey, undefined), uid = useId()
@@ -59,16 +60,16 @@ watch(() => props.disabled, value => { if (value) close() })
 <template>
   <div class="ui-select" :class="attrs.class" :style="attrs.style as any">
     <div class="ui-select-anchor">
-      <input v-if="editable" ref="trigger" class="ui-control ui-select-trigger" :id="controlId" :value="model ?? ''" :required="required" :disabled="disabled" :placeholder="placeholder" :maxlength="attrs.maxlength as number" role="combobox" aria-autocomplete="list" :aria-label="attrs['aria-label'] as string" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId" :aria-expanded="opened" :aria-controls="opened ? listId : undefined" :aria-activedescendant="opened && filtered[active] ? `${uid}-option-${active}` : undefined" :aria-invalid="invalid || undefined" @input="input" @click="open" @keydown="keydown" @change="emit('change', model ?? '')" @invalid="validate">
-      <button v-else ref="trigger" type="button" class="ui-control ui-select-trigger" :class="{ 'is-open': opened, 'is-placeholder': !selected }" :id="controlId" :disabled="disabled" role="combobox" aria-haspopup="listbox" :aria-label="attrs['aria-label'] as string" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId" :aria-expanded="opened" :aria-required="required || undefined" :aria-invalid="invalid || undefined" :aria-controls="opened ? listId : undefined" :aria-activedescendant="opened && filtered[active] ? `${uid}-option-${active}` : undefined" @click="opened ? close() : open()" @keydown="keydown"><span>{{ selected?.label ?? placeholder }}</span></button>
+      <input v-if="editable" ref="trigger" class="ui-control ui-select-trigger" :id="controlId" :value="model ?? ''" :required="required" :disabled="disabled" :placeholder="placeholder ?? tr('请选择')" :maxlength="attrs.maxlength as number" role="combobox" aria-autocomplete="list" :aria-label="attrs['aria-label'] as string" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId" :aria-expanded="opened" :aria-controls="opened ? listId : undefined" :aria-activedescendant="opened && filtered[active] ? `${uid}-option-${active}` : undefined" :aria-invalid="invalid || undefined" @input="input" @click="open" @keydown="keydown" @change="emit('change', model ?? '')" @invalid="validate">
+      <button v-else ref="trigger" type="button" class="ui-control ui-select-trigger" :class="{ 'is-open': opened, 'is-placeholder': !selected }" :id="controlId" :disabled="disabled" role="combobox" aria-haspopup="listbox" :aria-label="attrs['aria-label'] as string" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId" :aria-expanded="opened" :aria-required="required || undefined" :aria-invalid="invalid || undefined" :aria-controls="opened ? listId : undefined" :aria-activedescendant="opened && filtered[active] ? `${uid}-option-${active}` : undefined" @click="opened ? close() : open()" @keydown="keydown"><span>{{ selected?.label ?? placeholder ?? tr('请选择') }}</span></button>
       <ChevronDown class="ui-select-chevron" :class="{ 'is-open': opened }" :size="16"/>
     </div>
     <input v-if="required && !editable" class="validation-proxy" tabindex="-1" aria-hidden="true" :value="selected ? model : ''" :disabled="disabled" required @invalid="validate">
-    <small v-if="invalid" class="field-error">请选择一项</small>
+    <small v-if="invalid" class="field-error">{{ tr('请选择一项') }}</small>
     <UiPopover :open="opened" :anchor="trigger" :width="menuWidth" @close="close">
-      <div :id="listId" class="ui-select-list" role="listbox" :aria-label="(attrs['aria-label'] as string) || '可选项'" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId">
+      <div :id="listId" class="ui-select-list" role="listbox" :aria-label="(attrs['aria-label'] as string) || tr('可选项')" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId">
         <div v-for="(option, index) in filtered" :key="String(option.value)" :id="`${uid}-option-${index}`" class="ui-select-option" :class="{ 'is-active': active === index, 'is-selected': model === option.value, 'is-disabled': option.disabled }" role="option" :aria-selected="model === option.value" :aria-disabled="option.disabled" @pointermove="active = index" @pointerdown.prevent @click="choose(option)"><span>{{ option.label }}</span><Check v-if="model === option.value" :size="15"/></div>
-        <p v-if="!filtered.length" class="ui-select-empty">{{ editable ? '使用输入的内容' : '暂无可选项' }}</p>
+        <p v-if="!filtered.length" class="ui-select-empty">{{ editable ? tr('使用输入的内容') : tr('暂无可选项') }}</p>
       </div>
     </UiPopover>
   </div>

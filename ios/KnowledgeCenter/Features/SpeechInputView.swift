@@ -31,19 +31,19 @@ struct SpeechInputView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    if speech.loading && speech.connection == .null { ProgressView("读取语音服务…").frame(maxWidth: .infinity).padding(.vertical, 40) }
+                    if speech.loading && speech.connection == .null { ProgressView(tr("读取语音服务…")).frame(maxWidth: .infinity).padding(.vertical, 40) }
                     else if !speech.enabled { unavailable }
                     else {
                         HStack(alignment: .firstTextBaseline) {
                             Label(speech.connection["name"].string, systemImage: "waveform").font(.subheadline.weight(.medium))
                             Spacer()
-                            Text("最长 \(speech.maximumSeconds) 秒").font(.caption).foregroundStyle(.secondary)
+                            Text(tr("最长 {0} 秒", speech.maximumSeconds)).font(.caption).foregroundStyle(.secondary)
                         }
                         if speech.phase == .idle { capture }
                         if let clip = speech.clip { preview(clip) }
                         if speech.phase == .ready { consent }
                         if speech.phase == .recognizing {
-                            HStack(spacing: 12) { ProgressView(); VStack(alignment: .leading, spacing: 5) { Text("正在识别…").font(.headline); Text("完成后可编辑文字。关闭不会撤回已提交的识别。").font(.caption).foregroundStyle(.secondary) } }
+                            HStack(spacing: 12) { ProgressView(); VStack(alignment: .leading, spacing: 5) { Text(tr("正在识别…")).font(.headline); Text(tr("完成后可编辑文字。关闭不会撤回已提交的识别。")).font(.caption).foregroundStyle(.secondary) } }
                                 .padding(20).frame(maxWidth: .infinity, alignment: .leading).background(KC.canvas, in: .rect(cornerRadius: 20))
                         }
                         if speech.phase == .pending || speech.phase == .result { result }
@@ -51,32 +51,32 @@ struct SpeechInputView: View {
                     }
                     if let message = speech.error ?? recorder.error { Label(message, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("speech.error") }
                     recent
-                    Text("原音频仅用于本次识别，不另存至知识库。转写可在 1 小时内找回最近 5 条，插入后清除服务器文字缓存；用量记录会保留。")
+                    Text(tr("原音频仅用于本次识别，不另存至知识库。转写可在 1 小时内找回最近 5 条，插入后清除服务器文字缓存；用量记录会保留。"))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(24).frame(maxWidth: 620).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(KC.card)
-            .navigationTitle("语音输入").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("语音输入")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).accessibilityIdentifier("speech.close") }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("关闭"), systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).accessibilityIdentifier("speech.close") }
                 ToolbarItem(placement: .topBarTrailing) {
                     if transcriptFocused {
-                        Button("完成编辑", systemImage: "keyboard.chevron.compact.down") { transcriptFocused = false }.labelStyle(.iconOnly)
+                        Button(tr("完成编辑"), systemImage: "keyboard.chevron.compact.down") { transcriptFocused = false }.labelStyle(.iconOnly)
                     } else {
-                        Button("刷新语音状态", systemImage: "arrow.clockwise") { Task { await speech.load() } }
+                        Button(tr("刷新语音状态"), systemImage: "arrow.clockwise") { Task { await speech.load() } }
                             .labelStyle(.iconOnly).disabled(busy || speech.phase != .idle)
                     }
                 }
             }
-            .alert("将这段音频发送给语音识别服务？", isPresented: $confirmRecognition) {
-                Button("确认识别（\(speech.clip?.reservedSeconds ?? 0) 秒）") { player.stop(); Task { await speech.recognize() } }.accessibilityIdentifier("speech.confirm")
-                Button("取消", role: .cancel) { }
-            } message: { Text("发送给 \(speech.connection["name"].string)。按音频时长向上取整预占 \(speech.clip?.reservedSeconds ?? 0) 秒；转写文字不会自动发送聊天。") }
-            .confirmationDialog("清除这段转写文字？", isPresented: Binding(get: { clearID != nil }, set: { if !$0 { clearID = nil } }), titleVisibility: .visible) {
-                if let id = clearID { Button("清除文字", role: .destructive) { Task { await speech.clear(id: id) }; clearID = nil } }
-                Button("取消", role: .cancel) { clearID = nil }
-            } message: { Text("清除本人服务器文字缓存，用量记录仍保留。") }
+            .alert(tr("将这段音频发送给语音识别服务？"), isPresented: $confirmRecognition) {
+                Button(tr("确认识别（{0} 秒）", speech.clip?.reservedSeconds ?? 0)) { player.stop(); Task { await speech.recognize() } }.accessibilityIdentifier("speech.confirm")
+                Button(tr("取消"), role: .cancel) { }
+            } message: { Text(tr("发送给 {0}。按音频时长向上取整预占 {1} 秒；转写文字不会自动发送聊天。", speech.connection["name"].string, speech.clip?.reservedSeconds ?? 0)) }
+            .confirmationDialog(tr("清除这段转写文字？"), isPresented: Binding(get: { clearID != nil }, set: { if !$0 { clearID = nil } }), titleVisibility: .visible) {
+                if let id = clearID { Button(tr("清除文字"), role: .destructive) { Task { await speech.clear(id: id) }; clearID = nil } }
+                Button(tr("取消"), role: .cancel) { clearID = nil }
+            } message: { Text(tr("清除本人服务器文字缓存，用量记录仍保留。")) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: false) { selection in
                 guard case .success(let urls) = selection, let url = urls.first else { return }
                 convert(url)
@@ -104,10 +104,10 @@ struct SpeechInputView: View {
     private var unavailable: some View {
         VStack(spacing: 16) {
             Image(systemName: "mic.slash").font(.system(size: 38, weight: .light)).foregroundStyle(.secondary)
-            Text("语音服务尚未启用").font(.headline)
-            Text("管理员配置语音识别并分配套餐时长后，就可以在这里录音或选择音频。你无需配置 API Key。").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(tr("语音服务尚未启用")).font(.headline)
+            Text(tr("管理员配置语音识别并分配套餐时长后，就可以在这里录音或选择音频。你无需配置 API Key。")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if workspace.user?["is_admin"].bool == true || workspace.user?["admin"].bool == true {
-                Link("打开语音管理", destination: URL(string: workspace.client.baseURL.absoluteString + "/app/admin#speech-settings")!)
+                Link(tr("打开语音管理"), destination: URL(string: workspace.client.baseURL.absoluteString + "/app/admin#speech-settings")!)
             }
         }.frame(maxWidth: .infinity).padding(.vertical, 32)
     }
@@ -117,34 +117,34 @@ struct SpeechInputView: View {
                 .font(.system(size: 36, weight: .light)).foregroundStyle(workspace.accent)
                 .frame(width: 84, height: 84).background(workspace.accent.opacity(0.08), in: .circle)
                 .symbolEffect(.variableColor, isActive: recorder.phase == .recording)
-            Text(recorder.phase == .recording ? duration(recorder.elapsed) : recorder.phase == .permission ? "等待麦克风权限" : converting ? "正在本机处理…" : "把想法说出来")
+            Text(recorder.phase == .recording ? duration(recorder.elapsed) : recorder.phase == .permission ? tr("等待麦克风权限") : converting ? tr("正在本机处理…") : tr("把想法说出来"))
                 .font(.title2.weight(.semibold)).monospacedDigit()
-            Text(recorder.phase == .recording ? "切到后台或达到时长上限时自动停止。" : "录音或选择音频，试听并确认后才会上传。")
+            Text(recorder.phase == .recording ? tr("切到后台或达到时长上限时自动停止。") : tr("录音或选择音频，试听并确认后才会上传。"))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if recorder.phase == .recording {
-                Button("停止录音", systemImage: "stop.fill") { recorder.stop() }.prominentAction().controlSize(.large)
+                Button(tr("停止录音"), systemImage: "stop.fill") { recorder.stop() }.prominentAction().controlSize(.large)
             } else if recorder.phase == .permission {
-                Button("取消录音") { recorder.cancel() }.buttonStyle(.glass)
+                Button(tr("取消录音")) { recorder.cancel() }.buttonStyle(.glass)
             } else if converting { ProgressView() }
             else {
                 if workspace.isDemo {
-                    Button("使用演示音频（2 秒）", systemImage: "waveform") { do { speech.prepare(try .synthetic()) } catch { speech.error = error.localizedDescription } }
+                    Button(tr("使用演示音频（2 秒）"), systemImage: "waveform") { do { speech.prepare(try .synthetic()) } catch { speech.error = error.localizedDescription } }
                         .prominentAction().controlSize(.large).disabled(busy).accessibilityIdentifier("speech.demo")
                 } else {
-                    Button("开始录音", systemImage: "mic.fill") { player.stop(); Task { await recorder.start(maximumSeconds: speech.maximumSeconds) } }
+                    Button(tr("开始录音"), systemImage: "mic.fill") { player.stop(); Task { await recorder.start(maximumSeconds: speech.maximumSeconds) } }
                         .prominentAction().controlSize(.large).disabled(busy || speech.remainingSeconds == 0).accessibilityIdentifier("speech.record")
                 }
-                Button("选择音频文件", systemImage: "waveform.badge.plus") { importing = true }
+                Button(tr("选择音频文件"), systemImage: "waveform.badge.plus") { importing = true }
                     .buttonStyle(.plain).disabled(busy || speech.remainingSeconds == 0).accessibilityIdentifier("speech.file")
-                Text("WAV、M4A、MP3 等系统支持的音频 · 最大 8 MiB").font(.caption2).foregroundStyle(.secondary)
+                Text(tr("WAV、M4A、MP3 等系统支持的音频 · 最大 8 MiB")).font(.caption2).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: .infinity).padding(.vertical, 24)
     }
     private func preview(_ clip: SpeechClip) -> some View {
         HStack(spacing: 16) {
-            Button { Task { do { try await player.toggle(clip) } catch { speech.error = "无法试听此音频。" } } } label: {
+            Button { Task { do { try await player.toggle(clip) } catch { speech.error = tr("无法试听此音频。") } } } label: {
                 Image(systemName: player.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-            }.buttonStyle(.glass).accessibilityLabel(player.playing ? "停止试听" : "试听音频").disabled(busy)
+            }.buttonStyle(.glass).accessibilityLabel(player.playing ? tr("停止试听") : tr("试听音频")).disabled(busy)
             HStack(spacing: 2) {
                 ForEach(Array(clip.waveform.enumerated()), id: \.offset) { _, peak in Capsule().fill(workspace.accent.opacity(0.7)).frame(maxWidth: .infinity).frame(height: max(4, pow(peak, 0.5) * 36)) }
             }.frame(height: 40).accessibilityHidden(true)
@@ -153,12 +153,12 @@ struct SpeechInputView: View {
     }
     private var consent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("本次预占 \(speech.clip?.reservedSeconds ?? 0) 秒").font(.subheadline.weight(.medium))
-            Text("识别服务由管理员统一提供。确认后上传这一段音频，聊天记录和其他资料不会随音频发送。").font(.footnote).foregroundStyle(.secondary)
-            Button { confirmRecognition = true } label: { Label("识别为文字", systemImage: "text.bubble").frame(maxWidth: .infinity).padding(.vertical, 8) }
+            Text(tr("本次预占 {0} 秒", speech.clip?.reservedSeconds ?? 0)).font(.subheadline.weight(.medium))
+            Text(tr("识别服务由管理员统一提供。确认后上传这一段音频，聊天记录和其他资料不会随音频发送。")).font(.footnote).foregroundStyle(.secondary)
+            Button { confirmRecognition = true } label: { Label(tr("识别为文字"), systemImage: "text.bubble").frame(maxWidth: .infinity).padding(.vertical, 8) }
                 .prominentAction().disabled(!speech.canRecognize || busy).accessibilityIdentifier("speech.recognize")
-            if !speech.canRecognize && !speech.loading { Text("当前可用时长不足，需调整套餐额度或使用较短音频。").font(.caption).foregroundStyle(.orange) }
-            Button("重新录音或选择文件") { player.stop(); speech.reset() }.font(.footnote).frame(maxWidth: .infinity).disabled(busy)
+            if !speech.canRecognize && !speech.loading { Text(tr("当前可用时长不足，需调整套餐额度或使用较短音频。")).font(.caption).foregroundStyle(.orange) }
+            Button(tr("重新录音或选择文件")) { player.stop(); speech.reset() }.font(.footnote).frame(maxWidth: .infinity).disabled(busy)
         }
     }
     private var result: some View {
@@ -166,40 +166,40 @@ struct SpeechInputView: View {
         return VStack(alignment: .leading, spacing: 16) {
             if let notice = speech.notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
             if speech.charge["result_available"].bool {
-                HStack { Text("转写文字").font(.headline); Spacer(); Text("可以继续编辑").font(.caption).foregroundStyle(.secondary) }
+                HStack { Text(tr("转写文字")).font(.headline); Spacer(); Text(tr("可以继续编辑")).font(.caption).foregroundStyle(.secondary) }
                 TextEditor(text: $speech.text).focused($transcriptFocused).frame(minHeight: 150).padding(10).scrollContentBackground(.hidden)
-                    .background(KC.canvas, in: .rect(cornerRadius: 16)).accessibilityLabel("转写文字").accessibilityIdentifier("speech.transcript")
-                Button { insert() } label: { Label("插入输入框", systemImage: "text.insert").frame(maxWidth: .infinity).padding(.vertical, 8) }
+                    .background(KC.canvas, in: .rect(cornerRadius: 16)).accessibilityLabel(tr("转写文字")).accessibilityIdentifier("speech.transcript")
+                Button { insert() } label: { Label(tr("插入输入框"), systemImage: "text.insert").frame(maxWidth: .infinity).padding(.vertical, 8) }
                     .prominentAction().disabled(busy || speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || workspace.activeRun != nil)
                     .accessibilityIdentifier("speech.insert")
-                Text("插入后仍可修改，点击发送才会开始对话。").font(.caption).foregroundStyle(.secondary)
+                Text(tr("插入后仍可修改，点击发送才会开始对话。")).font(.caption).foregroundStyle(.secondary)
             } else {
-                Button("查询本次结果", systemImage: "arrow.clockwise") { Task { await speech.check() } }.buttonStyle(.glass).disabled(busy).accessibilityIdentifier("speech.check")
+                Button(tr("查询本次结果"), systemImage: "arrow.clockwise") { Task { await speech.check() } }.buttonStyle(.glass).disabled(busy).accessibilityIdentifier("speech.check")
             }
             if speech.charge != .null {
                 Text(speech.charge["state"].string == "reserved" || speech.charge["state"].string == "unknown"
-                     ? "预占 \(speech.charge["reserved_seconds"].int) 秒 · 尚未结算" : "已计入 \(speech.charge["charged_seconds"].int) 秒")
+                     ? tr("预占 {0} 秒 · 尚未结算", speech.charge["reserved_seconds"].int) : tr("已计入 {0} 秒", speech.charge["charged_seconds"].int))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Button("使用另一段音频") { player.stop(); speech.reset() }.font(.footnote).disabled(busy)
+            Button(tr("使用另一段音频")) { player.stop(); speech.reset() }.font(.footnote).disabled(busy)
         }
     }
     private var recent: some View {
-        DisclosureGroup("最近识别结果与待核对请求") {
+        DisclosureGroup(tr("最近识别结果与待核对请求")) {
             VStack(alignment: .leading, spacing: 16) {
-                if speech.recent.isEmpty { Text("暂无可找回的转写结果。").font(.footnote).foregroundStyle(.secondary) }
+                if speech.recent.isEmpty { Text(tr("暂无可找回的转写结果。")).font(.footnote).foregroundStyle(.secondary) }
                 ForEach(speech.recent) { row in
                     HStack(spacing: 12) {
                         Button {
                             player.stop(); Task { await speech.check(id: row.id) }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(row["state"].string == "unknown" ? "结果待核对" : row["state"].string == "reserved" ? "识别处理中" : "查看转写结果").font(.subheadline)
+                                Text(row["state"].string == "unknown" ? tr("结果待核对") : row["state"].string == "reserved" ? tr("识别处理中") : tr("查看转写结果")).font(.subheadline)
                                 Text(Display.timestamp(row["created_at"].string, timezone: workspace.timezone)).font(.caption2).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.plain).disabled(busy)
                         if row["result_available"].bool {
-                            Button("清除转写", systemImage: "trash") { clearID = row.id }.labelStyle(.iconOnly).foregroundStyle(.secondary).disabled(busy)
+                            Button(tr("清除转写"), systemImage: "trash") { clearID = row.id }.labelStyle(.iconOnly).foregroundStyle(.secondary).disabled(busy)
                         }
                     }
                 }
@@ -218,7 +218,7 @@ struct SpeechInputView: View {
                 guard !Task.isCancelled, generation == mediaGeneration, workspace.speechContext == context else { return }
                 speech.prepare(clip)
             } catch is CancellationError { }
-            catch { if generation == mediaGeneration { speech.error = "无法读取音频。\(error.localizedDescription)" } }
+            catch { if generation == mediaGeneration { speech.error = tr("无法读取音频。{0}", error.localizedDescription) } }
         }
     }
     private func stopForInterruption() { player.stop(); if recorder.phase == .recording { recorder.stop() } }

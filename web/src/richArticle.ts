@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import DOMPurify from 'dompurify'
 
 export const ARTICLE_MAX_BYTES = 20 * 1024 * 1024
@@ -42,14 +43,14 @@ export function sanitizeArticle(value: string, pending = false): string {
   })
   doc.body.querySelectorAll('img').forEach(img => {
     if (!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(img.getAttribute('src') || '')) {
-      img.replaceWith(doc.createTextNode(`[图片未归档：${img.alt || '请重新粘贴或上传图片'}]`))
+      img.replaceWith(doc.createTextNode(tr('[图片未归档：{0}]', img.alt || tr('请重新粘贴或上传图片'))))
     }
   })
   return doc.body.innerHTML
 }
 
 export function clipboardArticle(value: string, sourceUrl: string): { html: string; images: PendingImage[] } {
-  if (new TextEncoder().encode(value).length > ARTICLE_MAX_BYTES) throw new Error('粘贴内容超过 20 MiB，请拆分后粘贴。')
+  if (new TextEncoder().encode(value).length > ARTICLE_MAX_BYTES) throw new Error(tr('粘贴内容超过 20 MiB，请拆分后粘贴。'))
   // Parsing is inert; sources are replaced before any element enters the editor DOM.
   const doc = new DOMParser().parseFromString(DOMPurify.sanitize(value, {
     ALLOWED_TAGS: [...tags, 'article', 'section', 'main', 'header', 'footer', 'small', 'caption'],
@@ -61,7 +62,7 @@ export function clipboardArticle(value: string, sourceUrl: string): { html: stri
     const original = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('src') || img.getAttribute('srcset')?.split(',')[0]?.trim().split(/\s/)[0] || ''
     const source = original.startsWith('data:') ? original : publicLink(original, sourceUrl)
     const id = crypto.randomUUID()
-    images.push({ id, source: source || 'missing:', label: img.alt || `图片 ${index + 1}` })
+    images.push({ id, source: source || 'missing:', label: img.alt || tr('图片 {0}', index + 1) })
     img.setAttribute('src', imagePlaceholder)
     img.setAttribute('data-pending-id', id)
     img.setAttribute('data-pending-source', source || 'missing:')

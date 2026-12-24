@@ -1,13 +1,14 @@
+import { tr } from './i18n.ts'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 
 export const adminSections = [
-  { id: 'members', label: '用户与套餐', description: '账户、用量与注册' },
-  { id: 'billing', label: '订阅与账单', description: '渠道、商品与支付记录' },
-  { id: 'assistant-config', label: '智能助手', description: '聊天模型与 MCP 工具' },
-  { id: 'web-tools', label: '联网服务', description: '搜索、抓取与次数记录' },
-  { id: 'speech-settings', label: '语音识别', description: '音频转文字与时长记录' },
-  { id: 'embedding-settings', label: '检索模型', description: '云端模型与索引迁移' },
-  { id: 'storage-config', label: '存储与备份', description: '原件、备份与对象存储' },
+  { id: 'members', get label() { return tr('用户与套餐') }, get description() { return tr('账户、用量与注册') } },
+  { id: 'billing', get label() { return tr('订阅与账单') }, get description() { return tr('渠道、商品与支付记录') } },
+  { id: 'assistant-config', get label() { return tr('智能助手') }, get description() { return tr('聊天模型与 MCP 工具') } },
+  { id: 'web-tools', get label() { return tr('联网服务') }, get description() { return tr('搜索、抓取与次数记录') } },
+  { id: 'speech-settings', get label() { return tr('语音识别') }, get description() { return tr('音频转文字与时长记录') } },
+  { id: 'embedding-settings', get label() { return tr('检索模型') }, get description() { return tr('云端模型与索引迁移') } },
+  { id: 'storage-config', get label() { return tr('存储与备份') }, get description() { return tr('原件、备份与对象存储') } },
 ] as const
 
 export function activeAdminSection(hash: string) {

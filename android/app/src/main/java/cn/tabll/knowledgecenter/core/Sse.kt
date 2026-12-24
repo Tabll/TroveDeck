@@ -40,7 +40,7 @@ class SseReader(private val limit: Int = 2 * 1024 * 1024) {
             val content = value.substringAfter(':', "").removePrefix(" ")
             when (field) {
                 "data" -> {
-                    require(data.length + content.length < limit) { "流事件超过限制" }
+                    require(data.length + content.length < limit) { tr("流事件超过限制") }
                     data.append(content).append('\n')
                 }
                 "id" -> if (!content.contains('\u0000')) id = content
@@ -57,7 +57,7 @@ class SseReader(private val limit: Int = 2 * 1024 * 1024) {
             previousCR = byte == 13
             if (byte == 10 || byte == 13) consume()
             else {
-                require(line.size() < limit) { "流数据行超过限制" }
+                require(line.size() < limit) { tr("流数据行超过限制") }
                 line.write(byte)
             }
         }
@@ -66,7 +66,7 @@ class SseReader(private val limit: Int = 2 * 1024 * 1024) {
     }
 }
 
-class SequenceGap : Exception("事件序号不连续，需要重新读取快照")
+class SequenceGap : Exception(tr("事件序号不连续，需要重新读取快照"))
 
 fun applyEvent(run: Obj, event: Obj): Obj {
     val seq = event.long("seq")

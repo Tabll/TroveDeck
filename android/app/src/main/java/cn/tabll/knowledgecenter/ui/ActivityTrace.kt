@@ -58,7 +58,7 @@ private fun Expander(open: Boolean) {
         animateFloatAsState(
             if (open) 180f else 0f,
             tween(if (LocalLook.current.reduced) 0 else 170),
-            label = "展开记录",
+            label = tr("展开记录"),
         )
     Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp).rotate(angle))
 }
@@ -109,7 +109,8 @@ internal fun ActivityTrace(
                                 }
                                 .semantics {
                                     stateDescription =
-                                        if (separate) "查看详情" else if (open) "已展开" else "已收起"
+                                        if (separate) tr("查看详情")
+                                        else if (open) tr("已展开") else tr("已收起")
                                 }
                         else Modifier
                     )
@@ -197,7 +198,7 @@ private fun ActivityRow(step: Obj, onRead: () -> Unit) {
                 onRead()
                 choice = !open
             }
-            .semantics { stateDescription = if (open) "已展开" else "已收起" }
+            .semantics { stateDescription = if (open) tr("已展开") else tr("已收起") }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -224,7 +225,7 @@ private fun ActivityRow(step: Obj, onRead: () -> Unit) {
         }
         if (state.isNotEmpty() && !large) {
             if (state == "completed")
-                Icon(Icons.Outlined.Check, "已完成", Modifier.size(16.dp), colors.primary)
+                Icon(Icons.Outlined.Check, tr("已完成"), Modifier.size(16.dp), colors.primary)
             else Text(toolStateLabel(state), color = tone, fontSize = 12.sp)
         }
         Expander(open)
@@ -239,13 +240,17 @@ private fun ActivityRow(step: Obj, onRead: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 when (kind) {
-                    "tool_stream" -> Caption("正在准备调用参数")
+                    "tool_stream" -> Caption(tr("正在准备调用参数"))
                     "tool" -> {
                         val preview = step.child("preview")
                         Text(step.str("name"), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                         if (preview.str("summary").isNotBlank()) Caption(preview.str("summary"))
                         if (preview.str("risk").isNotEmpty())
-                            Text(preview.str("risk"), color = colors.tertiary, fontSize = 13.sp)
+                            Text(
+                                serviceText(preview.str("risk")),
+                                color = colors.tertiary,
+                                fontSize = 13.sp,
+                            )
                         if (step.str("error").isNotBlank())
                             Text(step.str("error"), color = colors.error, fontSize = 13.sp)
                         if (step.child("result").str("message").isNotEmpty())
@@ -259,7 +264,7 @@ private fun ActivityRow(step: Obj, onRead: () -> Unit) {
                                     arguments = !arguments
                                 }
                             ) {
-                                Text("调用参数")
+                                Text(tr("调用参数"))
                                 Expander(arguments)
                             }
                             if (arguments)
@@ -272,7 +277,7 @@ private fun ActivityRow(step: Obj, onRead: () -> Unit) {
                     }
                     else ->
                         Text(
-                            step.str("text").ifBlank { "正在整理…" },
+                            step.str("text").ifBlank { tr("正在整理…") },
                             fontSize = 14.sp,
                             lineHeight = 22.sp,
                         )

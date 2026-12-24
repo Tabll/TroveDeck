@@ -61,7 +61,7 @@ enum Display {
     }
     static func money(_ value: String, currency: String = "CNY") -> String {
         guard let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) else { return "—" }
-        let f = NumberFormatter(); f.numberStyle = .decimal
+        let f = NumberFormatter(); f.locale = Locale(identifier: LanguagePreference.shared.current.rawValue); f.numberStyle = .decimal
         let digits = ["JPY": 0, "KRW": 0, "KWD": 3][currency] ?? 2
         f.minimumFractionDigits = digits; f.maximumFractionDigits = digits
         return (currency == "CNY" ? "¥ " : currency + " ") + (f.string(from: decimal as NSDecimalNumber) ?? value)
@@ -80,7 +80,7 @@ struct SSEParser {
         if line.hasPrefix("data:") {
             let body = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             size += body.utf8.count
-            guard size <= 2 * 1024 * 1024 else { throw ClientError.message("事件内容超过限制，请重新载入对话") }
+            guard size <= 2 * 1024 * 1024 else { throw ClientError.message(tr("事件内容超过限制，请重新载入对话")) }
             data.append(body)
         }
         return nil
@@ -92,7 +92,7 @@ enum ClientError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .message(let text): text
-        case .unauthenticated: "登录已过期，请重新登录"
+        case .unauthenticated: tr("登录已过期，请重新登录")
         }
     }
 }

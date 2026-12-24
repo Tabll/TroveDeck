@@ -1,3 +1,4 @@
+import { moduleURL } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -9,7 +10,6 @@ const dom = new JSDOM('<body></body>', {url:'http://localhost/app/'})
 for (const key of ['window','document','Element','HTMLElement','SVGElement','location','history']) globalThis[key] = dom.window[key]
 const { createApp, nextTick } = await import('vue')
 const { createRouter, createMemoryHistory } = await import('vue-router')
-const moduleURL = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const navigationURL = moduleURL(stripTypeScriptTypes(readFileSync(new URL('../src/adminNavigation.ts', import.meta.url),'utf8')))
 const { redirectLegacyAdminSettings, activeAdminSection } = await import(navigationURL)
 const fixturesURL = moduleURL(`
