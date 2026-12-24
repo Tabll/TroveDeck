@@ -7,9 +7,6 @@
 .user-avatar { width: 36px; height: 36px; display: inline-grid; place-items: center; flex: none; border-radius: 11px; background: var(--avatar-fill); color: var(--avatar-ink); }
 .user-avatar-small { width: 30px; height: 30px; border-radius: 9px; }
 .user-avatar-large { width: 88px; height: 88px; border-radius: 28px; }
-.workspace-identity { min-width: 0; flex: 1; }
-.workspace-identity strong, .workspace-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar a.workspace-tag:hover, .sidebar a.workspace-tag:focus-visible { background: var(--sidebar-hover); border-color: var(--sidebar-accent); }
 button.profile-shortcut { padding: 5px; width: 42px; height: 42px; background: transparent; }
 .profile-panel { margin-bottom: 24px; }
 .profile-panel .panel-head .footnote { margin: 7px 0 0; }

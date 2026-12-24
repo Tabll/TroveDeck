@@ -6,26 +6,54 @@ import { artifactState } from '../assistantResults'
 import { sanitizeArticle } from '../richArticle'
 import AssistantMarkdown from './AssistantMarkdown.vue'
 import AssistantChangePreview from './AssistantChangePreview.vue'
-const props=defineProps<{conversationId:string;revision:number;initialId?:string}>()
+const props=defineProps<{conversationId:string;revision:number;initialId?:string;sources?:{id:string;title:string;available?:boolean}[]}>()
 const emit=defineEmits<{close:[];source:[id:string];changed:[]}>()
 const items=ref<any[]>([]),hasMore=ref(false),current=ref<any>(null),loading=ref(false),busy=ref(false),error=ref(''),selected=ref<number[]>([]),library=ref(''),list=ref(''),libraries=ref<any[]>([]),lists=ref<any[]>([]),confirming=ref(false)
 const available=computed(()=>current.value?.state==='proposed'&&!current.value.conflict&&!current.value.diff?.truncated&&!current.value.source_unavailable&&Date.parse(current.value.expires_at)>Date.now())
 const htmlPreview=computed(()=>current.value?.payload.format==='html'?sanitizeArticle(current.value.payload.body):'')
-let generation=0
-async function load(more=false){try{const data=await api(`assistant/conversations/${props.conversationId}/artifacts?offset=${more?items.value.length:0}`);items.value=more?[...items.value,...data.items]:data.items;hasMore.value=data.has_more}catch(e:any){error.value=e.message}}
+let generation = 0, listGeneration = 0, ready = false
+async function load(more = false) {
+  const epoch = ++listGeneration
+  try {
+    const data = await api(`assistant/conversations/${props.conversationId}/artifacts?offset=${more ? items.value.length : 0}`)
+    if (epoch !== listGeneration) return
+    items.value = more ? [...items.value, ...data.items] : data.items
+    hasMore.value = data.has_more
+  } catch (e: any) { if (epoch === listGeneration) error.value = e.message }
+}
+function canPreview() {
+  return !generation && !current.value && !busy.value && !loading.value && !confirming.value
+}
+defineExpose({ canPreview })
 async function choose(id:string){const epoch=++generation;loading.value=true;error.value='';confirming.value=false;current.value=null;try{const data=await api('assistant/artifacts/'+id);if(epoch!==generation)return;current.value=data;selected.value=data.payload.items?.map((_:any,index:number)=>index)||[];library.value=data.payload.library_id||libraries.value[0]?.id||'';list.value=lists.value[0]?.id||''}catch(e:any){if(epoch===generation)error.value=e.message}finally{if(epoch===generation)loading.value=false}}
 async function act(operation:'draft'|'todos'|'reject'){if(!current.value||busy.value)return;busy.value=true;error.value='';const value=current.value;try{const result=await assistantMutation(`artifacts/${value.id}/decision`,{expected_version:value.version,fingerprint:value.fingerprint,operation,confirmed:operation!=='reject',...(operation==='draft'?{library_id:library.value}:operation==='todos'?{list_id:list.value,selected:selected.value}:{})});await load();await choose(result.id);emit('changed')}catch(e:any){error.value=e.message}finally{busy.value=false;confirming.value=false}}
 function toggle(index:number){selected.value=selected.value.includes(index)?selected.value.filter(i=>i!==index):[...selected.value,index];confirming.value=false}
 watch(()=>props.revision,()=>load())
-watch(()=>props.initialId,id=>{if(id)void choose(id)})
-onMounted(async()=>{await load();try{[libraries.value,lists.value]=await Promise.all([query('kb_list_libraries').then(r=>r.items),query('todo_list_lists').then(r=>r.items.filter((l:any)=>!l.archived))])}catch(e:any){error.value=e.message}if(props.initialId)await choose(props.initialId)})
+watch(() => props.initialId, id => { if (ready && id && !busy.value) void choose(id) })
+onMounted(async () => {
+  await load()
+  try {
+    ;[libraries.value, lists.value] = await Promise.all([
+      query('kb_list_libraries').then(r => r.items),
+      query('todo_list_lists').then(r => r.items.filter((l: any) => !l.archived)),
+    ])
+  } catch (e: any) { error.value = e.message }
+  ready = true
+  if (props.initialId && !generation) await choose(props.initialId)
+})
 </script>
 <template>
  <aside class="assistant-artifact-panel" aria-label="成果面板">
   <div class="assistant-artifact-head"><UiButton v-if="current" class="icon-button" aria-label="返回成果列表" :disabled="busy" @click="current=null;error='' "><ArrowLeft :size="17"/></UiButton><div><strong>{{current?'审阅成果':'对话成果'}}</strong><small>{{current?artifactState[current.state]:'先核对，再保存到你的工作空间'}}</small></div><UiButton class="icon-button" aria-label="关闭成果面板" :disabled="busy" @click="emit('close')"><X :size="20"/></UiButton></div>
   <div class="assistant-artifact-body">
    <p v-if="error" class="inline-error" role="alert">{{error}}</p><p v-if="loading" role="status" class="empty">正在读取成果…</p>
-   <template v-else-if="!current"><p v-if="!items.length" class="empty">让助手整理一份文档、提出修改或生成待办建议，成果会出现在这里。</p><button v-for="item in items" :key="item.id" type="button" class="assistant-artifact-card" @click="choose(item.id)"><FileText v-if="item.kind==='document'" :size="19"/><CheckCheck v-else :size="19"/><span><strong>{{item.title}}</strong><small>{{artifactState[item.state]}} · {{dateText(item.created_at)}}</small></span></button><UiButton v-if="hasMore" @click="load(true)">加载更多成果</UiButton></template>
+   <template v-else-if="!current"><p v-if="!items.length" class="empty">让助手整理一份文档、提出修改或生成待办建议，成果会出现在这里。</p><button v-for="item in items" :key="item.id" type="button" class="assistant-artifact-card" @click="choose(item.id)"><FileText v-if="item.kind==='document'" :size="19"/><CheckCheck v-else :size="19"/><span><strong>{{item.title}}</strong><small>{{artifactState[item.state]}} · {{dateText(item.created_at)}}</small></span></button><UiButton v-if="hasMore" @click="load(true)">加载更多成果</UiButton>
+     <section v-if="sources?.length" class="assistant-artifact-sources" aria-label="对话来源">
+       <small>对话来源 · {{ sources.length }}</small>
+       <button v-for="source in sources" :key="source.id" type="button" :disabled="source.available === false"
+         @click="emit('source', source.id)"><FileText :size="15"/>{{ source.available === false ? '来源已不可访问' : source.title }}</button>
+     </section>
+   </template>
    <template v-else><h2>{{current.title}}</h2><p class="footnote">{{dateText(current.created_at)}}</p><template v-if="current.state==='proposed'">
     <p v-if="current.conflict||current.source_unavailable" class="inline-error" role="alert">{{current.conflict||'部分来源已不可访问，请重新生成提案。'}}</p>
     <template v-if="current.kind==='document'"><AssistantChangePreview v-if="current.diff" :diff="current.diff"/><div v-else-if="htmlPreview" class="rich-content document-prose" v-html="htmlPreview"/><AssistantMarkdown v-else :text="current.payload.body" :sources="current.sources" @source="emit('source',$event)"/><p v-if="current.payload.format==='html'" class="footnote">已安全预览图文提案；保存草稿后可在编辑器继续核对排版。</p></template>

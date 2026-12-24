@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, ImagePlus, LoaderCircle, Mic, Plus, RotateCcw, ShieldCheck, Square, X, Zap } from '@lucide/vue'
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, CirclePlus, ImagePlus, LoaderCircle, Mic, RotateCcw, SlidersHorizontal, ShieldCheck, Square, X, Zap } from '@lucide/vue'
 import { api, ui } from '../api'
 import { effortLabels, moduleLabels, type AssistantImage } from '../assistant'
 import UiPopover from './ui/UiPopover.vue'
 import AssistantEffortSlider from './AssistantEffortSlider.vue'
+import { marks, type Mark } from '../assistantAppearance'
+import AssistantMark from './AssistantMark.vue'
 import AssistantSpeech from './AssistantSpeech.vue'
-const props = defineProps<{models:any[]; mcp:any[]; busy:boolean; active:any; restricted?:boolean;webAvailable?:boolean;speech?:any;contextKey?:string}>()
-const emit = defineEmits<{send:[]; stop:[]}>()
+const props = defineProps<{mark:Mark; models:any[]; mcp:any[]; busy:boolean; active:any; restricted?:boolean;webAvailable?:boolean;speech?:any;contextKey?:string}>()
+const emit = defineEmits<{send:[]; stop:[]; motion:[]; review:[]}>()
+const expanded = ref(false)
 const prompt = defineModel<string>({required:true})
 const modelId = defineModel<string>('modelId',{required:true})
 const effort = defineModel<string>('effort',{required:true})
@@ -39,9 +42,9 @@ function openEffort(){menu.value='effort';nextTick(()=>effortSlider.value?.focus
 function resize(){const el=textarea.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,240)+'px'}}
 function focus(){textarea.value?.focus()}
 watch(prompt,()=>nextTick(resize))
-watch(()=>props.active,active=>{if(active)closeMenu()})
+watch(()=>props.active,active=>{if(active){ closeMenu(); expanded.value = false }})
 function send(){if(canSend.value)emit('send')}
-function key(event:KeyboardEvent){if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();send()}}
+function key(event:KeyboardEvent){if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();send()}}
 function menuKeys(event:KeyboardEvent){
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)||(event.target as HTMLElement).getAttribute('role')==='slider')return
  const buttons=[...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
@@ -102,18 +105,30 @@ defineExpose({focus,clearImages})
      <span class="assistant-attachment-name">{{item.name}}</span>
     </div>
    </div>
-   <textarea ref="textarea" v-model="prompt" class="assistant-message-input" rows="2" maxlength="16000" aria-label="发送给助手的消息" placeholder="提一个问题，或描述你想完成的事…" :disabled="busy" @keydown="key" @paste="paste" @input="resize"/>
+   <textarea ref="textarea" v-model="prompt" class="assistant-message-input" rows="1" maxlength="16000" aria-label="发送给助手的消息" placeholder="提一个问题，或描述你想完成的事…" :disabled="busy" @keydown="key" @paste="paste" @input="resize"/>
    <div v-if="error || (images.length && !selected?.supports_images)" class="assistant-compose-error" role="alert">{{error || '当前模型不支持图片。请切换模型或移除图片后发送。'}}</div>
    <p v-if="imageEstimate!==null" class="footnote">本条图片预计预占 {{imageEstimate.toLocaleString()}} Token；文字、历史、工具与输出另计，按实际回报结算。</p>
    <p v-if="estimateError" class="footnote">图片预占暂不可预览：{{estimateError}}</p>
    <p v-for="item in images.filter(i=>i.error)" :key="item.id" class="assistant-compose-error" role="alert">{{item.name}}：{{item.error}}</p>
    <div class="assistant-compose-toolbar">
     <input ref="picker" class="screen-reader" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-label="选择图片文件" @change="selectedFiles"/>
-    <button type="button" class="assistant-quiet-button assistant-add-image" :disabled="busy||!!active" aria-label="添加图片" :title="selected?.supports_images?'添加图片 · 也可粘贴或拖入':'当前模型未开启图片支持'" @click="selected?.supports_images?picker?.click():error='当前模型未开启图片支持，请先选择支持图片的模型。'"><Plus :size="24"/></button>
-    <button ref="scopeButton" type="button" class="assistant-quiet-button assistant-scope-button" :disabled="busy||!!active" aria-label="工具范围" aria-haspopup="dialog" :aria-expanded="menu==='scope'" @click="toggle('scope')"><ShieldCheck :size="18"/><span>工具范围</span><small>{{scopeCount}}</small></button>
+    <button type="button" class="assistant-quiet-button assistant-add-image" :disabled="busy||!!active" aria-label="添加图片" :title="selected?.supports_images?'添加图片 · 也可粘贴或拖入':'当前模型未开启图片支持'" @click="selected?.supports_images?picker?.click():error='当前模型未开启图片支持，请先选择支持图片的模型。'"><CirclePlus :size="20"/></button>
+    <button type="button" class="assistant-quiet-button assistant-mark-choice" aria-label="选择思考动效" title="思考与工具动效" @click="closeMenu(); emit('motion')">
+      <AssistantMark :kind="mark" :size="17"/><span>{{ marks.find(item => item.id === mark)?.name }}</span><ChevronDown :size="13"/>
+    </button>
+    <button type="button" class="assistant-quiet-button assistant-more-options" aria-label="工具、资料与记忆" title="工具、资料与记忆" :aria-expanded="expanded" @click="expanded = !expanded">
+      <SlidersHorizontal :size="17"/><span v-if="restricted" class="side-dot"/>
+    </button>
+    <div class="assistant-context-options" :class="{ expanded }">
+    <button ref="scopeButton" type="button" class="assistant-quiet-button assistant-scope-button" :disabled="busy||!!active" aria-label="工具范围" title="工具范围" aria-haspopup="dialog" :aria-expanded="menu==='scope'" @click="toggle('scope')"><ShieldCheck :size="18"/><span>工具范围</span><small>{{scopeCount}}</small></button>
     <slot name="context"/>
+    </div>
     <div class="assistant-compose-spacer"/>
-    <div class="assistant-model-controls"><button ref="modelButton" type="button" class="assistant-quiet-button assistant-model-button" :disabled="busy||!!active||!models.length" aria-label="模型与思考级别" aria-haspopup="dialog" :aria-expanded="menu==='model'||menu==='effort'" @click="toggle('model')"><span class="assistant-model-name">{{selected?.name||'暂无可用模型'}}</span><span v-if="selected && effort!=='default'" class="assistant-effort-name">{{effortLabels[effort]||effort}}</span><ChevronDown :size="15"/></button>
+    <div class="assistant-model-controls">
+    <button v-if="active?.state === 'awaiting_approval'" type="button" class="assistant-quiet-button assistant-review" @click="emit('review')">
+      <ShieldCheck :size="16"/>待确认
+    </button>
+    <button v-else ref="modelButton" type="button" class="assistant-quiet-button assistant-model-button" :disabled="busy||!!active||!models.length" aria-label="模型与思考级别" :title="selected?.name || '暂无可用模型'" aria-haspopup="dialog" :aria-expanded="menu==='model'||menu==='effort'" @click="toggle('model')"><span class="assistant-model-name">{{selected?.name||'暂无可用模型'}}</span><span v-if="selected && effort!=='default'" class="assistant-effort-name">{{effortLabels[effort]||effort}}</span><ChevronDown :size="15"/></button>
     <button v-if="speech" type="button" class="assistant-quiet-button assistant-mic-button" :disabled="busy||!!active" aria-label="语音输入" title="录音或音频转文字" @click="closeMenu();speechOpen=true"><Mic :size="20"/></button>
     <button v-if="active" type="button" class="assistant-send-button" :disabled="busy" aria-label="停止生成" @click="emit('stop')"><Square :size="17" fill="currentColor"/></button>
     <button v-else type="submit" class="assistant-send-button" :disabled="!canSend" aria-label="发送消息"><LoaderCircle v-if="busy" class="spinning" :size="20"/><ArrowUp v-else :size="22"/></button></div>

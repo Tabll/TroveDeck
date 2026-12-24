@@ -3,7 +3,7 @@ export function installDialogs() {
   let active: HTMLElement | null = null, previous: HTMLElement | null = null
   let inert: HTMLElement[] = []
   let previousOverflow = ''
-  const controls = () => active ? Array.from(active.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')).filter(x => x.tabIndex >= 0 && x.getClientRects().length) : []
+  const controls = () => active ? Array.from(active.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]')).filter(x => !x.closest('[inert]') && x.tabIndex >= 0 && x.getClientRects().length) : []
   const observer = new MutationObserver(() => {
     const next = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).at(-1) || null
     if (next === active) return
@@ -21,7 +21,7 @@ export function installDialogs() {
       ;(next.querySelector<HTMLElement>('[autofocus]') || controls()[0])?.focus()
     } else { active = null; document.body.style.overflow = previousOverflow; if (previous?.isConnected) previous.focus(); previous = null }
   })
-  observer.observe(document.body, {childList:true,subtree:true})
+  observer.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:['role']})
   document.addEventListener('keydown', event => {
     if (!active) return
     if (event.key === 'Escape') { active.querySelector<HTMLButtonElement>('button[aria-label^="关闭"]')?.click(); event.preventDefault() }

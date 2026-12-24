@@ -96,7 +96,7 @@ function darkThemeTokens(value: unknown): Record<string, string> {
 export function themeTokens(value: unknown, mode: 'light' | 'dark' = 'light'): Record<string, string> {
   if (mode === 'dark') return darkThemeTokens(value)
   const color = normalizeThemeColor(value)
-  // Reset to the existing CSS palette without changing the appearance of old accounts.
+  // The original preset value remains the server-side identifier for the default palette.
   if (!color || color === defaultThemeColor) return {}
   const accent = accessibleAccent(color)
   const light = (amount: number) => mix(accent, '#ffffff', amount)
@@ -107,10 +107,10 @@ export function themeTokens(value: unknown, mode: 'light' | 'dark' = 'light'): R
     '--muted': mix(accent, '#59616b', .85), '--placeholder': mix(accent, '#67717d', .85),
     '--border': light(.86), '--control-border': light(.72), '--control-hover': light(.28), '--control-focus': dark(.12),
     '--accent': accent, '--accent-hover': dark(.12), '--accent-pressed': dark(.24),
-    '--sidebar': dark(.55), '--sidebar-text': light(.8), '--sidebar-muted': light(.65),
-    '--sidebar-hover': dark(.4), '--sidebar-selected': dark(.25), '--sidebar-border': light(.1),
-    '--sidebar-on': light(.98), '--sidebar-accent': light(.88),
-    '--assistant-user-surface': light(.935), '--overlay': dark(.55) + '4f',
+    '--sidebar': light(.979), '--sidebar-text': mix(accent, '#39414b', .8), '--sidebar-muted': mix(accent, '#555e66', .9),
+    '--sidebar-hover': light(.945), '--sidebar-selected': light(.91), '--sidebar-border': light(.86),
+    '--sidebar-on': mix(accent, '#171b22', .85), '--sidebar-accent': accent,
+    '--assistant-user-surface': light(.97), '--overlay': dark(.55) + '4f',
     '--shadow-composer': `0 3px 16px ${dark(.55)}08`, '--shadow-panel': `0 2px 4px ${dark(.55)}03`,
     '--shadow-popover': `0 12px 36px ${dark(.55)}18, 0 2px 8px ${dark(.55)}0a`, '--shadow-modal': `0 24px 96px ${dark(.55)}29`,
   }

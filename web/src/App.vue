@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { type Component, computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, CalendarDays, CheckCheck, ChevronRight, CircleHelp, Home, KeyRound, LayoutGrid, LogOut, Search, Settings2, ShieldCheck, Sparkles, Wallet, X } from '@lucide/vue'
+import { ChevronRight, PanelLeftOpen, Search, Settings2, X } from '@lucide/vue'
+import { navigation as nav } from './navigation'
+import { appearanceFrom, readAppearance, saveAppearance } from './assistantAppearance'
+import { defaultThemeColor, resolvedThemeMode, themeTokens } from './theme'
+import WorkspaceSidebar from './components/WorkspaceSidebar.vue'
+import WorkspaceTheme from './components/WorkspaceTheme.vue'
+import AssistantMark from './components/AssistantMark.vue'
 import { api, attempt, dateText, ui } from './api'
 import { clearAccountDrafts, flushDraftEditors, localDrafts, onAccountDraftsCleared } from './articleDraftCache'
 import { draftFingerprint } from './articleDrafts'
@@ -9,20 +15,83 @@ import UserAvatar from './components/UserAvatar.vue'
 import { profileName } from './profile'
 import PublicHomePage from './pages/PublicHomePage.vue'
 import RecoveryPage from './pages/RecoveryPage.vue'
-import MembershipPage from './pages/MembershipPage.vue'
-import AdminPage from './pages/AdminPage.vue'
 import AssistantPage from './pages/AssistantPage.vue'
-import CalendarPage from './pages/CalendarPage.vue'
-import TodosPage from './pages/TodosPage.vue'
 import HomePage from './pages/HomePage.vue'
-import FinancePage from './pages/FinancePage.vue'
-import KnowledgePage from './pages/KnowledgePage.vue'
-import SecretsPage from './pages/SecretsPage.vue'
-import SettingsPage from './pages/SettingsPage.vue'
 import SearchPage from './pages/SearchPage.vue'
+
+function loadPage<T extends Component>(loader: () => Promise<{ default: T }>) {
+  return defineAsyncComponent({
+    loader,
+    delay: 180,
+    loadingComponent: { inheritAttrs: false, render: () => h('p', { class: 'empty', role: 'status' }, '正在打开页面…') },
+    errorComponent: { inheritAttrs: false, render: () => h('div', { class: 'empty', role: 'alert' }, [
+      h('p', '暂时无法加载页面，请检查网络后重试。'),
+      h('button', { class: 'ui-button', onClick: () => window.location.reload() }, '重新载入'),
+    ]) },
+  })
+}
+
+const MembershipPage = loadPage(() => import('./pages/MembershipPage.vue'))
+const AdminPage = loadPage(() => import('./pages/AdminPage.vue'))
+const CalendarPage = loadPage(() => import('./pages/CalendarPage.vue'))
+const TodosPage = loadPage(() => import('./pages/TodosPage.vue'))
+const FinancePage = loadPage(() => import('./pages/FinancePage.vue'))
+const KnowledgePage = loadPage(() => import('./pages/KnowledgePage.vue'))
+const SecretsPage = loadPage(() => import('./pages/SecretsPage.vue'))
+const SettingsPage = loadPage(() => import('./pages/SettingsPage.vue'))
+
 const route = useRoute(), router = useRouter()
 const page = computed(() => String(route.params.page || ''))
-const nav = [{ path: 'assistant', label: '助手', icon: Sparkles }, { path: '', label: '总览', icon: Home }, { path: 'calendar', label: '日历', icon: CalendarDays }, { path: 'todos', label: '待办', icon: CheckCheck }, { path: 'knowledge', label: '知识库', icon: BookOpen }, { path: 'finance', label: '账本', icon: Wallet }, { path: 'secrets', label: '凭据', icon: KeyRound }]
+const assistant = ref<InstanceType<typeof AssistantPage>>()
+const appearance = ref(appearanceFrom(null))
+const narrow = ref(window.innerWidth < 981)
+const overlay = ref(false), searching = ref(false)
+const inChat = computed(() => page.value === 'assistant')
+const floating = computed(() => narrow.value || (inChat.value && appearance.value.layout === 'quiet'))
+const pinned = computed(() => !floating.value && !appearance.value.collapsed)
+const sidebarVisible = computed(() => pinned.value || overlay.value)
+const palette = computed(() => {
+  const owner = ui.user
+  if (!inChat.value || !owner || (owner.theme_color && owner.theme_color !== defaultThemeColor)) return {}
+  const colors = themeTokens({ flow: '#166953', desk: '#405bb5', quiet: '#9c4b29' }[appearance.value.layout],
+    resolvedThemeMode(owner.theme_mode, ui.systemDark))
+  return Object.fromEntries(['--accent', '--accent-hover', '--accent-pressed', '--on-accent', '--control-focus'].map(key => [key, colors[key]]))
+})
+function resize() {
+  narrow.value = window.innerWidth < 981
+}
+function toggleSidebar() {
+  if (floating.value) overlay.value = !overlay.value
+  else appearance.value.collapsed = !appearance.value.collapsed
+}
+function openSearch() {
+  overlay.value = false
+  searching.value = true
+}
+function keyboard(event: KeyboardEvent) {
+  if (!ui.user || page.value === 'recover' || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' || document.querySelector('[role="dialog"], .ui-popover')) return
+  if ((event.target as HTMLElement)?.isContentEditable) return
+  event.preventDefault()
+  openSearch()
+}
+function createConversation() {
+  overlay.value = false
+  if (inChat.value) assistant.value?.newConversation()
+  else void router.push('/assistant')
+}
+watch(() => ui.user?.user_id, owner => {
+  appearance.value = owner ? readAppearance(owner) : appearanceFrom(null)
+  overlay.value = searching.value = false
+}, { immediate: true, flush: 'sync' })
+watch(appearance, value => { if (ui.user) saveAppearance(ui.user.user_id, value) }, { deep: true })
+watch(() => route.fullPath, () => { overlay.value = searching.value = false })
+watch(floating, () => { overlay.value = false })
+watch(searching, async value => {
+  if (value) { await nextTick(); document.querySelector<HTMLInputElement>('.workspace-search input')?.focus() }
+})
+onMounted(() => { window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard) })
+onUnmounted(() => { window.removeEventListener('resize', resize); window.removeEventListener('keydown', keyboard) })
 const current = computed(() => nav.find(x => x.path === page.value)?.label || (page.value==='search'?'全局搜索':page.value==='membership'?'会员与用量':page.value==='admin'?'管理后台':'个人设置'))
 const loading = ref(true)
 const now = ref(new Date().toISOString())
@@ -52,17 +121,58 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
 </script>
 
 <template>
-  <div v-if="loading" class="loading-screen"><LayoutGrid :size="30"/><p>正在打开你的工作台…</p></div>
+  <div v-if="loading" class="loading-screen"><AssistantMark kind="bloom" active :size="32"/><p>正在打开你的工作台…</p></div>
   <RecoveryPage v-else-if="page==='recover'"/>
   <PublicHomePage v-else-if="!ui.user"/>
-  <div v-else class="app-shell" :class="{'assistant-shell':page==='assistant','document-shell':page==='knowledge'}">
-    <aside class="sidebar"><RouterLink to="/" class="brand"><span class="brand-mark"><LayoutGrid :size="21"/></span><span>Trove<span class="brand-sub">Deck</span></span></RouterLink><RouterLink to="/settings" class="workspace-tag" aria-label="编辑个人资料"><UserAvatar :icon="ui.user.avatar_icon" :color="ui.user.avatar_color"/><div class="workspace-identity"><strong>{{ profileName(ui.user) }}</strong><small>@{{ ui.user.username }}</small></div><span class="online-dot"/></RouterLink><span class="nav-label">我的工作台</span><nav><RouterLink v-for="item in nav" :key="item.path" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="19"/><span>{{ item.label }}</span><ChevronRight v-if="page === item.path" :size="14" class="nav-arrow"/></RouterLink></nav><div class="sidebar-bottom"><div class="private-note"><ShieldCheck :size="18"/><div>由你掌控<small>统一管理，按需授权</small></div></div><RouterLink to="/membership" :class="{active:page==='membership'}"><ShieldCheck :size="19"/>会员与用量</RouterLink><RouterLink v-if="ui.user.admin" to="/admin" :class="{active:page==='admin'}"><LayoutGrid :size="19"/>管理后台</RouterLink><RouterLink to="/settings" :class="{ active: page === 'settings' }"><Settings2 :size="19"/>个人设置</RouterLink><UiButton @click="logout()"><LogOut :size="18"/>退出登录</UiButton></div></aside>
-    <div class="main-shell"><header v-if="page!=='assistant'&&page!=='knowledge'" class="topbar"><div class="breadcrumb">{{page==='admin'?'系统管理':'个人空间'}}<ChevronRight :size="14"/><strong>{{ current }}</strong></div><div class="topbar-right"><span class="date-label">{{ today }}</span><UiButton class="icon-button" aria-label="全局搜索" @click="router.push('/search')"><Search :size="20"/></UiButton><UiButton class="icon-button" aria-label="个人设置" @click="router.push('/settings')"><Settings2 :size="20"/></UiButton><UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + '：编辑个人资料'" @click="router.push('/settings')"><UserAvatar :icon="ui.user.avatar_icon" :color="ui.user.avatar_color" size="small"/></UiButton></div></header>
+  <div v-else :key="ui.user.user_id" class="app-shell" :data-page="page || 'home'" :style="palette"
+    :data-motion="appearance.reduced ? 'off' : 'auto'" :data-view="inChat ? appearance.layout : undefined"
+    :class="{ 'assistant-shell': inChat, 'document-shell': page === 'knowledge', 'sidebar-pinned': pinned }">
+    <WorkspaceSidebar v-if="sidebarVisible" :page="page" :overlay="overlay" :busy="assistant?.locked"
+      :recent="assistant?.recent" :current-id="assistant?.currentId" :active-id="assistant?.activeId"
+      @close="toggleSidebar" @navigate="overlay = false" @create="createConversation" @search="openSearch"
+      @select="id => { overlay = false; assistant?.selectConversation(id) }"
+      @history="overlay = false; assistant?.openHistory()" @logout="overlay = false; logout()"/>
+    <div class="main-shell">
+      <header v-if="!inChat && page !== 'knowledge'" class="topbar">
+        <div class="breadcrumb">
+          <UiButton v-if="!pinned" class="icon-button" aria-label="展开侧栏" title="展开侧栏" @click="toggleSidebar"><PanelLeftOpen :size="18"/></UiButton>
+          <span>{{ page === 'admin' ? '系统管理' : '个人空间' }}</span><ChevronRight :size="14"/><strong>{{ current }}</strong>
+        </div>
+        <div class="topbar-right">
+          <span class="date-label">{{ today }}</span>
+          <UiButton class="icon-button" aria-label="全局搜索" title="全局搜索" @click="openSearch"><Search :size="18"/></UiButton>
+          <WorkspaceTheme v-if="page !== 'settings'"/>
+          <UiButton class="icon-button top-settings" aria-label="个人设置" title="个人设置" @click="router.push('/settings')"><Settings2 :size="18"/></UiButton>
+          <UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + '：编辑个人资料'" @click="router.push('/settings')">
+            <UserAvatar :icon="ui.user.avatar_icon" :color="ui.user.avatar_color" size="small"/>
+          </UiButton>
+        </div>
+      </header>
       <div v-if="!ui.online" role="status" class="notice warning">当前离线，新的修改尚未保存。</div>
       <div v-if="ui.error" role="alert" class="notice error"><span>{{ ui.error }}</span><UiButton class="icon-button" aria-label="关闭错误提示" @click="ui.error = ''"><X :size="18"/></UiButton></div>
       <div v-if="ui.message" role="status" class="notice success"><span>{{ ui.message }}</span><UiButton class="icon-button" aria-label="关闭提示" @click="ui.message = ''"><X :size="18"/></UiButton></div>
-      <main class="page-content"><AssistantPage v-if="page === 'assistant'"/><HomePage :key="route.fullPath" v-else-if="page === ''"/><CalendarPage :key="route.fullPath" v-else-if="page === 'calendar'"/><TodosPage :key="route.fullPath" v-else-if="page === 'todos'"/><KnowledgePage v-else-if="page === 'knowledge'"/><FinancePage :key="route.fullPath" v-else-if="page === 'finance'"/><SecretsPage :key="route.fullPath" v-else-if="page === 'secrets'"/><SearchPage v-else-if="page === 'search'" :key="route.fullPath"/><MembershipPage v-else-if="page === 'membership'"/><AdminPage v-else-if="page === 'admin'"/><SettingsPage v-else/></main>
-    </div><nav class="bottom-nav"><RouterLink v-for="item in nav" :key="item.path" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ item.label }}</span></RouterLink></nav>
+      <main class="page-content">
+        <AssistantPage v-if="inChat" ref="assistant" v-model:layout="appearance.layout" v-model:mark="appearance.mark"
+        v-model:reduced="appearance.reduced" :pinned="pinned" @sidebar="toggleSidebar"/>
+        <HomePage :key="route.fullPath" v-else-if="page === ''"/>
+        <CalendarPage :key="route.fullPath" v-else-if="page === 'calendar'"/>
+        <TodosPage :key="route.fullPath" v-else-if="page === 'todos'"/>
+        <KnowledgePage v-else-if="page === 'knowledge'" :show-sidebar="!pinned" @sidebar="toggleSidebar"/>
+        <FinancePage :key="route.fullPath" v-else-if="page === 'finance'"/>
+        <SecretsPage :key="route.fullPath" v-else-if="page === 'secrets'"/>
+        <SearchPage v-else-if="page === 'search'" :key="route.fullPath"/>
+        <MembershipPage v-else-if="page === 'membership'"/>
+        <AdminPage v-else-if="page === 'admin'"/>
+        <SettingsPage v-else/>
+      </main>
+    </div>
+    <nav v-if="!inChat" class="bottom-nav" aria-label="工作台"><RouterLink v-for="item in nav" :key="item.path" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ item.path === 'assistant' ? '助手' : item.label }}</span></RouterLink></nav>
+    <div v-if="searching" class="modal-backdrop" @click.self="searching = false">
+      <UiDialog class="workspace-search" aria-label="全局搜索">
+        <div class="modal-head"><h2>全局搜索</h2><UiButton class="icon-button" aria-label="关闭搜索" @click="searching = false"><X :size="18"/></UiButton></div>
+        <div class="modal-body"><SearchPage compact @select="searching = false"/></div>
+      </UiDialog>
+    </div>
   </div>
   <div v-if="logoutWarning&&ui.user" class="modal-backdrop" @click.self="!loggingOut&&(logoutWarning=false)"><UiDialog as="section" aria-label="退出前确认草稿"><div class="modal-head"><h2>还有草稿未确认同步</h2></div><div class="modal-body"><p>退出登录会清除此账户在本浏览器中的文档草稿副本。请先在草稿箱中继续同步或导出，避免丢失未同步的修改。服务器上已保存的草稿仍可在登录后使用。</p></div><div class="modal-foot"><UiButton :disabled="loggingOut" @click="logoutWarning=false">返回处理</UiButton><UiButton class="danger" :disabled="loggingOut" @click="logout(true)">清除本机副本并退出</UiButton></div></UiDialog></div>
 </template>
