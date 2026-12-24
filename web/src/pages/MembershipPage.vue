@@ -15,7 +15,7 @@ async function page(step:number){offset.value+=step;await load()}
 onMounted(load)
 </script>
 <template>
- <div class="page-heading"><div><span class="eyebrow">MEMBERSHIP</span><h1>会员与用量</h1><p>了解你的权益，掌握每一份用量。</p></div><UiButton aria-label="刷新会员用量" @click="load"><RefreshCw :size="17"/>刷新</UiButton></div>
+ <div class="page-heading"><div><h1>会员与用量</h1></div><UiButton aria-label="刷新会员用量" @click="load"><RefreshCw :size="17"/>刷新</UiButton></div>
  <UiLoadState :state="state" @retry="load"><template v-if="data">
  <section class="member-banner"><div class="member-emblem"><Crown :size="28"/></div><div><span class="eyebrow">当前权益</span><h2>{{data.entitlement.plan.name}}</h2><p v-if="data.entitlement.kind==='vip'">有效期至 {{dateText(data.entitlement.expires_at)}}</p><p v-else-if="data.entitlement.kind==='legacy'">保留原有账户权益 · 管理员可按需调整</p><p v-else>{{data.entitlement.expired?'VIP 已到期，现使用免费套餐。':'免费开始，按需扩展。'}}</p></div><RouterLink v-if="ui.user.admin" class="ui-button" to="/admin">管理套餐与用户<ArrowUpRight :size="16"/></RouterLink><span v-else class="badge">开通或续期请联系管理员</span></section>
  <MemberUsage :value="data"/>

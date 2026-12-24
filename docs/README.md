@@ -21,6 +21,7 @@
 | 用途 | 文档 | 内容 |
 | --- | --- | --- |
 | 用户与产品 | [USER_GUIDE](product/USER_GUIDE.md) · [REQUIREMENTS](product/REQUIREMENTS.md) · [WEB_APP](product/WEB_APP.md) · [COMPETITIVE_ANALYSIS](product/COMPETITIVE_ANALYSIS.md) | 使用说明、产品边界、网页规格与开源竞品对比 |
+| 界面设计评审 | [UI_EXPLORATION](product/UI_EXPLORATION.md) · [交互预览](../web/lab/README.md) · [设计验收](../design-qa.md) | 全站界面调研、助手布局与动效对比、离线运行方式与浏览器截图 |
 | 开发协作 | [CONTEXT](development/CONTEXT.md) · [START_HERE](development/START_HERE.md) · [TODO](../TODO.md) · [CONTRIBUTING](../CONTRIBUTING.md) | 当前代码基线、回归库隔离、待办与分支/PR 规范 |
 | 接口、UI 与测试 | [API_CONVENTIONS](development/API_CONVENTIONS.md) · [UI_SYSTEM](development/UI_SYSTEM.md) · [ACCEPTANCE](development/ACCEPTANCE.md) · [GITHUB_CI](development/GITHUB_CI.md) | Web / MCP 契约、共用组件、验收范围与七项 CI 门禁 |
 | 演进与排错 | [PROGRESS](development/PROGRESS.md) · [LESSONS](development/LESSONS.md) · [DEPENDENCY_UPGRADE](development/DEPENDENCY_UPGRADE.md) | 里程碑概要、常见踩坑与依赖升级策略 |

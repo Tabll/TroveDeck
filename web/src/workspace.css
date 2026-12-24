@@ -1,0 +1,270 @@
+/* The same whitespace and interaction states apply across the signed-in workspace. */
+.app-shell {
+  --rail-width: clamp(216px, 17.5vw, 254px);
+  --content-gutter: clamp(22px, 3.2vw, 56px);
+  font-variant-numeric: tabular-nums;
+}
+.app-shell :is(button, a.side-link, .button-link, .row-click, summary, [tabindex="0"]):focus-visible,
+.workspace-options button:focus-visible { border-color: var(--control-focus) }
+.app-shell :is(a:not(.side-link,.button-link), summary):focus-visible { text-decoration: underline; text-underline-offset: 3px }
+.app-shell :is(button,a) { touch-action: manipulation }
+.app-shell :where(button, .button-link, .side-link, .row-click) {
+  transition: color var(--ease), background-color var(--ease), border-color var(--ease), box-shadow var(--ease), scale var(--ease);
+}
+.app-shell :is(button:not(:disabled), .button-link, .side-link):active { scale: .981 }
+.app-shell :is(.main-shell, .side-interior, .modal-body, .assistant-feed, .assistant-artifact-body) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+}
+.main-shell { min-width: 0; margin-left: 0; transition: margin-left .24s var(--out) }
+.sidebar-pinned > .main-shell { margin-left: var(--rail-width) }
+.workspace-sidebar {
+  position: fixed; inset: 0 auto 0 0; z-index: 20;
+  display: flex; flex-direction: column; width: var(--rail-width); max-width: 100%;
+  background: var(--sidebar); color: var(--text); border-right: 1px solid var(--border);
+  animation: workspace-enter .24s var(--out);
+}
+.workspace-rail { display: contents }
+.workspace-drawer { position: fixed; inset: 0; z-index: 70 }
+.workspace-scrim { position: fixed; inset: 0; z-index: 70; background: var(--overlay); animation: workspace-fade .16s ease }
+.workspace-sidebar.overlay { width: min(290px, 88vw); z-index: 71; box-shadow: var(--shadow-modal) }
+.side-head {
+  padding: env(safe-area-inset-top) 14px 0 22px; display: flex; gap: 8px; align-items: center;
+  min-height: calc(64px + env(safe-area-inset-top)); flex: none;
+}
+.side-head a { display: flex; align-items: center; gap: 10px; letter-spacing: -.75px; font-size: 18px; font-weight: 650; border-radius: 8px }
+:is(.side-head, .topbar, .side-profile, .chat-header) button.icon-button {
+  min-height: 36px; width: 36px; min-width: 36px; padding: 0; border-radius: 9px;
+  color: var(--text-secondary); border-color: transparent;
+}
+:is(.side-head, .topbar, .side-profile, .chat-header) button.icon-button:hover {
+  color: var(--text); background: var(--surface-hover); border-color: transparent;
+}
+.side-head button.icon-button { margin-left: auto; color: var(--muted) }
+.side-interior { padding: 14px; min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain }
+.side-link {
+  display: flex; align-items: center; justify-content: start; width: 100%; text-align: left;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--text-secondary);
+  padding: 0 11px; min-height: 38px; gap: 12px; font-size: 14px; font-weight: 450; line-height: 1.4;
+}
+.side-link > svg { color: var(--muted); stroke-width: 1.8 }
+.workspace-sidebar .side-link:hover:not(:disabled,:focus-visible) { background: var(--surface-hover); color: var(--text); border-color: transparent }
+.workspace-sidebar .side-link.active { background-color: var(--surface-selected); color: var(--accent); font-weight: 600 }
+.workspace-sidebar .side-link.active svg { color: var(--accent) }
+.side-link.side-new { background: var(--surface); border-color: var(--control-border); box-shadow: var(--shadow-panel); color: var(--text) }
+.workspace-sidebar .side-new:hover:not(:disabled) { background: var(--surface); border-color: var(--control-hover) }
+.side-search { margin-top: 5px }
+.side-search kbd { margin-left: auto; font: 12px var(--font-sans); color: var(--muted) }
+.workspace-sidebar nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 22px }
+.workspace-sidebar h2 {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 12px 6px; line-height: 1.6; font-size: 12px; font-weight: 500; color: var(--muted);
+}
+.recent-chats h2 button { width: 30px; min-height: 30px; border-color: transparent; background: transparent; padding: 0; margin: -4px -7px -4px 0; color: var(--muted) }
+.recent-chats .side-link { min-height: 35px; font-size: 13px }
+.recent-chats .side-link[aria-current] { color: var(--text); background: var(--surface-hover) }
+.side-link > span:not(.user-avatar,.side-dot) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1 }
+.side-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none }
+.side-account { flex: none; margin: 0 14px; padding: 8px 0 calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border) }
+.side-account > a { min-height: 34px; font-size: 13px }
+.side-profile { display: flex; align-items: center; gap: 2px; margin-top: 8px }
+.side-profile a { min-width: 0; flex: 1; min-height: 49px; padding: 4px 7px; gap: 8px; font-size: 13px; color: var(--text); font-weight: 500 }
+.side-profile .user-avatar { width: 34px; height: 34px; border-radius: 50% }
+.side-profile small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; font-weight: 400 }
+.side-profile .icon-button { color: var(--muted) }
+.workspace-options { padding: 6px; display: grid; gap: 2px }
+.workspace-options > button {
+  padding: 8px 11px; min-height: 38px; justify-content: flex-start; background: transparent; text-align: left;
+  border-color: transparent; gap: 10px; font-size: 13px; font-weight: 450;
+}
+.workspace-options > button[aria-pressed=true] { background: var(--surface-selected); color: var(--accent) }
+.workspace-options > button svg:not(:first-child) { margin-left: auto }
+.workspace-options small { display: block; color: var(--muted); line-height: 1.65; margin-top: 3px; font-size: 12px }
+.workspace-options > small { padding: 6px 11px 5px; font-size: 11px }
+.workspace-segments {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  padding: 3px; background: var(--surface-soft); border-radius: 10px; width: fit-content;
+}
+.workspace-segments button {
+  font-size: 12.5px; line-height: 1.4; color: var(--muted); background: transparent; border-color: transparent;
+  border-radius: 7px; min-height: 28px; padding: 0 12px; font-weight: 450; gap: 7px;
+}
+.workspace-segments button:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent }
+.workspace-segments button[aria-pressed=true] {
+  background: var(--surface); box-shadow: 0 1px 3px #15241c16, 0 0 1px #19302312; font-weight: 550; color: var(--text);
+}
+.topbar { padding-inline: var(--content-gutter); background: var(--surface) }
+.topbar .breadcrumb { min-width: 0; gap: 10px; font-size: 13px }
+.topbar .breadcrumb strong { font-weight: 550 }
+.topbar .topbar-right { gap: 5px }
+.topbar .date-label { font-size: 12px }
+button.profile-shortcut { border-color: transparent; border-radius: 50% }
+.profile-shortcut .user-avatar { border-radius: 50% }
+.workspace-search { width: min(820px, 100%); margin-top: min(8vh, 60px); align-self: flex-start }
+.workspace-search .toolbar { padding: 0; margin-top: 0; border: 0; box-shadow: none }
+.workspace-search .empty { min-height: 132px }
+.workspace-search .grid-two { margin: 16px 0 0; gap: 12px }
+.workspace-search .panel-head { padding: 14px 16px }
+.workspace-search .row { padding: 14px 16px }
+.app-shell .modal-backdrop { animation: workspace-fade .16s ease }
+.app-shell .modal { animation: workspace-rise .21s var(--out) }
+.app-shell .compact-backdrop { align-items: center; padding: 16px; container: review / inline-size }
+.app-shell .compact-dialog {
+  width: min(448px, 100%); height: auto; max-height: calc(100dvh - 32px); min-width: 0;
+  border: 0; border-radius: 18px; overflow: hidden;
+}
+.compact-dialog .modal-head { padding: 12px 16px 12px 23px; flex: none }
+.compact-dialog .modal-head h2 { font-size: 16px; font-weight: 600 }
+.compact-dialog .workspace-options { padding: 12px; min-height: 0; overflow: auto }
+.motion-scroll { overflow: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom) }
+.compact-dialog .modal-head .icon-button { --control-height: 33px; padding: 6px }
+.compact-dialog .modal-head h2 { display: flex; align-items: center; gap: 10px }
+.motion-disclaimer { color: var(--muted); font-size: 11.5px; font-weight: 400 }
+@media (pointer:coarse), (max-width: 767px) {
+  .compact-dialog .modal-head .icon-button { --control-height: 44px }
+}
+@keyframes workspace-enter { from { transform: translateX(-100%) } }
+@keyframes workspace-fade { from { opacity: 0 } }
+@keyframes workspace-rise { from { opacity: 0; transform: translateY(6px) } }
+@media (min-width: 768px) and (max-width: 1080px) {
+  .app-shell { --rail-width: 200px }
+  .side-head { padding-inline: 15px 9px }
+  .side-interior { padding: 10px }
+  .side-account { margin-inline: 10px }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .app-shell { --content-gutter: 16px }
+  .workspace-sidebar :is(.side-link, .recent-chats button), .workspace-options button,
+  :is(.side-profile, .topbar, .side-head, .chat-header) button.icon-button { min-height: 44px }
+  :is(.side-head, .topbar, .side-profile, .chat-header) button.icon-button { width: 44px; min-width: 44px }
+  .topbar .topbar-right { gap: 0 }
+  .workspace-search { margin-top: 0 }
+}
+@media (max-width: 767px) {
+  .topbar { height: 60px; padding-inline: 10px }
+  .topbar .breadcrumb { gap: 4px; font-size: 14px }
+  .topbar .breadcrumb > span, .topbar .breadcrumb > svg, .topbar .top-settings { display: none }
+  .bottom-nav { grid-template-columns: repeat(7,minmax(0,1fr)); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0 }
+  .bottom-nav a { min-height: 48px; padding: 4px 0; font-size: 10.5px }
+}
+@media (max-height: 740px) {
+  .side-interior { padding-block: 5px }
+  .workspace-sidebar nav { margin-top: 10px }
+  .side-head { min-height: calc(54px + env(safe-area-inset-top)) }
+}
+@media (max-height: 645px) {
+  .workspace-sidebar { overflow-y: auto }
+  .side-interior { overflow: visible; flex: none }
+  .side-head { min-height: 54px }
+}
+.app-shell[data-motion=off] *, .app-shell[data-motion=off] *::before, .app-shell[data-motion=off] *::after,
+body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-motion=off]) .ui-popover * {
+  transition: none !important; animation: none !important; scroll-behavior: auto !important;
+}
+
+/* Daily overview and shared workspace lists. */
+.app-shell:not(.document-shell,.assistant-shell) > .main-shell {
+  min-height: 100dvh; background: var(--surface);
+}
+.app-shell:not(.document-shell,.assistant-shell) .page-content { max-width: 1376px; padding-inline: var(--content-gutter) }
+.app-shell:is([data-page=home],[data-page=secrets],[data-page=search]) .page-content { max-width: calc(800px + 2 * var(--content-gutter)) }
+.app-shell:is([data-page=todos],[data-page=settings],[data-page=membership]) .page-content { max-width: calc(1040px + 2 * var(--content-gutter)) }
+.page-heading h1 { font-size: clamp(24px, 2.3vw, 32px); line-height: 1.38; letter-spacing: -.035em; font-weight: 600; margin: 0 }
+.page-heading { margin-bottom: 26px; animation: workspace-rise .22s var(--out) }
+.page-heading h1, .section-label h2, .panel-head h2 { overflow-wrap: anywhere }
+.page-heading > :is(button, .button-link) { min-height: 38px; padding: 8px 14px }
+.app-shell :is(.chips,.segmented) { border-color: transparent; background: var(--surface-soft); padding: 3px; gap: 3px }
+.app-shell :is(.chips button.active,.segmented button.selected) {
+  background: var(--surface); box-shadow: 0 1px 3px #15241c16, 0 0 1px #19302312;
+  border-color: transparent; color: var(--text); font-weight: 550;
+}
+.app-shell :is(.chips, .segmented) button:hover:not(:disabled,:focus-visible) { border-color: transparent; color: var(--accent) }
+.app-shell :is(.chips,.segmented) button:focus-visible, .app-shell .side-link:focus-visible { border-color: var(--control-focus) }
+.page-content > .section-label h2, .day-view h2 { font-size: 17px; font-weight: 600; letter-spacing: -.25px }
+.page-content > .section-label a, .day-section .section-label a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; color: var(--muted) }
+.page-content .section-label a:hover { color: var(--accent) }
+.day-owner { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; overflow-wrap: anywhere }
+.day-resume {
+  display: flex; align-items: center; gap: 11px; min-height: 52px; border-radius: 12px; padding: 13px 17px;
+  background: var(--surface-selected); color: var(--accent); font-weight: 500; border: 1px solid transparent;
+  transition: border-color var(--ease), background-color var(--ease);
+}
+.day-resume:hover { border-color: var(--control-hover) }
+.day-resume svg:last-child { margin-left: auto; transition: translate var(--ease) }
+.day-resume:hover svg:last-child { translate: 3px }
+.day-section { margin-top: 28px; border-bottom: 1px solid var(--border) }
+.day-section .section-label { margin: 0 0 10px }
+.day-task, .day-empty, .day-row, .day-overdue, .day-libraries summary {
+  display: flex; min-width: 0; align-items: center; gap: 14px; border-top: 1px solid var(--border);
+  padding: 13px 11px; min-height: 62px; color: var(--text); line-height: 1.55;
+}
+.day-row, .day-task, .day-libraries summary { transition: background-color var(--ease) }
+.day-row:hover, .day-task:hover, .day-libraries summary:hover { background: var(--surface-soft) }
+.day-task, .day-overdue { padding-block: 0; gap: 10px }
+.day-task > .day-row { flex: 1; border: 0; padding-inline: 0 }
+.day-task > .ui-checkbox { margin: 0; gap: 0; padding: 0 5px 0 1px }
+.day-row > span:not(.file-icon) { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.day-row strong { font-size: 15px; font-weight: 550; max-width: 48%; overflow-wrap: anywhere; text-align: right }
+.day-row small, .day-row time { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere }
+.day-row time { margin: 0; max-width: 35%; text-align: right }
+.day-row > svg:last-child { margin-left: auto; color: var(--muted) }
+.day-row .file-icon { width: 35px; height: 35px; border-radius: 10px; background: var(--surface-soft); color: var(--muted) }
+.day-empty { font-size: 13px; color: var(--muted) }
+.day-overdue { min-height: 48px; font-size: 13px; color: var(--warning) }
+.day-overdue svg:last-child { margin-left: auto }
+.day-libraries summary { min-height: 48px; color: var(--muted); font-size: 13px; cursor: pointer; list-style: none }
+.day-libraries summary::-webkit-details-marker { display: none }
+.day-libraries summary svg { margin-left: auto; transition: rotate var(--ease) }
+.day-libraries[open] summary svg { rotate: 90deg }
+.day-libraries[open] .day-row { min-height: 49px; padding-left: 20px; font-size: 13px }
+.task-summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin: -6px 0 24px;
+  padding-bottom: 20px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px;
+}
+.task-summary span { display: inline-flex; align-items: center; gap: 7px }
+.task-summary strong { font-weight: 550; color: var(--text); font-size: 16px }
+.task-summary .text-orange strong { color: inherit }
+.task-filter { padding: 0; margin-bottom: 18px; border: 0; background: transparent }
+.task-filter .toolbar { margin: 0 }
+.task-filter #todo-filters { margin-top: 12px; animation: workspace-rise .18s var(--out) }
+.task-filter button[aria-expanded=true] { background: var(--surface-selected); border-color: var(--control-focus) }
+.view-toolbar .chips button { padding-inline: 12px }
+.collection-list { border-radius: 0; border-width: 0 0 1px; background: transparent; box-shadow: none }
+.collection-list .panel-head { padding: 15px 8px; min-height: 54px }
+.collection-list .panel-head h2 { font-size: 16px; font-weight: 600 }
+.collection-list .row { padding: 14px 9px; min-height: 66px; gap: 12px; transition: background-color var(--ease) }
+.collection-list .row:hover { background: var(--surface-soft) }
+.collection-list .row-title { font-size: 14px; line-height: 1.55; font-weight: 500 }
+.collection-list .row-meta { margin-top: 4px; font-size: 12px }
+.collection-list .check-button { border-radius: 50% }
+.collection-list .check-button:active svg { scale: .9 }
+.collection-list .checked svg path { stroke-dasharray: 34; animation: task-check .28s var(--out) }
+@keyframes task-check { from { stroke-dashoffset: 34 } }
+.collection-list .file-icon { color: var(--accent); background: var(--surface-soft); border-radius: 11px }
+.vault-status.panel { padding: 18px 20px; gap: 14px; border-color: transparent; border-radius: 13px }
+.vault-status h3 { font-size: 15px; margin-bottom: 5px }
+.vault-status p { line-height: 1.7; color: var(--text-secondary) }
+.vault-status.vault-unavailable { color: var(--warning); background: var(--warning-soft) }
+[data-page=secrets] .page-content > form .search-field { max-width: none }
+[data-page=secrets] .collection-list .row .ui-button { min-height: 36px; padding: 7px 12px }
+@media (max-width: 767px) {
+  .app-shell:not(.document-shell,.assistant-shell) .page-content { padding-block: 24px calc(98px + env(safe-area-inset-bottom)) }
+  .page-heading { margin-bottom: 20px }
+  .page-heading > :is(button, .button-link) { min-height: 44px; padding-inline: 12px }
+  .day-section { margin-top: 21px }
+  .day-section .section-label { margin-bottom: 7px }
+  .day-row, .day-task, .day-empty { padding-inline: 6px; gap: 10px }
+  .day-task > .ui-checkbox { min-width: 32px; min-height: 44px; padding: 0 6px }
+  .task-summary { gap: 10px 15px; font-size: 12px; padding-bottom: 15px; margin-bottom: 18px }
+  .task-summary span { gap: 5px }
+  .task-summary svg { display: none }
+  .view-toolbar .chips { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .view-toolbar .chips button { min-height: 40px; padding-inline: 6px }
+  .collection-list .panel-head { padding-inline: 2px; flex-wrap: wrap }
+  .collection-list .row { padding-inline: 2px; gap: 9px }
+  .task-filter .toolbar { gap: 8px }
+  .task-filter .toolbar > .search-field { flex: 1; min-width: 100px }
+  .task-filter .toolbar > button { padding-inline: 11px }
+  [data-page=secrets] .collection-list .row .ui-button { min-height: 44px }
+  .vault-status.panel { padding: 16px }
+}

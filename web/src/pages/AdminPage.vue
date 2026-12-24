@@ -27,7 +27,7 @@ const storageStatus = ref<InstanceType<typeof StorageStatus> | null>(null)
   </div>
   <div v-else class="admin-workspace">
     <div class="page-heading">
-      <div><span class="eyebrow">ADMINISTRATION</span><h1>管理后台</h1><p>统一管理账户、AI 模型与系统存储。</p></div>
+      <div><h1>管理后台</h1></div>
       <span class="admin-scope"><ShieldCheck :size="16"/>系统级设置</span>
     </div>
     <nav class="admin-navigation" aria-label="管理后台分区">

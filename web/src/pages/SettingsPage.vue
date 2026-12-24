@@ -25,7 +25,7 @@ async function logout(){await attempt(async()=>{await api('auth/logout',{method:
 onMounted(load);onUnmounted(close)
 </script>
 <template>
- <div class="page-heading"><div><span class="eyebrow">PERSONAL SETTINGS</span><h1>个人设置</h1><p>管理你的资料、外观、账户安全与客户端授权。</p></div><UiButton @click="logout"><LogOut :size="16"/>退出登录</UiButton></div>
+ <div class="page-heading"><div><h1>个人设置</h1></div><UiButton @click="logout"><LogOut :size="16"/>退出登录</UiButton></div>
  <div class="membership-shortcuts"><RouterLink to="/membership"><ShieldCheck :size="18"/>会员与用量</RouterLink><RouterLink v-if="ui.user.admin" to="/admin"><ShieldCheck :size="18"/>管理后台</RouterLink></div>
  <ProfileSettings @saved="load"/>
  <AppearanceSettings/>

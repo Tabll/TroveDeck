@@ -55,8 +55,22 @@ test('opening a source picker copies reactive scope safely and cancel leaves the
  for(const dep of ['vue','@lucide/vue'])code=code.replaceAll(`from '${dep}'`,`from '${import.meta.resolve(dep)}'`).replaceAll(`from "${dep}"`,`from '${import.meta.resolve(dep)}'`)
  code=code.replace("from '../api'",`from '${fixtureURL}'`).replace("from '../assistantResults'",`from '${helpers}'`)
  const {default:Picker}=await import(url(code)),scope=reactive({mode:'libraries',library_ids:['library'],document_ids:[]})
- const root=document.createElement('div');document.body.append(root);let updates=0
+ const root=document.createElement('form');document.body.append(root);let updates=0,submits=0
+ root.addEventListener('submit',e=>{e.preventDefault();submits++})
  const app=createApp(Picker,{modelValue:scope,'onUpdate:modelValue':()=>{updates++}})
  app.component('UiButton',pass('button')).component('UiDialog',pass('section')).component('UiCheckbox',checkbox).component('UiSelect',select).component('UiInput',pass('input'));app.mount(root)
- try{root.querySelector('button').click();await flush();assert.match(root.textContent,/本轮资料范围/);assert.match(root.textContent,/仅阅读文档不会/);button(root,'取消').click();await flush();assert.equal(updates,0);assert.deepEqual([...scope.library_ids],['library'])}finally{app.unmount();root.remove()}
+ try {
+   root.querySelector('button').click()
+   await flush()
+   const panel = document.body.querySelector('.assistant-source-dialog')
+   assert.ok(panel && !root.contains(panel), 'the modal stays outside the composer form')
+   assert.match(panel.textContent,/本轮资料范围/)
+   assert.match(panel.textContent,/仅阅读文档不会/)
+   button(panel,'取消').click()
+   await flush()
+   assert.equal(document.querySelector('.assistant-source-dialog'), null)
+   assert.equal(submits,0)
+   assert.equal(updates,0)
+   assert.deepEqual([...scope.library_ids],['library'])
+ } finally {app.unmount();root.remove()}
 })

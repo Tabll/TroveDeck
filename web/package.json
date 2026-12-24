@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "build:lab": "vue-tsc --noEmit -p lab/tsconfig.json && node lab/build.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "build:android-editor": "vite build --config android-editor.config.ts",
     "test": "node --test tests/*.test.mjs",

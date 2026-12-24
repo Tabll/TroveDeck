@@ -1,0 +1,80 @@
+.itinerary { animation: rise .3s var(--out) }
+.itinerary > img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 1; object-fit: cover }
+.itinerary-body, .source-sheet { padding: clamp(22px, 3.5cqw, 36px); padding-bottom: 38px }
+.itinerary-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px }
+.itinerary-heading h2, .source-sheet h2 { font-size: 25px; font-weight: 650; margin-top: 4px; letter-spacing: -.4px }
+.day { display: flex; border-top: 1px solid var(--border); padding-top: 19px; margin-top: 21px; gap: 17px }
+.day-index { color: var(--accent); font: 500 18px/1.4 var(--font-mono) }
+.day h3 { font-size: 16px; color: var(--text) }
+.day time { margin-left: 8px; font-size: 12px; color: var(--muted); font-weight: 400 }
+.day p { font-size: 14px; line-height: 1.86; color: var(--text-secondary) }
+.day .day-route { color: var(--accent); margin: 5px 0; font-size: 13px }
+.reference-link { display: flex; align-items: center; font-size: 12px; color: var(--muted); padding: 6px; margin: 5px 0 0 -6px }
+.source-sheet .back { margin-bottom: 19px }
+.source-sheet h2 { margin-block: 24px 4px }
+.source-sheet small { display: flex; align-items: center; gap: 6px }
+.source-sheet h3 { margin-top: 29px; padding-top: 20px; border-top: 1px solid var(--border) }
+.source-sheet p,.source-sheet blockquote { color: var(--text-secondary); line-height: 2.1; margin: 18px 0 }
+.source-sheet blockquote { background: var(--surface-selected); color: var(--text); border-left: 2px solid var(--accent); padding: 10px 18px; border-radius: 0 10px 10px 0 }
+.source-sheet .subtle { margin-top: 30px; font-size: 12px; color: var(--muted) }
+
+.ledger-result { border-radius: 15px; padding: 21px 22px 11px; border: 1px solid var(--border); animation: rise .25s var(--out) }
+:is(.dialog-body,.reading) > .ledger-result { border: 0; padding: 25px }
+.ledger-result h2 { font-size: 30px; letter-spacing: -.7px }
+.proportions { display: flex; height: 11px; border-radius: 5px; overflow: hidden; gap: 3px; margin: 14px 0 }
+.proportions > div, .charge .swatch { background: var(--chart-sage) }
+.proportions > div:nth-child(2),.charge:nth-of-type(3) .swatch { background: var(--chart-blue) }
+.proportions > div:nth-child(3),.charge:nth-of-type(4) .swatch { background: var(--chart-amber) }
+.charge .swatch { height: 9px; width: 9px; border-radius: 3px }
+.charge button { width: 100%; justify-content: flex-start; gap: 11px; min-height: 45px; padding: 0 8px }
+.charge button strong { margin-left: auto; color: var(--text) }
+.charge p { font-size: 13px; color: var(--muted); padding: 6px 0 12px 30px }
+.charge + .charge { border-top: 1px solid var(--border) }
+
+.work-scroll { flex: 1; min-height: 0; overflow: auto }
+.work-inner { margin: 0 auto; padding: 45px 0 55px; width: min(775px, 100% - 2 * var(--gutter)); animation: rise .26s var(--out) }
+.work-head { margin-bottom: 30px }
+.work-head h1 { font-size: clamp(24px, 2.4cqw, 32px); margin-top: 4px }
+.work-group { margin-top: 29px }
+.resume, .ask { display: flex; border: 1px solid var(--border); background: var(--surface-selected); padding: 14px 18px; gap: 10px; color: var(--accent); border-radius: 12px }
+.resume { width: 100% }
+.ask { margin-top: 24px; justify-content: center; padding: 9px 15px; font-size: 13px }
+.group-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px }
+.row-list { border-bottom: 1px solid var(--border); margin-top: 12px }
+.row-list > * { border-top: 1px solid var(--border) }
+.list-row,.empty-row { display: flex; align-items: center; text-align: left; width: 100%; gap: 15px; padding: 15px 11px; border-radius: 0; min-height: 62px; justify-content: flex-start }
+.list-row time,.empty-row { font-size: 13px; color: var(--muted) }
+.list-row time { flex: none }
+.list-row .end { flex: none }
+.list-row small { margin-top: 4px }
+.row-icon { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-soft); color: var(--accent); border-radius: 10px; width: 37px; height: 37px; flex: none }
+.todo { justify-content: space-between }
+.todo .checked { text-decoration: line-through; color: var(--muted) }
+.ui-checkbox { display: flex; align-items: center; cursor: pointer; gap: 15px; font-weight: 500; overflow-wrap: anywhere }
+.ui-checkbox-control { position: relative; display: flex; color: transparent }
+.ui-checkbox-control input { position: absolute; inset: 0; opacity: 0; cursor: pointer; height: 100% }
+.ui-checkbox-mark { width: 20px; height: 20px; border: 1px solid var(--control-hover); display: grid; place-content: center; border-radius: 50%; transition: background var(--ease) }
+.ui-checkbox-control input:checked + .ui-checkbox-mark { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+.ui-checkbox-control input:focus-visible + .ui-checkbox-mark { border-color: var(--control-focus) }
+.ui-checkbox:focus-within { text-decoration: underline }
+.generated-title { margin: 27px 0 15px }
+.dates { display: flex; justify-content: space-between; gap: 14px }
+.dates button { flex-direction: column; flex: 1; gap: 1px; padding: 12px; border-radius: 13px; color: var(--muted); border-color: var(--border) }
+.dates button strong { font-size: 21px; color: var(--text) }
+.dates button[aria-pressed=true] { color: var(--accent); background: var(--surface-selected); border-color: var(--accent) }
+.date-title { display: flex; align-items: center; gap: 9px; margin-top: 30px }
+.security-note { display: flex; gap: 11px; align-items: center; padding: 14px 17px; background: var(--surface-soft); border-radius: 13px; color: var(--muted); font-size: 13px; margin-bottom: 12px }
+@container review (max-width: 580px) {
+  .work-inner { padding-block: 22px calc(25px + env(safe-area-inset-bottom)) }
+  .work-head { margin-bottom: 20px }
+  .work-group { margin-top: 22px }
+  .list-row { padding-inline: 4px; gap: 10px }
+  .dates { gap: 8px }
+  .ledger-result { padding: 15px 11px }
+  .charge button { gap: 7px; font-size: 13px }
+  .day { gap: 12px }
+  .day time { display: block; margin: 3px 0 }
+  .itinerary-body, .source-sheet { padding: 20px 17px }
+  .search-field input { font-size: 16px }
+  .day .reference-link { min-height: 42px }
+}
