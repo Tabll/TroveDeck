@@ -80,7 +80,7 @@ internal fun WorkspaceSearch(query: String, hint: String, update: (String) -> Un
             if (query.isEmpty()) null
             else
                 ({
-                    IconButton(onClick = { update("") }) { Icon(Icons.Outlined.Close, "清空筛选") }
+                    IconButton(onClick = { update("") }) { Icon(Icons.Outlined.Close, tr("清空筛选")) }
                 }),
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -93,11 +93,11 @@ internal fun WorkspaceSearch(query: String, hint: String, update: (String) -> Un
 internal fun ColorChoices(selected: String, choose: (String) -> Unit) {
     val swatches =
         listOf(
-            "#2d624c" to "松绿",
-            "#2563EB" to "海蓝",
-            "#7C3AED" to "紫罗兰",
-            "#B45309" to "琥珀",
-            "#BE185D" to "玫瑰",
+            "#2d624c" to tr("松绿"),
+            "#2563EB" to tr("海蓝"),
+            "#7C3AED" to tr("紫罗兰"),
+            "#B45309" to tr("琥珀"),
+            "#BE185D" to tr("玫瑰"),
         )
     val haptic = LocalHapticFeedback.current
     Row(
@@ -145,14 +145,14 @@ internal fun WeekStrip(selected: LocalDate, today: LocalDate, choose: (LocalDate
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        DayField("日期", selected.toString()) { select(LocalDate.parse(it)) }
+        DayField(tr("日期"), selected.toString()) { select(LocalDate.parse(it)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { select(selected.minusWeeks(1)) }) {
-                Icon(Icons.Outlined.ChevronLeft, "上一周")
+                Icon(Icons.Outlined.ChevronLeft, tr("上一周"))
             }
-            TextButton(onClick = { select(today) }, enabled = selected != today) { Text("今天") }
+            TextButton(onClick = { select(today) }, enabled = selected != today) { Text(tr("今天")) }
             IconButton(onClick = { select(selected.plusWeeks(1)) }) {
-                Icon(Icons.Outlined.ChevronRight, "下一周")
+                Icon(Icons.Outlined.ChevronRight, tr("下一周"))
             }
         }
     }
@@ -168,7 +168,21 @@ internal fun WeekStrip(selected: LocalDate, today: LocalDate, choose: (LocalDate
             items(7) { index ->
                 val date = first.plusDays(index.toLong())
                 val active = date == selected
-                val label = "一二三四五六日"[index].toString()
+                val english = LanguagePreference.current == InterfaceLanguage.English
+                val label =
+                    if (english)
+                        date.dayOfWeek.getDisplayName(
+                            java.time.format.TextStyle.SHORT,
+                            java.util.Locale.ENGLISH,
+                        )
+                    else "一二三四五六日"[index].toString()
+                val weekday =
+                    if (english)
+                        date.dayOfWeek.getDisplayName(
+                            java.time.format.TextStyle.FULL,
+                            java.util.Locale.ENGLISH,
+                        )
+                    else "星期$label"
                 val fill by
                     animateColorAsState(
                         when {
@@ -194,7 +208,8 @@ internal fun WeekStrip(selected: LocalDate, today: LocalDate, choose: (LocalDate
                         .testTag("calendar.$date")
                         .selectable(active, role = Role.RadioButton) { select(date) }
                         .semantics {
-                            contentDescription = "$date 星期$label" + if (date == today) " 今天" else ""
+                            contentDescription =
+                                "$date $weekday" + if (date == today) tr(" 今天") else ""
                         }
                         .padding(vertical = 11.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -328,3 +328,12 @@ button.is-starred { color: var(--warning); }
 .document-view-switch .ui-button { background: transparent; border-color: transparent; min-height: 34px; padding: 5px 12px; }
 .document-view-switch .ui-button.is-active { background: var(--surface); border-color: var(--control-border); color: var(--accent); }
 .document-view-switch .ui-button:hover { border-color: var(--control-hover); }
+
+/* Give the title room between the two navigation buttons and document actions. */
+.document-workspace-name > strong { overflow: hidden; text-overflow: ellipsis }
+@media (max-width: 475px) {
+  :lang(en) .document-workspace-bar .inline-actions > button { width: 38px; min-width: 38px; min-height: 42px; padding: 0 }
+  :lang(en) .document-workspace-bar .inline-actions > button > span { display: none }
+  :lang(en) .document-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  :lang(en) .document-template-grid > button { flex-direction: row; justify-content: flex-start; align-items: center; padding: 12px; gap: 8px }
+}

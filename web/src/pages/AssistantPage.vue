@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowRight, BookOpen, Brain, CircleCheck, Layers, Settings2, Wallet, X } from '@lucide/vue'
@@ -30,11 +31,11 @@ const currentId = computed(() => conversation.value?.id)
 const activeId = computed(() => active.value?.conversation_id || globalActive.value?.conversation_id)
 const locked = computed(() => busy.value || loading.value || selecting.value)
 const selecting = ref(false)
-const suggestions = [
-  { title: '查找最近的资料', detail: '知识库', icon: BookOpen, text: '帮我查找知识库里最近更新的资料，并说明各自的主题。' },
-  { title: '梳理今天的安排', detail: '日历与待办', icon: CircleCheck, text: '帮我看看今天的日程和近期需要处理的待办，建议一个优先顺序。' },
-  { title: '分析本月收支', detail: '账本', icon: Wallet, text: '根据我的账本，统计本月的收支和主要支出分类。' },
-]
+const suggestions = computed(() => [
+  { title: tr('查找最近的资料'), detail: tr('知识库'), icon: BookOpen, text: tr('帮我查找知识库里最近更新的资料，并说明各自的主题。') },
+  { title: tr('梳理今天的安排'), detail: tr('日历与待办'), icon: CircleCheck, text: tr('帮我看看今天的日程和近期需要处理的待办，建议一个优先顺序。') },
+  { title: tr('分析本月收支'), detail: tr('账本'), icon: Wallet, text: tr('根据我的账本，统计本月的收支和主要支出分类。') },
+])
 defineExpose({ recent, currentId, activeId, locked, newConversation, selectConversation, openHistory: () => { drawer.value = true } })
 
 const sourceScope=ref<SourceScope>(allSources()),sourceId=ref(''),resultsOpen=ref(false),artifactId=ref(''),resultsRevision=ref(0)
@@ -176,18 +177,18 @@ function connect(run: any) {
   stream.addEventListener('auth-expired', () => {
     if (source !== stream) return
     closeStream()
-    streamError.value = '登录已过期，请重新登录'
+    streamError.value = tr('登录已过期，请重新登录')
     void attempt(async () => { ui.user = await api('auth/me') })
   })
   stream.onopen = () => { if (source === stream) streamError.value = '' }
   stream.onerror = () => {
-    if (source === stream) streamError.value = '连接暂时中断，正在重新连接。已保存的操作不会重复执行。'
+    if (source === stream) streamError.value = tr('连接暂时中断，正在重新连接。已保存的操作不会重复执行。')
   }
 }
 function syncHistory() {
   // A background refresh must not dismiss an unrelated alert or interrupt a new page.
   void refreshHistory().catch(() => {
-    if (!disposed && !ui.error) ui.error = '最近对话未能刷新，请打开对话记录重试。'
+    if (!disposed && !ui.error) ui.error = tr('最近对话未能刷新，请打开对话记录重试。')
   })
 }
 async function refreshHistory() {
@@ -265,7 +266,7 @@ async function older() {
 }
 function newConversation(discard = false) {
   if (locked.value) return
-  if (active.value || elsewhere.value) { ui.error = '请先处理审批或停止当前执行，再新建对话。'; return }
+  if (active.value || elsewhere.value) { ui.error = tr('请先处理审批或停止当前执行，再新建对话。'); return }
   if (!discard && (prompt.value.trim() || images.value.length)) {
     switchTarget.value = {}
     return
@@ -291,7 +292,7 @@ async function send(forceCompact=false){
   if(!conversation.value)conversation.value=await api('assistant/conversations',{method:'POST',body:JSON.stringify({id:crypto.randomUUID()})})
   if (disposed) return
   void router.replace({path:'/assistant',query:{conversation:conversation.value.id}})
-  const payload={source_scope:sourceScope.value,use_memory:useMemory.value&&!narrowSources.value,memory_libraries:memoryLibraries.value,force_compact:forceCompact,conversation_id:conversation.value.id,connection_id:modelId.value,prompt:forceCompact?'请整理当前对话的上下文，保留关键约定与任务进度。':prompt.value,reasoning:effort.value,modules:forceCompact?[]:Object.keys(modules.value).filter(k=>modules.value[k]),external_ids:forceCompact||narrowSources.value?[]:Object.keys(externals.value).filter(k=>externals.value[k]),image_ids:forceCompact?[]:images.value.map(i=>i.id)}
+  const payload={source_scope:sourceScope.value,use_memory:useMemory.value&&!narrowSources.value,memory_libraries:memoryLibraries.value,force_compact:forceCompact,conversation_id:conversation.value.id,connection_id:modelId.value,prompt:forceCompact?tr('请整理当前对话的上下文，保留关键约定与任务进度。'):prompt.value,reasoning:effort.value,modules:forceCompact?[]:Object.keys(modules.value).filter(k=>modules.value[k]),external_ids:forceCompact||narrowSources.value?[]:Object.keys(externals.value).filter(k=>externals.value[k]),image_ids:forceCompact?[]:images.value.map(i=>i.id)}
   if(JSON.stringify(payload)!==JSON.stringify(failedPayload.value)){requestKey.value=crypto.randomUUID();failedPayload.value=payload}
   const result=await api('assistant/runs',{method:'POST',body:JSON.stringify(payload),headers:{'Idempotency-Key':requestKey.value}})
   if (disposed) return
@@ -317,7 +318,7 @@ async function runAction(path: string, body?: object) {
   } catch (error: any) {
     if (disposed) return
     closeStream()
-    streamError.value = error.status && error.status < 500 ? error.message : '操作结果尚未确认，请重新载入对话核对状态。'
+    streamError.value = error.status && error.status < 500 ? error.message : tr('操作结果尚未确认，请重新载入对话核对状态。')
   } finally { busy.value = false }
 }
 async function decide(block: any, allow: boolean) {
@@ -338,70 +339,70 @@ async function historyChanged(result:{operation:ConversationOperation;items:{id:
 }
 async function restoreCurrent(){if(!conversation.value||busy.value)return;busy.value=true;await attempt(async()=>{const result=await assistantMutation('conversations/batch',{operation:'restore',items:[conversationTarget(conversation.value)],confirm_delete:false});await historyChanged(result)});busy.value=false}
 async function reconnect(){if(conversation.value)await selectConversation(conversation.value.id)}
-async function loadInitial(){void loadMemory();loading.value=true;loadError.value='';try{connections.value=(await api('assistant/connections')).items;modelId.value=models.value[0]?.id||'';const history=await refreshHistory();const id=String(route.query.conversation||history?.active_run?.conversation_id||'');if(id)await selectConversation(id)}catch(error:any){loadError.value=error.message==='Failed to fetch'?'网络未连接，请恢复后重试。':error.message}finally{loading.value=false}}
+async function loadInitial(){void loadMemory();loading.value=true;loadError.value='';try{connections.value=(await api('assistant/connections')).items;modelId.value=models.value[0]?.id||'';const history=await refreshHistory();const id=String(route.query.conversation||history?.active_run?.conversation_id||'');if(id)await selectConversation(id)}catch(error:any){loadError.value=error.message==='Failed to fetch'?tr('网络未连接，请恢复后重试。'):error.message}finally{loading.value=false}}
 onMounted(()=>{window.addEventListener('resize',resizeResults);void loadInitial();if(route.query.source)sourceId.value=String(route.query.source)})
 onUnmounted(()=>{window.removeEventListener('resize',resizeResults);disposed=true;cancelAnimationFrame(scrollFrame);closeStream()})
 </script>
 <template>
- <section class="assistant-page" aria-label="智能助手">
+ <section class="assistant-page" :aria-label="tr('智能助手')">
  <AssistantToolbar v-model:layout="layout" :title="conversationTitle" :pinned="pinned" :busy="locked"
    :has-conversation="!!conversation" :results-open="showResults" @sidebar="$emit('sidebar')"
    @create="newConversation" @results="resultsOpen = !resultsOpen" @history="drawer = true"/>
- <div v-if="loading" class="empty" role="status"><AssistantMark :kind="mark" active/>正在准备助手…</div>
- <div v-else-if="loadError" class="read-feedback read-error" role="alert"><div><strong>读取未完成</strong><p>{{loadError}}</p></div><UiButton @click="loadInitial">重新读取</UiButton></div>
+ <div v-if="loading" class="empty" role="status"><AssistantMark :kind="mark" active/>{{ tr('正在准备助手…') }}</div>
+ <div v-else-if="loadError" class="read-feedback read-error" role="alert"><div><strong>{{ tr('读取未完成') }}</strong><p>{{loadError}}</p></div><UiButton @click="loadInitial">{{ tr('重新读取') }}</UiButton></div>
  <div v-else class="assistant-results-layout" :class="{ 'has-results': showResults, 'is-compact': compactResults }">
  <div class="assistant-workspace">
   <div class="assistant-feed-region">
-  <div ref="feed" class="assistant-feed" tabindex="0" aria-label="对话内容" @scroll.passive="onScroll" @click.capture="pauseFollowing">
+  <div ref="feed" class="assistant-feed" tabindex="0" :aria-label="tr('对话内容')" @scroll.passive="onScroll" @click.capture="pauseFollowing">
    <div ref="content" class="assistant-feed-content" :class="{ 'is-empty': !runs.length }">
    <div v-if="!runs.length" class="assistant-welcome">
     <AssistantMark :kind="mark" active :size="42"/>
-    <h2>今天想处理什么？</h2>
-    <p>选择一个起点，或直接写下你的问题。</p>
+    <h2>{{ tr('今天想处理什么？') }}</h2>
+    <p>{{ tr('选择一个起点，或直接写下你的问题。') }}</p>
     <div class="assistant-suggestions">
       <UiButton v-for="item in suggestions" :key="item.title" type="button" @click="suggest(item.text)">
         <component :is="item.icon" :size="19"/><span>{{ item.title }}<small>{{ item.detail }}</small></span><ArrowRight :size="16"/>
       </UiButton>
     </div>
-    <p v-if="!models.length" class="assistant-not-configured">管理员尚未启用模型。配置完成后即可在这里使用。<RouterLink v-if="ui.user.admin" to="/admin#assistant-config">前往管理员配置 <Settings2 :size="14"/></RouterLink></p></div>
-   <UiButton v-if="hasMore" class="earlier-messages" @click="older">加载更早消息</UiButton>
+    <p v-if="!models.length" class="assistant-not-configured">{{ tr('管理员尚未启用模型。配置完成后即可在这里使用。') }}<RouterLink v-if="ui.user.admin" to="/admin#assistant-config">{{ tr('前往管理员配置') }} <Settings2 :size="14"/></RouterLink></p></div>
+   <UiButton v-if="hasMore" class="earlier-messages" @click="older">{{ tr('加载更早消息') }}</UiButton>
    <AssistantTurn v-for="run in runs" :key="run.id" :run="run" :usage="usage.filter(u=>u.run_id===run.id)" :busy="locked" :layout="layout" :mark="mark" :disconnected="!!streamError && run.id === active?.id" @decide="decide" @save-memory="openMemory" @memory="openMemory()" @used-memories="showUsed" @source="sourceId=$event" @artifact="openArtifact"/>
 
    </div>
   </div>
-  <button v-if="awayFromEnd && !follow && runs.length && active?.state !== 'awaiting_approval'" type="button" class="assistant-jump" aria-label="回到最新消息" @click="scroll(true)"><ArrowDown :size="15"/>回到最新消息</button>
+  <button v-if="awayFromEnd && !follow && runs.length && active?.state !== 'awaiting_approval'" type="button" class="assistant-jump" :aria-label="tr('回到最新消息')" @click="scroll(true)"><ArrowDown :size="15"/>{{ tr('回到最新消息') }}</button>
   </div>
-  <div v-if="streamError" class="assistant-stream-notice" role="status">{{streamError}} <UiButton @click="reconnect">重新载入</UiButton></div>
-  <div v-if="conversation?.archived" class="assistant-stream-notice">此对话已归档。<UiButton :disabled="busy" @click="restoreCurrent">恢复对话</UiButton></div>
-  <div v-else-if="elsewhere" class="assistant-stream-notice">另一个对话正在执行或等待审批。<UiButton @click="selectConversation(elsewhere.conversation_id)">返回当前执行</UiButton></div>
-  <AssistantComposer v-if="!conversation?.archived&&!elsewhere" ref="composer" :mark="mark" @motion="motionOpen = true" @review="scroll(true)" v-model="prompt" v-model:model-id="modelId" v-model:effort="effort" v-model:modules="modules" v-model:externals="externals" v-model:images="images" :models="models" :mcp="mcp" :speech="connections.find(c=>c.kind==='speech')" :context-key="conversation?.id||'new'" :web-available="connections.some(c=>c.kind==='web'&&(c.search_enabled||c.fetch_enabled))" :busy="locked" :active="active" :restricted="narrowSources" @send="send()" @stop="stop"><template #context><AssistantSourceScope v-model="sourceScope" :disabled="locked||!!active"/><div class="assistant-memory-tools"><button type="button" class="assistant-quiet-button" :class="{'is-off':!useMemory||!memorySettings?.enabled}" :disabled="locked||!!active||narrowSources" :aria-pressed="useMemory&&!!memorySettings?.enabled" :title="memorySettings?.enabled?'切换本次对话是否使用长期记忆':'管理我的长期记忆'" @click="memorySettings?.enabled?useMemory=!useMemory:openMemory()"><Brain :size="16"/>{{narrowSources?'记忆暂停':useMemory&&memorySettings?.enabled?'记忆已开启':'记忆关闭'}}</button><button type="button" class="assistant-quiet-button" aria-label="管理记忆与使用范围" @click="openMemory()"><Settings2 :size="14"/></button><button v-if="conversation" type="button" class="assistant-quiet-button" aria-label="查看上下文与对话重点" @click="contextOpen=true"><Layers :size="15"/><span>{{contextInfo?.state==='compacting'?'正在整理…':contextInfo?.capacity_verified?`上下文 ${Math.min(100,Math.round(100*contextInfo.input_estimate/contextInfo.input_limit))}%`:'上下文'}}</span></button></div></template></AssistantComposer>
+  <div v-if="streamError" class="assistant-stream-notice" role="status">{{streamError}} <UiButton @click="reconnect">{{ tr('重新载入') }}</UiButton></div>
+  <div v-if="conversation?.archived" class="assistant-stream-notice">{{ tr('此对话已归档。') }}<UiButton :disabled="busy" @click="restoreCurrent">{{ tr('恢复对话') }}</UiButton></div>
+  <div v-else-if="elsewhere" class="assistant-stream-notice">{{ tr('另一个对话正在执行或等待审批。') }}<UiButton @click="selectConversation(elsewhere.conversation_id)">{{ tr('返回当前执行') }}</UiButton></div>
+  <AssistantComposer v-if="!conversation?.archived&&!elsewhere" ref="composer" :mark="mark" @motion="motionOpen = true" @review="scroll(true)" v-model="prompt" v-model:model-id="modelId" v-model:effort="effort" v-model:modules="modules" v-model:externals="externals" v-model:images="images" :models="models" :mcp="mcp" :speech="connections.find(c=>c.kind==='speech')" :context-key="conversation?.id||'new'" :web-available="connections.some(c=>c.kind==='web'&&(c.search_enabled||c.fetch_enabled))" :busy="locked" :active="active" :restricted="narrowSources" @send="send()" @stop="stop"><template #context><AssistantSourceScope v-model="sourceScope" :disabled="locked||!!active"/><div class="assistant-memory-tools"><button type="button" class="assistant-quiet-button" :class="{'is-off':!useMemory||!memorySettings?.enabled}" :disabled="locked||!!active||narrowSources" :aria-pressed="useMemory&&!!memorySettings?.enabled" :title="memorySettings?.enabled?tr('切换本次对话是否使用长期记忆'):tr('管理我的长期记忆')" @click="memorySettings?.enabled?useMemory=!useMemory:openMemory()"><Brain :size="16"/>{{narrowSources?tr('记忆暂停'):useMemory&&memorySettings?.enabled?tr('记忆已开启'):tr('记忆关闭')}}</button><button type="button" class="assistant-quiet-button" :aria-label="tr('管理记忆与使用范围')" @click="openMemory()"><Settings2 :size="14"/></button><button v-if="conversation" type="button" class="assistant-quiet-button" :aria-label="tr('查看上下文与对话重点')" @click="contextOpen=true"><Layers :size="15"/><span>{{contextInfo?.state==='compacting'?tr('正在整理…'):contextInfo?.capacity_verified?tr('上下文 {0}%', Math.min(100,Math.round(100*contextInfo.input_estimate/contextInfo.input_limit))):tr('上下文')}}</span></button></div></template></AssistantComposer>
 
  </div>
  <AssistantArtifactPanel v-if="showResults" ref="artifactPanel" :key="conversation.id" :role="compactResults ? 'dialog' : undefined"
    :aria-modal="compactResults || undefined" :sources="conversationSources" :conversation-id="conversation.id" :revision="resultsRevision" :initial-id="artifactId" @close="resultsOpen=false" @source="sourceId=$event" @changed="refreshResults"/>
  </div>
  <div v-if="motionOpen" class="modal-backdrop compact-backdrop" @click.self="motionOpen = false">
-   <UiDialog class="compact-dialog motion-dialog" aria-label="思考与工具动效">
-     <div class="modal-head"><h2>思考与工具动效<small class="motion-disclaimer" title="不会调用模型或工具">本地预览</small></h2><UiButton class="icon-button" aria-label="关闭动效预览" @click="motionOpen = false"><X :size="18"/></UiButton></div>
+   <UiDialog class="compact-dialog motion-dialog" :aria-label="tr('思考与工具动效')">
+     <div class="modal-head"><h2>{{ tr('思考与工具动效') }}<small class="motion-disclaimer" :title="tr('不会调用模型或工具')">{{ tr('本地预览') }}</small></h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭动效预览')" @click="motionOpen = false"><X :size="18"/></UiButton></div>
      <div class="motion-scroll">
        <AssistantMotionPicker v-model:mark="mark" v-model:reduced="reduced" :layout="layout" @close="motionOpen = false"/>
      </div>
    </UiDialog>
  </div>
  <AssistantSourcePanel v-if="sourceId" :source-id="sourceId" @close="sourceId=''"/>
- <div v-if="memoryOpen" class="modal-backdrop" @click.self="memoryOpen=false"><UiDialog class="modal memory-dialog" aria-label="我的 AI 记忆"><div class="modal-head"><h2>我的 AI 记忆</h2><UiButton class="icon-button" aria-label="关闭记忆管理" @click="memoryOpen=false"><X :size="20"/></UiButton></div><div class="modal-body"><div v-if="memorySettings?.enabled" class="form-stack"><p class="footnote">本对话允许使用哪些资料库的记忆？全局偏好无需勾选。</p><div class="memory-actions"><UiCheckbox v-for="library in libraries" :key="library.id" :disabled="!!active" :model-value="memoryLibraries.includes(library.id)" @update:model-value="memoryLibraries=$event?[...memoryLibraries,library.id]:memoryLibraries.filter(id=>id!==library.id)">{{library.name}}</UiCheckbox></div></div><AssistantMemoryPanel :seed="memorySeed" @changed="memoryChanged"/></div></UiDialog></div>
- <div v-if="contextOpen&&conversation" class="modal-backdrop" @click.self="contextOpen=false"><UiDialog class="modal memory-dialog" aria-label="对话上下文"><div class="modal-head"><h2>对话上下文</h2><UiButton class="icon-button" aria-label="关闭上下文" @click="contextOpen=false"><X :size="20"/></UiButton></div><div class="modal-body"><AssistantContextPanel :conversation-id="conversation.id" :info="contextInfo" :busy="busy||!!active" @compact="compact"/></div></UiDialog></div>
- <div v-if="usedMemories" class="modal-backdrop" @click.self="usedMemories=null"><UiDialog class="modal" aria-label="本次使用的记忆"><div class="modal-head"><h2>本次使用的记忆</h2><UiButton class="icon-button" aria-label="关闭已用记忆" @click="usedMemories=null"><X :size="20"/></UiButton></div><div class="modal-body"><p v-for="item in usedMemories" :key="item.id" class="memory-content">{{item.content}}</p><p class="footnote">包含本次直接采用或通过近期上下文保留的记忆。已更改或删除的版本不再回显。</p></div></UiDialog></div>
+ <div v-if="memoryOpen" class="modal-backdrop" @click.self="memoryOpen=false"><UiDialog class="modal memory-dialog" :aria-label="tr('我的 AI 记忆')"><div class="modal-head"><h2>{{ tr('我的 AI 记忆') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭记忆管理')" @click="memoryOpen=false"><X :size="20"/></UiButton></div><div class="modal-body"><div v-if="memorySettings?.enabled" class="form-stack"><p class="footnote">{{ tr('本对话允许使用哪些资料库的记忆？全局偏好无需勾选。') }}</p><div class="memory-actions"><UiCheckbox v-for="library in libraries" :key="library.id" :disabled="!!active" :model-value="memoryLibraries.includes(library.id)" @update:model-value="memoryLibraries=$event?[...memoryLibraries,library.id]:memoryLibraries.filter(id=>id!==library.id)">{{library.name}}</UiCheckbox></div></div><AssistantMemoryPanel :seed="memorySeed" @changed="memoryChanged"/></div></UiDialog></div>
+ <div v-if="contextOpen&&conversation" class="modal-backdrop" @click.self="contextOpen=false"><UiDialog class="modal memory-dialog" :aria-label="tr('对话上下文')"><div class="modal-head"><h2>{{ tr('对话上下文') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭上下文')" @click="contextOpen=false"><X :size="20"/></UiButton></div><div class="modal-body"><AssistantContextPanel :conversation-id="conversation.id" :info="contextInfo" :busy="busy||!!active" @compact="compact"/></div></UiDialog></div>
+ <div v-if="usedMemories" class="modal-backdrop" @click.self="usedMemories=null"><UiDialog class="modal" :aria-label="tr('本次使用的记忆')"><div class="modal-head"><h2>{{ tr('本次使用的记忆') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭已用记忆')" @click="usedMemories=null"><X :size="20"/></UiButton></div><div class="modal-body"><p v-for="item in usedMemories" :key="item.id" class="memory-content">{{item.content}}</p><p class="footnote">{{ tr('包含本次直接采用或通过近期上下文保留的记忆。已更改或删除的版本不再回显。') }}</p></div></UiDialog></div>
  <AssistantHistory v-if="drawer" :current-id="conversation?.id" :busy="locked" @close="drawer=false" @select="selectConversation" @new="newConversation" @changed="historyChanged"/>
  <div v-if="switchTarget" class="modal-backdrop compact-backdrop" @click.self="switchTarget = undefined">
-   <UiDialog class="compact-dialog" aria-label="保留未发送的内容">
-     <div class="modal-head"><h2>有内容还没发送</h2>
-       <UiButton class="icon-button" aria-label="关闭提示" @click="switchTarget = undefined"><X :size="18"/></UiButton>
+   <UiDialog class="compact-dialog" :aria-label="tr('保留未发送的内容')">
+     <div class="modal-head"><h2>{{ tr('有内容还没发送') }}</h2>
+       <UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭提示')" @click="switchTarget = undefined"><X :size="18"/></UiButton>
      </div>
-     <div class="modal-body">切换对话会清空输入框里的文字和图片。</div>
+     <div class="modal-body">{{ tr('切换对话会清空输入框里的文字和图片。') }}</div>
      <div class="modal-foot">
-       <UiButton autofocus @click="switchTarget = undefined">继续编辑</UiButton>
-       <UiButton @click="confirmDiscard">放弃并切换</UiButton>
+       <UiButton autofocus @click="switchTarget = undefined">{{ tr('继续编辑') }}</UiButton>
+       <UiButton @click="confirmDiscard">{{ tr('放弃并切换') }}</UiButton>
      </div>
    </UiDialog>
  </div>

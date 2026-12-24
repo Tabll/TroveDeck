@@ -41,7 +41,7 @@ struct EditorKeyboardControl: ViewModifier {
             .toolbar {
                 if editing || keyboardVisible {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成编辑", systemImage: "keyboard.chevron.compact.down") {
+                        Button(tr("完成编辑"), systemImage: "keyboard.chevron.compact.down") {
                             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         }.labelStyle(.iconOnly).accessibilityIdentifier(id + ".dismissKeyboard")
                     }
@@ -109,11 +109,11 @@ extension View {
 
 struct DemoBadge: View {
     var body: some View {
-        Label("演示", systemImage: "circle.dotted.circle")
+        Label(tr("演示"), systemImage: "circle.dotted.circle")
             .labelStyle(.titleAndIcon)
             .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.vertical, 5).background(.quaternary, in: .capsule)
-            .accessibilityLabel("当前为合成演示数据")
+            .accessibilityLabel(tr("当前为合成演示数据"))
     }
 }
 

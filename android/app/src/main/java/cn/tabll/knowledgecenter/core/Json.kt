@@ -63,7 +63,7 @@ fun readBounded(input: java.io.InputStream, maximum: Int): ByteArray {
     while (true) {
         val count = input.read(chunk)
         if (count < 0) break
-        require(output.size() + count <= maximum) { "文件超过本机处理上限" }
+        require(output.size() + count <= maximum) { tr("文件超过本机处理上限") }
         output.write(chunk, 0, count)
     }
     return output.toByteArray()

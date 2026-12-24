@@ -40,14 +40,14 @@ fun DocumentsScreen(w: Workspace) {
             if (uri != null)
                 w.task {
                     val library = d.library.ifBlank { w.libraries.firstOrNull()?.id.orEmpty() }
-                    require(library.isNotEmpty()) { "请先选择资料库" }
+                    require(library.isNotEmpty()) { tr("请先选择资料库") }
                     val data =
                         withContext(Dispatchers.IO) {
                             context.contentResolver.openInputStream(uri)!!.use {
                                 readBounded(it, 20 * 1024 * 1024)
                             }
                         }
-                    require(data.size <= 20 * 1024 * 1024) { "手机上传文件最大 20 MiB" }
+                    require(data.size <= 20 * 1024 * 1024) { tr("手机上传文件最大 20 MiB") }
                     val name =
                         context.contentResolver
                             .query(
@@ -66,7 +66,7 @@ fun DocumentsScreen(w: Workspace) {
                         filename = name,
                     )
                     d.reload()
-                    w.notice = "资料已上传"
+                    w.notice = tr("资料已上传")
                 }
         }
     if (d.article != null) {
@@ -80,7 +80,7 @@ fun DocumentsScreen(w: Workspace) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { d.article = null }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
-                        Text("文档")
+                        Text(tr("文档"))
                     }
                     Spacer(Modifier.weight(1f))
                     IconButton(
@@ -89,10 +89,10 @@ fun DocumentsScreen(w: Workspace) {
                             history = true
                         }
                     ) {
-                        Icon(Icons.Outlined.History, "版本历史")
+                        Icon(Icons.Outlined.History, tr("版本历史"))
                     }
                     IconButton(onClick = { pending = value to "kb_trash_document" }) {
-                        Icon(Icons.Outlined.DeleteOutline, "移入回收站")
+                        Icon(Icons.Outlined.DeleteOutline, tr("移入回收站"))
                     }
                 }
             }
@@ -102,7 +102,7 @@ fun DocumentsScreen(w: Workspace) {
                 Caption(
                     timestamp(value.str("updated_at"), w.timezone) +
                         " · " +
-                        if (value.bool("search_enabled")) "参与检索" else "仅阅读"
+                        if (value.bool("search_enabled")) tr("参与检索") else tr("仅阅读")
                 )
             }
             if (
@@ -112,13 +112,13 @@ fun DocumentsScreen(w: Workspace) {
                 item {
                     OutlinedButton(onClick = { d.edit(value) }) {
                         Icon(Icons.Outlined.EditNote, null)
-                        Text("编辑文章")
+                        Text(tr("编辑文章"))
                     }
                 }
             item {
                 Panel {
                     if (value.bool("parsed_preview") && value.str("body").isBlank())
-                        Caption("暂时没有解析文字，请等待后台处理完成后刷新。原件仍由服务器保存。")
+                        Caption(tr("暂时没有解析文字，请等待后台处理完成后刷新。原件仍由服务器保存。"))
                     ContentView(
                         w,
                         value.str("body"),
@@ -136,7 +136,7 @@ fun DocumentsScreen(w: Workspace) {
             )
                 item {
                     TextButton(onClick = { d.moreArticle() }, enabled = w.busy == 0) {
-                        Text("继续读取同一版本的内容")
+                        Text(tr("继续读取同一版本的内容"))
                     }
                 }
         }
@@ -148,15 +148,15 @@ fun DocumentsScreen(w: Workspace) {
         ) {
             item {
                 WorkspaceHeading(
-                    if (d.trash) "回收站" else "我的资料",
-                    if (d.trash) "可恢复到原资料库，彻底删除后无法找回。" else "已加载 ${d.items.size} 份资料",
+                    if (d.trash) tr("回收站") else tr("我的资料"),
+                    if (d.trash) tr("可恢复到原资料库，彻底删除后无法找回。") else tr("已加载 {0} 份资料", d.items.size),
                 )
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { w.task { d.edit() } }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                        Text("新建文章")
+                        Text(tr("新建文章"))
                     }
                     OutlinedButton(
                         onClick = {
@@ -168,7 +168,7 @@ fun DocumentsScreen(w: Workspace) {
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Outlined.Drafts, null, Modifier.size(18.dp))
-                        Text("草稿箱")
+                        Text(tr("草稿箱"))
                     }
                     IconButton(
                         onClick = {
@@ -181,16 +181,16 @@ fun DocumentsScreen(w: Workspace) {
                             )
                         }
                     ) {
-                        Icon(Icons.Outlined.UploadFile, "上传资料")
+                        Icon(Icons.Outlined.UploadFile, tr("上传资料"))
                     }
                 }
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Choice(
-                        "全部资料库",
+                        tr("全部资料库"),
                         d.library,
-                        listOf("" to "全部资料库") + w.libraries.map { it.id to it.str("name") },
+                        listOf("" to tr("全部资料库")) + w.libraries.map { it.id to it.str("name") },
                         {
                             d.library = it
                             w.task { d.reload() }
@@ -206,13 +206,13 @@ fun DocumentsScreen(w: Workspace) {
                         Icon(
                             if (d.trash) Icons.Outlined.FolderOpen
                             else Icons.Outlined.DeleteOutline,
-                            if (d.trash) "返回文档列表" else "查看回收站",
+                            if (d.trash) tr("返回文档列表") else tr("查看回收站"),
                         )
                     }
                 }
             }
             item {
-                WorkspaceSearch(d.query, "筛选已加载的文档标题") { d.query = it }
+                WorkspaceSearch(d.query, tr("筛选已加载的文档标题")) { d.query = it }
             }
             items(
                 d.items.filter { d.query.isBlank() || it.str("title").contains(d.query, true) },
@@ -243,23 +243,24 @@ fun DocumentsScreen(w: Workspace) {
                             Spacer(Modifier.height(5.dp))
                             Caption(
                                 timestamp(value.str("updated_at"), w.timezone).take(16) +
-                                    if (value.bool("search_enabled")) " · 参与检索" else " · 仅阅读"
+                                    if (value.bool("search_enabled")) tr(" · 参与检索")
+                                    else tr(" · 仅阅读")
                             )
                         }
                         if (d.trash) {
                             IconButton(
                                 onClick = { d.lifecycleAction(value, "kb_restore_document") }
                             ) {
-                                Icon(Icons.Outlined.Restore, "恢复文档")
+                                Icon(Icons.Outlined.Restore, tr("恢复文档"))
                             }
                             IconButton(onClick = { pending = value to "kb_purge_document" }) {
-                                Icon(Icons.Outlined.DeleteForever, "彻底删除")
+                                Icon(Icons.Outlined.DeleteForever, tr("彻底删除"))
                             }
                         } else
                             IconButton(
                                 onClick = { d.lifecycleAction(value, "kb_trash_document") }
                             ) {
-                                Icon(Icons.Outlined.Archive, "移入回收站")
+                                Icon(Icons.Outlined.Archive, tr("移入回收站"))
                             }
                     }
                 }
@@ -267,8 +268,8 @@ fun DocumentsScreen(w: Workspace) {
             if (d.items.isEmpty())
                 item {
                     EmptyState(
-                        if (d.trash) "回收站是空的" else "从第一篇文档开始",
-                        "你可以写一篇文章，也可以上传已有资料。",
+                        if (d.trash) tr("回收站是空的") else tr("从第一篇文档开始"),
+                        tr("你可以写一篇文章，也可以上传已有资料。"),
                         Icons.Outlined.Description,
                     )
                 }
@@ -278,16 +279,16 @@ fun DocumentsScreen(w: Workspace) {
                         onClick = { w.task { d.reload(true) } },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("加载更多（${d.items.size} / ${d.total}）")
+                        Text(tr("加载更多（{0} / {1}）", d.items.size, d.total))
                     }
                 }
         }
     }
     pending?.let { (value, action) ->
         ConfirmDialog(
-            if (action == "kb_purge_document") "彻底删除文档？" else "移入回收站？",
-            if (action == "kb_purge_document") "${value.str("title")} 的原件和索引将永久删除，无法从回收站恢复。"
-            else "${value.str("title")} 会停止参与检索，可在回收站恢复。",
+            if (action == "kb_purge_document") tr("彻底删除文档？") else tr("移入回收站？"),
+            if (action == "kb_purge_document") tr("{0} 的原件和索引将永久删除，无法从回收站恢复。", value.str("title"))
+            else tr("{0} 会停止参与检索，可在回收站恢复。", value.str("title")),
             { pending = null },
             {
                 pending = null
@@ -299,7 +300,7 @@ fun DocumentsScreen(w: Workspace) {
         Dialog(onDismissRequest = { draftDialog = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("私人草稿", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("私人草稿"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(12.dp))
                     LazyColumn(Modifier.heightIn(max = 480.dp)) {
                         items(
@@ -315,12 +316,12 @@ fun DocumentsScreen(w: Workspace) {
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(
-                                        "恢复本机草稿 · " +
-                                            local.child("editor").str("title").ifBlank { "未命名" }
+                                        tr("恢复本机草稿 · ") +
+                                            local.child("editor").str("title").ifBlank { tr("未命名") }
                                     )
                                 }
                                 IconButton(onClick = { discard = local.child("editor") to true }) {
-                                    Icon(Icons.Outlined.DeleteOutline, "清理本机草稿")
+                                    Icon(Icons.Outlined.DeleteOutline, tr("清理本机草稿"))
                                 }
                             }
                         }
@@ -334,23 +335,23 @@ fun DocumentsScreen(w: Workspace) {
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Column(Modifier.fillMaxWidth()) {
-                                        Text(item.str("title").ifBlank { "未命名草稿" })
+                                        Text(item.str("title").ifBlank { tr("未命名草稿") })
                                         Caption(timestamp(item.str("updated_at"), w.timezone))
                                     }
                                 }
                                 IconButton(onClick = { discard = item to false }) {
-                                    Icon(Icons.Outlined.DeleteOutline, "丢弃服务器草稿")
+                                    Icon(Icons.Outlined.DeleteOutline, tr("丢弃服务器草稿"))
                                 }
                             }
                         }
                         if (d.drafts.isEmpty() && d.localBuffers.isEmpty())
-                            item { EmptyState("还没有草稿", "写作过程会自动保存到这里。") }
+                            item { EmptyState(tr("还没有草稿"), tr("写作过程会自动保存到这里。")) }
                     }
                     TextButton(
                         onClick = { draftDialog = false },
                         modifier = Modifier.align(Alignment.End),
                     ) {
-                        Text("关闭")
+                        Text(tr("关闭"))
                     }
                 }
             }
@@ -358,8 +359,8 @@ fun DocumentsScreen(w: Workspace) {
     if (history) VersionDialog(w) { history = false }
     discard?.let { (value, local) ->
         ConfirmDialog(
-            if (local) "清理本机草稿副本？" else "丢弃私人草稿？",
-            if (local) "本机尚未同步的编辑将丢失。服务器已经保存的草稿仍保留。" else "此私人草稿及本机副本将被丢弃，已发布的原文不会变化。",
+            if (local) tr("清理本机草稿副本？") else tr("丢弃私人草稿？"),
+            if (local) tr("本机尚未同步的编辑将丢失。服务器已经保存的草稿仍保留。") else tr("此私人草稿及本机副本将被丢弃，已发布的原文不会变化。"),
             { discard = null },
             {
                 discard = null
@@ -393,10 +394,10 @@ fun DocumentEditor(w: Workspace) {
         }
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
-            title = { Text("编辑文章", fontSize = 19.sp) },
+            title = { Text(tr("编辑文章"), fontSize = 19.sp) },
             navigationIcon = {
                 IconButton(onClick = { d.closeEditor() }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "保存草稿并返回")
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("保存草稿并返回"))
                 }
             },
             actions = {
@@ -408,7 +409,7 @@ fun DocumentEditor(w: Workspace) {
                             value.str("title").isNotBlank() &&
                             value.str("body").isNotBlank(),
                 ) {
-                    Text("发布")
+                    Text(tr("发布"))
                 }
             },
         )
@@ -416,7 +417,7 @@ fun DocumentEditor(w: Workspace) {
             OutlinedTextField(
                 value.str("title"),
                 { d.change("title" to it) },
-                label = { Text("文章标题") },
+                label = { Text(tr("文章标题")) },
                 singleLine = true,
                 enabled = !d.saving,
                 modifier = Modifier.fillMaxWidth(),
@@ -429,20 +430,20 @@ fun DocumentEditor(w: Workspace) {
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { d.saveNow() }, enabled = !d.saving) {
-                    Text("保存", fontSize = 12.sp)
+                    Text(tr("保存"), fontSize = 12.sp)
                 }
             }
             if (value.str("document_id").isEmpty())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Choice(
-                        "资料库",
+                        tr("资料库"),
                         value.str("library_id"),
                         w.libraries.map { it.id to it.str("name") },
                         { d.change("library_id" to it) },
                         Modifier.weight(1f),
                     )
                     Checkbox(value.bool("search_enabled"), { d.change("search_enabled" to it) })
-                    Text("参与检索", fontSize = 12.sp)
+                    Text(tr("参与检索"), fontSize = 12.sp)
                 }
         }
         if (value.str("format") == "html")
@@ -473,13 +474,15 @@ fun DocumentEditor(w: Workspace) {
             OutlinedTextField(
                 value.str("body"),
                 { d.change("body" to it) },
-                label = { Text(if (value.str("format") == "markdown") "Markdown 正文" else "正文") },
+                label = {
+                    Text(if (value.str("format") == "markdown") tr("Markdown 正文") else tr("正文"))
+                },
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(20.dp),
                 enabled = !d.saving,
             )
         if (pendingImages > 0)
             Text(
-                "有 $pendingImages 张图片待归档，请处理后发布。",
+                tr("有 {0} 张图片待归档，请处理后发布。", pendingImages),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(12.dp),
@@ -487,8 +490,8 @@ fun DocumentEditor(w: Workspace) {
     }
     if (confirm)
         ConfirmDialog(
-            "发布文章？",
-            "将把当前私人草稿保存为可阅读的文档。已有文章会保留历史版本。",
+            tr("发布文章？"),
+            tr("将把当前私人草稿保存为可阅读的文档。已有文章会保留历史版本。"),
             { confirm = false },
             {
                 confirm = false
@@ -512,28 +515,28 @@ private fun VersionDialog(w: Workspace, dismiss: () -> Unit) {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "版本历史",
+                        tr("版本历史"),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, "关闭版本历史") }
+                    IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, tr("关闭版本历史")) }
                 }
                 LazyColumn(Modifier.weight(1f, false)) {
                     items(d.versions, key = { it.id }) { v ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                                Text(v.str("title").ifBlank { "原件版本" }, fontSize = 14.sp)
+                                Text(v.str("title").ifBlank { tr("原件版本") }, fontSize = 14.sp)
                                 Caption(timestamp(v.str("created_at"), w.timezone))
-                                if (v.bool("current")) Caption("当前版本")
+                                if (v.bool("current")) Caption(tr("当前版本"))
                             }
-                            TextButton(onClick = { d.compare(v.id) }) { Text("对比") }
+                            TextButton(onClick = { d.compare(v.id) }) { Text(tr("对比")) }
                         }
                     }
                     d.comparison?.let { diff ->
                         item {
                             HorizontalDivider()
-                            SectionLabel("与当前版本的差异")
+                            SectionLabel(tr("与当前版本的差异"))
                             diff.items("metadata").forEach {
                                 Caption(
                                     "${it.str("field")}：${it.str("before")} → ${it.str("after")}"
@@ -566,22 +569,22 @@ private fun VersionDialog(w: Workspace, dismiss: () -> Unit) {
                                         }
                                     }
                                 }
-                            if (!diff.bool("content_changed")) Caption("正文没有变化")
-                            if (diff.bool("images_changed")) Caption("图片也有变化，请核对原文。")
+                            if (!diff.bool("content_changed")) Caption(tr("正文没有变化"))
+                            if (diff.bool("images_changed")) Caption(tr("图片也有变化，请核对原文。"))
                             Button(onClick = { restore = diff.child("before").id }) {
-                                Text("恢复所选历史版本")
+                                Text(tr("恢复所选历史版本"))
                             }
                         }
                     }
-                    if (d.versions.isEmpty()) item { EmptyState("暂无历史版本", "后续发布会保留原件版本。") }
+                    if (d.versions.isEmpty()) item { EmptyState(tr("暂无历史版本"), tr("后续发布会保留原件版本。")) }
                 }
             }
         }
     }
     restore?.let { id ->
         ConfirmDialog(
-            "确认恢复历史版本？",
-            "将以所选版本创建新的当前版本，已有历史继续保留。",
+            tr("确认恢复历史版本？"),
+            tr("将以所选版本创建新的当前版本，已有历史继续保留。"),
             { restore = null },
             {
                 restore = null

@@ -28,8 +28,8 @@ enum SessionKeychain {
         let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if update == errSecItemNotFound {
             let status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-            guard status == errSecSuccess else { throw ClientError.message("无法安全保存登录状态（\(status)）") }
-        } else if update != errSecSuccess { throw ClientError.message("无法更新安全登录状态（\(update)）") }
+            guard status == errSecSuccess else { throw ClientError.message(tr("无法安全保存登录状态（{0}）", status)) }
+        } else if update != errSecSuccess { throw ClientError.message(tr("无法更新安全登录状态（{0}）", update)) }
     }
     static func clear() { SecItemDelete(query as CFDictionary) }
 }
@@ -67,7 +67,7 @@ final class APIClient {
               let host = c.host, !host.isEmpty, c.user == nil, c.password == nil,
               c.query == nil, c.fragment == nil, c.path.isEmpty || c.path == "/",
               c.scheme == "https" || (c.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)),
-              let url = c.url else { throw ClientError.message("请输入 HTTPS 服务器地址，例如 https://kb.example.com") }
+              let url = c.url else { throw ClientError.message(tr("请输入 HTTPS 服务器地址，例如 https://kb.example.com")) }
         return URL(string: url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))!
     }
     func login(server: String, username: String, password: String) async throws -> JSONValue {
@@ -75,12 +75,12 @@ final class APIClient {
         let body: JSONValue = ["username": .string(username), "password": .string(password)]
         let request = try request("auth/login", method: "POST", payload: body)
         let (data, response) = try await session.data(for: request)
-        let value = try decode(data, response)
-        guard let http = response as? HTTPURLResponse else { throw ClientError.message("登录响应无效") }
+        let value = try decode(data, response, signingIn: true)
+        guard let http = response as? HTTPURLResponse else { throw ClientError.message(tr("登录响应无效")) }
         let fields = http.allHeaderFields.reduce(into: [String: String]()) { $0[String(describing: $1.key)] = String(describing: $1.value) }
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: baseURL)
         guard let token = cookies.first(where: { $0.name == "kc_session" })?.value,
-              !value["csrf_token"].string.isEmpty else { throw ClientError.message("服务器未返回有效会话") }
+              !value["csrf_token"].string.isEmpty else { throw ClientError.message(tr("服务器未返回有效会话")) }
         let saved = SessionCredential(server: baseURL.absoluteString, cookie: token, csrf: value["csrf_token"].string)
         if persist { try SessionKeychain.save(saved) }; credential = saved
         return try await call("auth/me")
@@ -148,7 +148,7 @@ final class APIClient {
         let (bytes, response) = try await session.bytes(for: r)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             if (response as? HTTPURLResponse)?.statusCode == 401 { throw ClientError.unauthenticated }
-            throw ClientError.message("流连接中断，请继续接收")
+            throw ClientError.message(tr("流连接中断，请继续接收"))
         }
         var parser = SSEParser()
         var line = Data()
@@ -157,11 +157,11 @@ final class APIClient {
             try Task.checkCancellation()
             if byte == 10 {
                 if line.last == 13 { line.removeLast() }
-                guard let text = String(data: line, encoding: .utf8) else { throw ClientError.message("收到无效的流式文本") }
+                guard let text = String(data: line, encoding: .utf8) else { throw ClientError.message(tr("收到无效的流式文本")) }
                 if let event = try parser.feed(text) { receive(event) }
                 line.removeAll(keepingCapacity: true)
             } else {
-                guard line.count < 2 * 1024 * 1024 else { throw ClientError.message("流式事件超过限制") }
+                guard line.count < 2 * 1024 * 1024 else { throw ClientError.message(tr("流式事件超过限制")) }
                 line.append(byte)
             }
         }
@@ -175,7 +175,7 @@ final class APIClient {
         return data
     }
     func request(_ path: String, method: String = "GET", payload: JSONValue? = nil, query: [URLQueryItem] = []) throws -> URLRequest {
-        guard !path.contains(".."), !path.hasPrefix("/"), !path.contains(":") else { throw ClientError.message("无效接口路径") }
+        guard !path.contains(".."), !path.hasPrefix("/"), !path.contains(":") else { throw ClientError.message(tr("无效接口路径")) }
         var parts = URLComponents(url: baseURL.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query }
         var r = URLRequest(url: parts.url!)
@@ -189,15 +189,15 @@ final class APIClient {
         if let payload { let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys; r.httpBody = try encoder.encode(payload) }
         return r
     }
-    private func decode(_ data: Data, _ response: URLResponse) throws -> JSONValue {
-        guard let http = response as? HTTPURLResponse else { throw ClientError.message("服务器响应无效") }
-        if http.statusCode == 401 { throw ClientError.unauthenticated }
+    private func decode(_ data: Data, _ response: URLResponse, signingIn: Bool = false) throws -> JSONValue {
+        guard let http = response as? HTTPURLResponse else { throw ClientError.message(tr("服务器响应无效")) }
+        if http.statusCode == 401 && !signingIn { throw ClientError.unauthenticated }
         let value = (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
         guard (200..<300).contains(http.statusCode) else {
-            let text = value["error"]["message"].string
-            throw ClientError.message(text.isEmpty ? "请求未完成（\(http.statusCode)）" : text)
+            let text = serviceText(value["error"]["message"].string)
+            throw ClientError.message(text.isEmpty ? tr("请求未完成（{0}）", http.statusCode) : text)
         }
-        guard case .object = value else { throw ClientError.message("服务器响应不完整，请先核对操作结果再重试") }
+        guard case .object = value else { throw ClientError.message(tr("服务器响应不完整，请先核对操作结果再重试")) }
         return value
     }
 }
@@ -208,7 +208,7 @@ extension APIClient: SpeechService {
     func recognizeSpeech(id: String, connection: JSONValue, audio: Data) async throws -> JSONValue {
         guard UUID(uuidString: id) != nil, UUID(uuidString: connection.id) != nil,
               connection["version"].int > 0, (45...3_840_044).contains(audio.count) else {
-            throw ClientError.message("语音请求无效，请重新选择音频。")
+            throw ClientError.message(tr("语音请求无效，请重新选择音频。"))
         }
         var r = try request("assistant/speech/" + id, method: "PUT", query: [
             .init(name: "connection_id", value: connection.id), .init(name: "version", value: String(connection["version"].int))])
@@ -218,7 +218,7 @@ extension APIClient: SpeechService {
         return try await speechResponse(r)
     }
     func speechResult(id: String) async throws -> JSONValue {
-        guard UUID(uuidString: id) != nil else { throw ClientError.message("识别记录无效") }
+        guard UUID(uuidString: id) != nil else { throw ClientError.message(tr("识别记录无效")) }
         return try await speechResponse(request("assistant/speech/" + id))
     }
     func recentSpeech() async throws -> JSONValue {
@@ -233,7 +233,7 @@ extension APIClient: SpeechService {
             .sorted { $0["created_at"].string > $1["created_at"].string }.prefix(10)))]
     }
     func clearSpeechResult(id: String) async throws {
-        guard UUID(uuidString: id) != nil else { throw ClientError.message("识别记录无效") }
+        guard UUID(uuidString: id) != nil else { throw ClientError.message(tr("识别记录无效")) }
         _ = try await speechResponse(request("assistant/speech/" + id + "/result", method: "DELETE"))
     }
     private func speechResponse(_ request: URLRequest) async throws -> JSONValue {
@@ -242,18 +242,18 @@ extension APIClient: SpeechService {
         var data = Data()
         for try await byte in stream {
             try Task.checkCancellation()
-            guard data.count < 1024 * 1024 else { throw ClientError.message("语音响应超过限制，请查询本次结果。") }
+            guard data.count < 1024 * 1024 else { throw ClientError.message(tr("语音响应超过限制，请查询本次结果。")) }
             data.append(byte)
         }
         guard token == sessionGeneration else { throw CancellationError() }
-        guard let http = response as? HTTPURLResponse else { throw ClientError.message("识别响应无效") }
+        guard let http = response as? HTTPURLResponse else { throw ClientError.message(tr("识别响应无效")) }
         if http.statusCode == 401 { throw ClientError.unauthenticated }
         let value = try? JSONDecoder().decode(JSONValue.self, from: data)
         guard (200..<300).contains(http.statusCode) else {
-            let message = value?["error"]["message"].string ?? ""
-            throw SpeechHTTPError(status: http.statusCode, message: message.isEmpty ? "语音请求未完成（\(http.statusCode)）" : message)
+            let message = serviceText(value?["error"]["message"].string ?? "")
+            throw SpeechHTTPError(status: http.statusCode, message: message.isEmpty ? tr("语音请求未完成（{0}）", http.statusCode) : message)
         }
-        guard let value, value != .null else { throw ClientError.message("识别响应无效，请查询本次结果。") }
+        guard let value, value != .null else { throw ClientError.message(tr("识别响应无效，请查询本次结果。")) }
         return value
     }
 }

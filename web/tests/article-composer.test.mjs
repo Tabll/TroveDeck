@@ -1,3 +1,4 @@
+import { moduleURL as url } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -8,7 +9,6 @@ import { JSDOM } from 'jsdom'
 const dom=new JSDOM('<body></body>',{url:'http://localhost/app/knowledge'})
 for(const key of ['window','document','Element','HTMLElement','SVGElement','DOMParser'])globalThis[key]=dom.window[key]
 const {createApp,h,nextTick}=await import('vue')
-const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
 const vue=import.meta.resolve('vue')
 const fixtures=url(`
 import {reactive} from '${vue}';

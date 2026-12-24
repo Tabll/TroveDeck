@@ -47,7 +47,7 @@ internal fun LookSegments(labels: List<String>, selected: Int, onSelect: (Int) -
                 animateColorAsState(
                     if (active) colors.surface else Color.Transparent,
                     tween(if (LocalLook.current.reduced) 0 else 170),
-                    label = "选中背景",
+                    label = "selectionBackground",
                 )
             Box(
                 Modifier.weight(1f)
@@ -82,7 +82,7 @@ private fun sample(stage: Int): AssistantActivity {
             obj(
                 "kind" to "reasoning",
                 "key" to "0:reasoning",
-                "text" to "按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。",
+                "text" to tr("按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。"),
             )
         )
         if (stage != 0) {
@@ -94,9 +94,9 @@ private fun sample(stage: Int): AssistantActivity {
                     "state" to "completed",
                     "preview" to
                         obj(
-                            "label" to "查看账本",
-                            "summary" to "已选定本月账本。",
-                            "targets" to listOf(obj("title" to "个人账本 · CNY")),
+                            "label" to tr("查看账本"),
+                            "summary" to tr("已选定本月账本。"),
+                            "targets" to listOf(obj("title" to tr("个人账本 · CNY"))),
                         ),
                 )
             )
@@ -108,9 +108,9 @@ private fun sample(stage: Int): AssistantActivity {
                     "state" to if (stage == 1) "executing" else "completed",
                     "preview" to
                         obj(
-                            "label" to "查询账本统计",
-                            "summary" to "按本月日期范围读取收支分类。",
-                            "targets" to listOf(obj("title" to "12 月 · 人民币")),
+                            "label" to tr("查询账本统计"),
+                            "summary" to tr("按本月日期范围读取收支分类。"),
+                            "targets" to listOf(obj("title" to tr("12 月 · 人民币"))),
                         ),
                 )
             )
@@ -140,13 +140,13 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        "思考与工具动效",
+                        tr("思考与工具动效"),
                         Modifier.semantics { heading() },
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Caption("本地预览 · 不调用模型或工具")
-                    if (systemReducedMotion()) Caption("系统已关闭动态效果，预览将保持静止。")
+                    Caption(tr("本地预览 · 不调用模型或工具"))
+                    if (systemReducedMotion()) Caption(tr("系统已关闭动态效果，预览将保持静止。"))
                 }
                 Row(
                     Modifier.fillMaxWidth().selectableGroup(),
@@ -159,7 +159,7 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
                             animateColorAsState(
                                 if (active) colors.primaryContainer else colors.surface,
                                 tween(if (LocalLook.current.reduced) 0 else 180),
-                                label = "动效选中",
+                                label = "motionSelection",
                             )
                         Box(
                             Modifier.weight(1f)
@@ -206,7 +206,7 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
                         }
                     }
                 }
-                LookSegments(listOf("思考中", "调用工具", "已完成"), stage) { stage = it }
+                LookSegments(listOf(tr("思考中"), tr("调用工具"), tr("已完成")), stage) { stage = it }
                 // Start with the full tool example. Reserve its measured height so a
                 // shorter phase never moves the controls under a user's finger.
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -220,9 +220,12 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
                                 if (height > reserved) reserved = height
                             },
                         animationSpec = tween(if (look.reduced) 0 else 160),
-                        label = "预览阶段",
+                        label = tr("预览阶段"),
                     ) { phase ->
-                        ActivityTrace(remember(phase) { sample(phase) }, preview = true)
+                        ActivityTrace(
+                            remember(phase, LanguagePreference.current) { sample(phase) },
+                            preview = true,
+                        )
                     }
                 }
                 Spacer(Modifier.height(2.dp))
@@ -243,9 +246,11 @@ internal fun MotionSheet(settings: LookSettings, dismiss: () -> Unit) {
                 ) {
                     Switch(look.reduced, onCheckedChange = null)
                     Spacer(Modifier.width(10.dp))
-                    Text("减少动态效果", fontSize = 14.sp)
+                    Text(tr("减少动态效果"), fontSize = 14.sp)
                 }
-                Button(onClick = dismiss, modifier = Modifier.testTag("motion.done")) { Text("完成") }
+                Button(onClick = dismiss, modifier = Modifier.testTag("motion.done")) {
+                    Text(tr("完成"))
+                }
             }
         }
     }
@@ -258,18 +263,18 @@ internal fun TurnInspector(run: Obj?, paused: Boolean, openSource: (String) -> U
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "本轮详情",
+            tr("本轮详情"),
             Modifier.semantics { heading() },
             fontWeight = FontWeight.SemiBold,
             fontSize = 20.sp,
         )
         if (run == null) {
-            Caption("开始对话后，可以在这里核对工具记录、来源与成果。")
+            Caption(tr("开始对话后，可以在这里核对工具记录、来源与成果。"))
             return@Column
         }
-        Caption(run.str("prompt").take(140).ifEmpty { "图片对话" })
+        Caption(run.str("prompt").take(140).ifEmpty { tr("图片对话") })
         if (run.items("sources").isNotEmpty()) {
-            SectionLabel("引用来源")
+            SectionLabel(tr("引用来源"))
             run.items("sources").forEachIndexed { index, value ->
                 val available = value.bool("available")
                 Row(
@@ -283,15 +288,15 @@ internal fun TurnInspector(run: Obj?, paused: Boolean, openSource: (String) -> U
                     Caption((index + 1).toString())
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (available) value.str("title") else "来源不可用",
+                            if (available) value.str("title") else tr("来源不可用"),
                             fontWeight = FontWeight.Medium,
                         )
                         if (available)
                             Caption(
                                 when {
-                                    value.str("kind") == "web" -> "网页快照"
-                                    value.bool("historical") -> "引用时版本"
-                                    else -> "资料片段"
+                                    value.str("kind") == "web" -> tr("网页快照")
+                                    value.bool("historical") -> tr("引用时版本")
+                                    else -> tr("资料片段")
                                 }
                             )
                     }
@@ -300,15 +305,16 @@ internal fun TurnInspector(run: Obj?, paused: Boolean, openSource: (String) -> U
             }
         }
         if (run.items("artifacts").isNotEmpty()) {
-            SectionLabel("对话成果")
+            SectionLabel(tr("对话成果"))
             run.items("artifacts").forEach { Text(it.str("title")) }
-            Caption("在对话末尾审阅成果。")
+            Caption(tr("在对话末尾审阅成果。"))
         }
-        val activity = remember(run, paused) { describeActivity(run, paused) }
+        val activity =
+            remember(run, paused, LanguagePreference.current) { describeActivity(run, paused) }
         if (activity.steps.isNotEmpty()) {
-            SectionLabel("执行过程")
+            SectionLabel(tr("执行过程"))
             ActivityTrace(activity, inspector = true)
-        } else Caption(if (activity.live) activity.summary else "本轮没有可展开的执行记录。")
-        if (activity.attention.isNotEmpty()) Caption("请在对话中核对操作。")
+        } else Caption(if (activity.live) activity.summary else tr("本轮没有可展开的执行记录。"))
+        if (activity.attention.isNotEmpty()) Caption(tr("请在对话中核对操作。"))
     }
 }

@@ -4,6 +4,13 @@
 
 正式网页和[交互样本](../product/UI_EXPLORATION.md)共用 `AssistantMark`、`AssistantTrace` 和 `AssistantMotionPicker`。生产代码只从 `web/src` 引入这些组件。离线评审入口 `web/lab` 另行构建，案例脚本和插画只出现在样本里。
 
+## 界面语言
+
+- `web/src/i18n.ts` 的 `tr` 用简体中文源文案作为键。页面专用英文放在 `web/src/locales/en.json`，iOS、Android 与嵌入编辑器用 `shared/interface.en.json`，网页也读取这份共享词表。仅在显示受控的服务端提示、内置工具标签和风险说明时用 `serviceText` 或 `toolLabel` 和 `shared/service.en.json`。未知文案保留原文。任何一端都不要对用户内容或已渲染的节点批量替换文字。
+- 使用完整短句和 `{0}`、`{1}` 等位置参数，以便英文调整词序。只对模板插值一次，参数中出现的占位符和特殊字符保留原样。需要单数时用数值作为首个参数并提供同键的 `#one` 译文。枚举保留稳定值，显示时在响应式上下文中取词。路由、表单值、排序与请求键均独立于语言。
+- `web/src/webLanguage.ts` 用 `trove.interface.language` 存储 `zh-CN` 或 `en`。语言变化同步文档的 `lang`。异步加载按最后选择生效，加载失败不覆盖已有选择。弹窗关闭动作使用 `data-dialog-close`，避免依赖按钮译文。
+- 修改词表后运行 `npm test --prefix web`。其中 `web/tests/i18n.test.mjs` 从仓库内扫描三端文案并检查占位符。同步验证登录、审批、编辑器、窄屏换行和原生资源打包。操作入口见[使用指南](../product/USER_GUIDE.md#切换界面语言)。
+
 ## 主题与交互
 
 色彩集中在 `web/src/tokens.css`，全局规则在 `style.css`，工作台、侧栏和总览在 `workspace.css`。默认采用白色工作区、浅灰导航和松绿强调色。`theme.ts` 根据账户六位 HEX 和明暗模式生成语义变量，`AppearanceSettings` 提供浅色/深色/跟随系统、预设与网页调色、实时预览、保存/还原。`/auth/me` 返回 `theme_color` / `theme_mode` / `theme_version`，`appearance_update` 仅本人网页写入，颜色和模式共用独立版本、CSRF、幂等与审计；schema 0018 增加颜色/版本，0019 增加模式，默认 `#2d624c` / `light` / 1。旧客户端省略模式时保留已保存模式；显式非法值（含 null）拒绝，颜色与模式原子更新。

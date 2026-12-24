@@ -1,3 +1,4 @@
+import { moduleURL as url } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -8,7 +9,6 @@ import { JSDOM } from 'jsdom'
 const dom=new JSDOM('<body></body>',{url:'http://localhost/app/admin'})
 for(const key of ['window','document','Element','HTMLElement','SVGElement','location'])globalThis[key]=dom.window[key]
 const {createApp,h,nextTick}=await import('vue')
-const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
 const helpers=url(stripTypeScriptTypes(readFileSync(new URL('../src/assistant.ts',import.meta.url),'utf8')))
 const fixtureURL=url(`
 export const calls=[];

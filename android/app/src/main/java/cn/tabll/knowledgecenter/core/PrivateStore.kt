@@ -51,7 +51,7 @@ class PrivateStore(context: Context) {
             it.write(cipher.doFinal(bytes))
             it.flush()
         }
-        check(temp.renameTo(out)) { "本机加密保存失败" }
+        check(temp.renameTo(out)) { tr("本机加密保存失败") }
     }
 
     @Synchronized
@@ -59,7 +59,7 @@ class PrivateStore(context: Context) {
         val file = File(directory, digest(name))
         if (!file.exists()) return null
         val data = file.readBytes()
-        require(data.size >= 28) { "本机加密记录无效" }
+        require(data.size >= 28) { tr("本机加密记录无效") }
         return Cipher.getInstance("AES/GCM/NoPadding").run {
             init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOfRange(0, 12)))
             updateAAD(name.toByteArray())

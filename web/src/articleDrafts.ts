@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 // Working-copy sync is deliberately separate from publishing an original.
 export interface DraftBody {
   library_id:string; document_id:string|null; parent_id:string|null; title:string; body:string
@@ -46,7 +47,7 @@ export class DraftSession {
     this.writes=this.writes.catch(()=>{}).then(async()=>{
       if(!this.options.active())return
       try{await this.options.store.put(snapshot);if(generation===this.generation){this.localSaved=true;this.localError=''}}
-      catch{this.localSaved=false;this.localError='此浏览器暂时无法保存本机副本，请保持页面打开直到服务器保存成功。'}
+      catch{this.localSaved=false;this.localError=tr('此浏览器暂时无法保存本机副本，请保持页面打开直到服务器保存成功。')}
       this.options.changed()
     })
     await this.writes
@@ -71,7 +72,7 @@ export class DraftSession {
         this.error='';this.status=this.dirty?'dirty':'saved';await this.cache();this.options.changed()
       }catch(error:any){
         if(!this.options.active())return
-        this.error=error.message==='Failed to fetch'?'网络中断，恢复连接后将继续同步草稿。':error.message||'草稿同步尚未确认。'
+        this.error=error.message==='Failed to fetch'?tr('网络中断，恢复连接后将继续同步草稿。'):error.message||tr('草稿同步尚未确认。')
         if(error.code==='draft_closed'){this.status='closed';this.record.pending=undefined}
         else if(['draft_conflict','version_conflict','not_found','draft_target_changed','account_changed'].includes(error.code)){this.status='conflict';this.record.pending=undefined}
         else{this.status='local';if(error.status&&error.status<500)this.record.pending=undefined}

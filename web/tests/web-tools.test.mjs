@@ -1,3 +1,4 @@
+import { moduleURL as url } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -8,7 +9,6 @@ import { JSDOM } from 'jsdom'
 const dom=new JSDOM('<body></body>',{url:'http://localhost/app/admin#web-tools'})
 for(const key of ['window','document','Element','HTMLElement','SVGElement','location'])globalThis[key]=dom.window[key]
 const {createApp,h,nextTick}=await import('vue')
-const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
 const fixtureURL=url(`
 export const state={calls:[],source:null,connection:{id:'web',kind:'web',name:'联网服务',endpoint:'https://web.example',enabled:false,version:3,key_configured:true,config:{daily_search_limit:5,daily_fetch_limit:2,web_max_calls_per_run:4,search_enabled:true,fetch_enabled:true,allow_private:false}}};
 export async function api(path){state.calls.push({path});return path.startsWith('assistant/sources/')?state.source:{items:[state.connection]}}

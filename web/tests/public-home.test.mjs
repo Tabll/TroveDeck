@@ -1,3 +1,4 @@
+import { moduleURL } from './module-url.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -10,7 +11,6 @@ const dom = new JSDOM('<html><head><title>TroveDeck</title></head><body></body><
 for (const key of ['window','document','Element','HTMLElement','SVGElement','location','history']) globalThis[key] = dom.window[key]
 const {createApp, h, nextTick, reactive} = await import('vue')
 const {createRouter, createMemoryHistory} = await import('vue-router')
-const moduleURL = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const fixturesURL = moduleURL(`
 import {reactive} from '${import.meta.resolve('vue')}'
 export const ui = reactive({user:null,error:'',message:''})
@@ -36,10 +36,12 @@ function compile(path, substitutions={}) {
  for (const [from,to] of Object.entries(substitutions)) code=code.replaceAll(from,to)
  return moduleURL(code)
 }
+const languageURL = compile('../src/components/LanguageSwitch.vue')
 const authURL=compile('../src/components/AuthForm.vue',Object.fromEntries(['../api','../membershipApi','../membership'].map(path=>[`from '${path}'`,`from '${fixturesURL}'`])))
 const {default:AuthForm} = await import(authURL)
 const {default:PublicHome} = await import(compile('../src/pages/PublicHomePage.vue',{
  "from '../api'":`from '${fixturesURL}'`,
+ "from '../components/LanguageSwitch.vue'":`from '${languageURL}'`,
  "from '../components/AuthForm.vue'":`from '${authURL}'`,
  "import ParticleVault from '../components/ParticleVault.vue'":`import {ParticleVault} from '${fixturesURL}'`,
  "import '../publicHome/publicHome.css'":'',
@@ -162,4 +164,41 @@ test('renderer initialization failure shows a recoverable fallback without block
  const view=await mount(ParticleVault,{selected:null})
  try{assert.match(view.container.textContent,/此设备暂时无法/);assert.ok(view.container.querySelector('[aria-label="向左旋转"]').disabled);fixtures.behavior.sceneFailure=false;await view.click('重试场景');assert.ok(!view.container.querySelector('[aria-label="向左旋转"]').disabled)}
  finally{fixtures.behavior.sceneFailure=false;view.destroy()}
+})
+
+test('changing the login language preserves the deep link and both inputs without making a request', async () => {
+  reset()
+  const { installLanguage, selectLanguage } = await import('../src/webLanguage.ts')
+  const stop = await installLanguage()
+  const path = '/knowledge?document=synthetic#details'
+  const view = await mount(PublicHome, {}, path)
+  try {
+    const form = view.container.querySelector('.login-card form')
+    const toggle = view.container.querySelector('[role=dialog] .language-toggle')
+    const requests = fixtures.requests.length
+    input(view, '输入用户名', '登录 {0}')
+    input(view, '输入密码', 'synthetic {1}')
+    toggle.click()
+    await import('../src/locales/english.ts')
+    await flush()
+    assert.equal(document.documentElement.lang, 'en')
+    assert.equal(document.title, 'TroveDeck · Your private space')
+    assert.equal(toggle.getAttribute('lang'), 'zh-CN')
+    assert.match(view.container.querySelector('.login-card').textContent, /Sign in to your workspace/)
+    assert.equal(form, view.container.querySelector('.login-card form'))
+    assert.equal(form.querySelector('[autocomplete=username]').value, '登录 {0}')
+    assert.equal(form.querySelector('[autocomplete=current-password]').value, 'synthetic {1}')
+    assert.equal(view.routing.currentRoute.value.fullPath, path)
+    assert.equal(fixtures.requests.length, requests)
+    toggle.click()
+    await flush()
+    assert.equal(document.documentElement.lang, 'zh-CN')
+    assert.equal(form.querySelector('[autocomplete=username]').value, '登录 {0}')
+    assert.equal(fixtures.requests.length, requests)
+  } finally {
+    view.destroy()
+    selectLanguage('zh-CN')
+    stop()
+    window.localStorage.clear()
+  }
 })

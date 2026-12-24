@@ -73,7 +73,7 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
                 if (!pending.isNullOrBlank()) {
                     requestId = pending
                     phase = "unknown"
-                    message = "有一条语音请求待核对，请查询原请求。"
+                    message = tr("有一条语音请求待核对，请查询原请求。")
                 }
             } catch (e: Exception) {
                 if (current(token)) {
@@ -158,7 +158,7 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
         phase = "ready"
         text = ""
         requestId = UUID.randomUUID().toString()
-        message = "2 秒合成音频，仅用于本机流程验收"
+        message = tr("2 秒合成音频，仅用于本机流程验收")
     }
 
     fun play() {
@@ -212,7 +212,7 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
                     if (e.status == 401) w.fail(e)
                 } else {
                     phase = "unknown"
-                    message = "识别结果尚未确定，请查询原请求。不会自动重复上传。"
+                    message = tr("识别结果尚未确定，请查询原请求。不会自动重复上传。")
                 }
             }
         }
@@ -224,8 +224,8 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
             if (text.isNotEmpty()) "result"
             else if (result.str("state") in setOf("reserved", "unknown")) "unknown" else "idle"
         message =
-            if (phase == "unknown") "请求仍待核对，请稍后查询。"
-            else if (text.isEmpty()) "请求已核对，结果文字已过期或不可恢复。" else null
+            if (phase == "unknown") tr("请求仍待核对，请稍后查询。")
+            else if (text.isEmpty()) tr("请求已核对，结果文字已过期或不可恢复。") else null
     }
 
     private suspend fun refreshQuota(token: String) {
@@ -258,7 +258,7 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
                     if (e is ApiFailure && e.status == 404) {
                         phase = if (clip == null) "idle" else "ready"
                         w.privateStore.remove("speech-pending:" + w.accountScope)
-                        message = "服务器没有该识别记录，可重新确认识别。"
+                        message = tr("服务器没有该识别记录，可重新确认识别。")
                     }
                 }
             }
@@ -276,7 +276,7 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
         val joined =
             w.assistant.draft + (if (w.assistant.draft.isBlank()) "" else "\n") + text.trim()
         if (joined.codePointCount(0, joined.length) > 16000) {
-            message = "插入后超过 16000 个字符，请先精简文字"
+            message = tr("插入后超过 16000 个字符，请先精简文字")
             return
         }
         w.assistant.draft = joined
@@ -290,8 +290,8 @@ class SpeechState(private val w: Workspace, private val scope: CoroutineScope) {
         if (phase == "converting") {
             job?.cancel()
             phase = "idle"
-            message = "导入已暂停，请重新选择音频。"
-        } else if (phase == "recording") message = "已停止录音，请回到前台检查音频。"
+            message = tr("导入已暂停，请重新选择音频。")
+        } else if (phase == "recording") message = tr("已停止录音，请回到前台检查音频。")
     }
 
     fun dispose() {

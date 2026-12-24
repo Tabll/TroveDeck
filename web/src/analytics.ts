@@ -1,3 +1,4 @@
+import { tr, language } from './i18n.ts'
 import { dateValue, parseDate } from './calendar.ts'
 
 export interface FlowTotals { income: string; expense: string; net: string; spending: string; credits: string }
@@ -24,6 +25,7 @@ export function amountText(value: string, currency = '') {
   return `${currency === 'CNY' ? '¥ ' : currency ? currency + ' ' : ''}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction === undefined ? '' : '.' + fraction}`
 }
 export function axisText(value: number) {
+  if (language.value === 'en') return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
   if (Math.abs(value) >= 1e8) return `${+(value / 1e8).toFixed(1)}亿`
   if (Math.abs(value) >= 1e4) return `${+(value / 1e4).toFixed(1)}万`
   return String(+value.toFixed(2))
@@ -44,9 +46,9 @@ export function heatLevel(value: number, positives: number[]) {
 }
 export function comparison(current: string, previous: string) {
   const a = Number(current), b = Number(previous)
-  if (b <= 0) return b === 0 && a === 0 ? '与上期持平' : '上期为零或负值，不计算增幅'
+  if (b <= 0) return b === 0 && a === 0 ? tr('与上期持平') : tr('上期为零或负值，不计算增幅')
   const percent = (a - b) / b * 100
-  return Math.abs(percent) < 0.05 ? '与上期持平' : `${percent > 0 ? '较上期增加' : '较上期减少'} ${Math.abs(percent).toFixed(1)}%`
+  return Math.abs(percent) < 0.05 ? tr('与上期持平') : `${percent > 0 ? tr('较上期增加') : tr('较上期减少')} ${Math.abs(percent).toFixed(1)}%`
 }
 export function shiftDate(value: string, days: number) {
   const d = parseDate(value)

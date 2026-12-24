@@ -1,3 +1,4 @@
+import { tr, translatedLabels } from './i18n.ts'
 import { dateValue, monthDays, parseDate } from './calendar.ts'
 
 export type CalendarView = 'month' | 'week' | 'agenda'
@@ -8,9 +9,9 @@ export interface CalendarEvent {
   salary_id?: string; schedule_id?: string; source_id?: string; run_id?: string; amount?: string; currency?: string;
   kind?: string; location?: string;
 }
-export const sourceLabels: Record<EventSource, string> = { event: '日程', todo: '待办', finance: '账本', salary: '工资' }
-export const stateLabels: Record<string, string> = { todo: '待处理', doing: '进行中', planned: '预计执行', event: '日程', success: '已执行', failed: '执行失败', skipped: '已跳过', reversed: '已冲销', posted: '已记账', done: '已完成', canceled: '已取消', pending: '待处理', confirmed: '已入账', in_progress: '进行中', blocked: '受阻' }
-export function eventStateLabel(event: CalendarEvent) { return event.source === 'salary' && event.state === 'pending' ? '待确认' : stateLabels[event.state] || event.state }
+export const sourceLabels: Record<EventSource, string> = translatedLabels({ event: '日程', todo: '待办', finance: '账本', salary: '工资' })
+export const stateLabels: Record<string, string> = translatedLabels({ todo: '待处理', doing: '进行中', planned: '预计执行', event: '日程', success: '已执行', failed: '执行失败', skipped: '已跳过', reversed: '已冲销', posted: '已记账', done: '已完成', canceled: '已取消', pending: '待处理', confirmed: '已入账', in_progress: '进行中', blocked: '受阻' })
+export function eventStateLabel(event: CalendarEvent) { return event.source === 'salary' && event.state === 'pending' ? tr('待确认') : stateLabels[event.state] || event.state }
 export function addDays(value: string, count: number) { const d = parseDate(value)!; d.setDate(d.getDate() + count); return dateValue(d) }
 export function viewDays(selected: string, view: CalendarView) {
   const d = parseDate(selected)!

@@ -1,5 +1,6 @@
 import { createApp, watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { installLanguage } from './webLanguage'
 import App from './App.vue'
 import './style.css'
 import './assistant.css'
@@ -24,6 +25,8 @@ import UiField from './components/ui/UiField.vue'
 import UiInput from './components/ui/UiInput.vue'
 import UiLoadState from './components/ui/UiLoadState.vue'
 import UiSelect from './components/ui/UiSelect.vue'
+const stopLanguage = await installLanguage()
+if (import.meta.hot) import.meta.hot.dispose(stopLanguage)
 const stopSystemTheme = watchSystemTheme(dark => { ui.systemDark = dark })
 if (import.meta.hot) import.meta.hot.dispose(stopSystemTheme)
 watch([() => ui.user?.user_id, () => ui.user?.theme_color, () => ui.user?.theme_mode, () => ui.themePreview, () => ui.systemDark], () => {

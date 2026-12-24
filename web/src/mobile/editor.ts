@@ -6,6 +6,7 @@ import { TextStyleKit } from '@tiptap/extension-text-style'
 import TextAlign from '@tiptap/extension-text-align'
 import { sanitizeArticle, clipboardArticle } from '../richArticle'
 import { assistantMarkdown } from '../assistantMarkdown'
+import { language, normalizeLanguage, tr } from '../i18n'
 import './style.css'
 
 declare global {
@@ -25,7 +26,7 @@ function changed() { if (editor) { last = editor.getHTML(); post({ type: 'change
 function paste(html: string) {
   if (!editor) return
   const result = clipboardArticle(html, sourceUrl)
-  if (result.images.length > 24) { errors.textContent = '每次最多插入 24 张图片'; return }
+  if (result.images.length > 24) { errors.textContent = tr('每次最多插入 24 张图片'); return }
   for (const image of result.images) pending.set(image.id, image.source)
   editor.chain().focus().insertContent(result.html).run()
   for (const image of result.images) post({ type: 'image', id: image.id, source: image.source })
@@ -42,15 +43,25 @@ function changeImage(id: string, data?: string) {
   })
   pending.delete(id); changed()
 }
+function labelButton(button: HTMLButtonElement, source: string) {
+  const label = tr(source)
+  button.dataset.label = source
+  button.textContent = label
+  button.title = label
+  button.setAttribute('aria-label', label)
+}
+function editorAttributes() {
+  return { role: 'textbox', 'aria-label': tr('文章正文'), 'aria-multiline': 'true', 'data-placeholder': tr('写下你的想法，或粘贴图文内容…') }
+}
 function action(label: string, apply: () => void) {
-  const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.title = label; button.setAttribute('aria-label',label)
+  const button = document.createElement('button'); button.type = 'button'; labelButton(button, label)
   button.addEventListener('mousedown',e=>e.preventDefault()); button.onclick = apply; toolbar.append(button)
 }
 function setup() {
   toolbar.replaceChildren(); content.replaceChildren(); errors.replaceChildren(); pending.clear()
   editor = new Editor({ element: content, content: '<p></p>',
     extensions: [StarterKit.configure({ link: { openOnClick: false, autolink: false, protocols: ['https','http','mailto'] } }), ArticleImage.configure({allowBase64:true}), TableKit, TextStyleKit, TextAlign.configure({types:['heading','paragraph']})],
-    editorProps: { attributes: { role:'textbox', 'aria-label':'文章正文', 'aria-multiline':'true', 'data-placeholder':'写下你的想法，或粘贴图文内容…' },
+    editorProps: { attributes: editorAttributes(),
       handlePaste: (_view,event) => { const html=event.clipboardData?.getData('text/html'); if(!html)return false; event.preventDefault(); paste(html); return true },
       transformPastedHTML: html => sanitizeArticle(html, true),
     }, onUpdate: changed,
@@ -71,17 +82,30 @@ function setup() {
   action('重做',()=>editor?.chain().focus().redo().run())
 }
 const controls = {
-  configure(value: {mode:string;body:string;dark:boolean;fontSize?:number;accent?:string;documentKey?:string;sourceUrl?:string;sources?:object[];disabled?:boolean}) {
+  configure(value: {mode:string;body:string;dark:boolean;language?:string;fontSize?:number;accent?:string;documentKey?:string;sourceUrl?:string;sources?:object[];disabled?:boolean}) {
+    const next = normalizeLanguage(value.language)
+    const languageChanged = document.documentElement.lang !== next
+    language.value = next
+    document.documentElement.lang = next
+    document.title = tr('TroveDeck 文档')
+    toolbar.setAttribute('aria-label', tr('排版工具'))
+    // Changing copy must not recreate the editor, its undo history or uploads.
+    if (languageChanged && editor) {
+      editor.setOptions({ editorProps: { ...editor.options.editorProps, attributes: editorAttributes() } })
+      for (const root of [toolbar, errors]) {
+        for (const button of root.querySelectorAll<HTMLButtonElement>('button[data-label]')) labelButton(button, button.dataset.label!)
+      }
+    }
     document.documentElement.dataset.mode=value.mode; document.documentElement.dataset.theme=value.dark?'dark':'light'; document.documentElement.style.fontSize=`${Math.max(16,Math.min(48,value.fontSize||16))}px`; if(/^#[0-9a-f]{6}$/i.test(value.accent||'')) document.documentElement.style.setProperty('--accent',value.accent!); sourceUrl=value.sourceUrl||''; content.style.whiteSpace=value.mode==='text'?'pre-wrap':''
     if(mode!==value.mode || documentKey!==(value.documentKey||'')) { initialized=false; documentKey=value.documentKey||''; editor?.destroy(); editor=undefined; last=''; mode=value.mode; if(mode==='edit')setup(); else {toolbar.replaceChildren();errors.replaceChildren()} }
     if(editor) {
-      editor.setEditable(!value.disabled)
+      if (editor.isEditable === !!value.disabled) editor.setEditable(!value.disabled, false)
       if(!initialized) {initialized=true;last=value.body;editor.commands.setContent(sanitizeArticle(value.body,true),{emitUpdate:false});pending.clear();editor.state.doc.descendants(node=>{if(node.type.name==='image' && node.attrs.pendingId){pending.set(node.attrs.pendingId,node.attrs.pendingSource);post({type:'image',id:node.attrs.pendingId,source:node.attrs.pendingSource})}});post({type:'changed',html:last,pending:pending.size})}
-    } else if(last!==value.body || sourceKey!==JSON.stringify(value.sources||[])) { last=value.body;sourceKey=JSON.stringify(value.sources||[]);if(mode==='text')content.textContent=value.body;else content.innerHTML=mode==='html'?sanitizeArticle(value.body):assistantMarkdown(value.body,value.sources||[]) }
+    } else if(languageChanged || last!==value.body || sourceKey!==JSON.stringify(value.sources||[])) { last=value.body;sourceKey=JSON.stringify(value.sources||[]);if(mode==='text')content.textContent=value.body;else content.innerHTML=mode==='html'?sanitizeArticle(value.body):assistantMarkdown(value.body,value.sources||[]) }
     if(!editor) {
       for(const table of content.querySelectorAll('table')) {
         if(table.parentElement?.className==='table-scroll')continue
-        const wrapper=document.createElement('div'); wrapper.className='table-scroll'; wrapper.tabIndex=0;wrapper.setAttribute('role','region');wrapper.setAttribute('aria-label','表格，可横向滚动');table.replaceWith(wrapper);wrapper.append(table)
+        const wrapper=document.createElement('div'); wrapper.className='table-scroll'; wrapper.tabIndex=0;wrapper.setAttribute('role','region');wrapper.setAttribute('aria-label',tr('表格，可横向滚动'));table.replaceWith(wrapper);wrapper.append(table)
       }
     }
     resize()
@@ -90,9 +114,9 @@ const controls = {
   imageResult(id:string, data:string, error:string) {
     if(!pending.has(id))return
     if(data) { changeImage(id,data); return }
-    const row=document.createElement('div');row.textContent=error||'图片归档失败，可重试或移除。'
-    const retry=document.createElement('button');retry.textContent='重试';retry.onclick=()=>{row.remove();post({type:'image',id,source:pending.get(id)})}
-    const remove=document.createElement('button');remove.textContent='移除图片';remove.onclick=()=>{changeImage(id);row.remove()}
+    const row=document.createElement('div');row.textContent=error||tr('图片归档失败，可重试或移除。')
+    const retry=document.createElement('button');labelButton(retry,'重试');retry.onclick=()=>{row.remove();post({type:'image',id,source:pending.get(id)})}
+    const remove=document.createElement('button');labelButton(remove,'移除图片');remove.onclick=()=>{changeImage(id);row.remove()}
     row.append(retry,remove);errors.append(row)
   },
   snapshot() { return JSON.stringify({ html: editor?.getHTML() || last, pending: pending.size }) },

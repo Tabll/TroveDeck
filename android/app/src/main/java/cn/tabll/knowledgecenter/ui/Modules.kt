@@ -68,17 +68,17 @@ fun TodosScreen(w: Workspace) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            WorkspaceHeading("我的清单", "显示 ${visible.size} 项 · 最多载入最近 100 条", "新建待办") {
+            WorkspaceHeading(tr("我的清单"), tr("显示 {0} 项 · 最多载入最近 100 条", visible.size), tr("新建待办")) {
                 creating = true
             }
         }
         item {
             val states = listOf("active", "done", "all")
-            LookSegments(listOf("待处理", "已完成", "全部"), states.indexOf(filter)) {
+            LookSegments(listOf(tr("待处理"), tr("已完成"), tr("全部")), states.indexOf(filter)) {
                 filter = states[it]
             }
             Spacer(Modifier.height(10.dp))
-            WorkspaceSearch(query, "筛选已加载的待办") { query = it }
+            WorkspaceSearch(query, tr("筛选已加载的待办")) { query = it }
         }
         items(visible, key = { it.id }) { item ->
             val colors = MaterialTheme.colorScheme
@@ -118,9 +118,9 @@ fun TodosScreen(w: Workspace) {
                             else -> Icons.Outlined.RadioButtonUnchecked
                         },
                         when {
-                            running -> "执行中：$title"
-                            closed -> "重新打开：$title"
-                            else -> "完成：$title"
+                            running -> tr("执行中：{0}", title)
+                            closed -> tr("重新打开：{0}", title)
+                            else -> tr("完成：{0}", title)
                         },
                         tint = if (done || running) colors.primary else colors.onSurfaceVariant,
                     )
@@ -155,17 +155,17 @@ fun TodosScreen(w: Workspace) {
                     val detailText =
                         listOf(
                                 when {
-                                    running -> "AI 执行中"
-                                    done -> "已完成"
-                                    closed -> "已取消"
-                                    item.str("assignee_type") == "ai" -> "交给 AI"
-                                    else -> "由我处理"
+                                    running -> tr("AI 执行中")
+                                    done -> tr("已完成")
+                                    closed -> tr("已取消")
+                                    item.str("assignee_type") == "ai" -> tr("交给 AI")
+                                    else -> tr("由我处理")
                                 },
-                                if (overdue) "已逾期 " + item.str("due_date")
+                                if (overdue) tr("已逾期 ") + item.str("due_date")
                                 else item.str("due_date"),
                                 when (item.int("priority")) {
-                                    3 -> "高优先级"
-                                    2 -> "重要"
+                                    3 -> tr("高优先级")
+                                    2 -> tr("重要")
                                     else -> ""
                                 },
                             )
@@ -185,8 +185,8 @@ fun TodosScreen(w: Workspace) {
         if (visible.isEmpty() && w.busy == 0)
             item {
                 EmptyState(
-                    if (query.isEmpty()) "当前清单没有待办" else "没有匹配的待办",
-                    "可以切换筛选范围或添加新待办。",
+                    if (query.isEmpty()) tr("当前清单没有待办") else tr("没有匹配的待办"),
+                    tr("可以切换筛选范围或添加新待办。"),
                     Icons.Outlined.Checklist,
                 )
             }
@@ -202,11 +202,16 @@ fun TodosScreen(w: Workspace) {
             if (title.isNotEmpty() || description.isNotEmpty()) discard = true else creating = false
         }
         if (discard)
-            ConfirmDialog("放弃未提交的待办？", "已输入的内容将丢失。", { discard = false }, { creating = false })
+            ConfirmDialog(
+                tr("放弃未提交的待办？"),
+                tr("已输入的内容将丢失。"),
+                { discard = false },
+                { creating = false },
+            )
         if (!discard)
             AlertDialog(
                 onDismissRequest = close,
-                title = { Text("新建待办") },
+                title = { Text(tr("新建待办")) },
                 text = {
                     Column(
                         Modifier.verticalScroll(rememberScrollState()),
@@ -215,17 +220,26 @@ fun TodosScreen(w: Workspace) {
                         OutlinedTextField(
                             title,
                             { title = it },
-                            label = { Text("待办标题") },
+                            label = { Text(tr("待办标题")) },
                             singleLine = true,
                         )
-                        OutlinedTextField(description, { description = it }, label = { Text("说明") })
-                        Choice("清单", list, w.lists.map { it.id to it.str("name") }, { list = it })
-                        DayField("截止日期（可选）", date) { date = it }
+                        OutlinedTextField(
+                            description,
+                            { description = it },
+                            label = { Text(tr("说明")) },
+                        )
+                        Choice(
+                            tr("清单"),
+                            list,
+                            w.lists.map { it.id to it.str("name") },
+                            { list = it },
+                        )
+                        DayField(tr("截止日期（可选）"), date) { date = it }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(ai, { ai = it })
-                            Text("分配给 AI")
+                            Text(tr("分配给 AI"))
                         }
-                        if (ai) Caption("由获准的运行中 MCP 客户端领取，不自动启动执行器。")
+                        if (ai) Caption(tr("由获准的运行中 MCP 客户端领取，不自动启动执行器。"))
                     }
                 },
                 confirmButton = {
@@ -249,10 +263,10 @@ fun TodosScreen(w: Workspace) {
                         },
                         enabled = title.isNotBlank() && list.isNotEmpty() && w.busy == 0,
                     ) {
-                        Text("创建")
+                        Text(tr("创建"))
                     }
                 },
-                dismissButton = { TextButton(onClick = close) { Text("取消") } },
+                dismissButton = { TextButton(onClick = close) { Text(tr("取消")) } },
             )
     }
     detail?.let { value ->
@@ -272,7 +286,7 @@ fun TodosScreen(w: Workspace) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text(tr("关闭")) } },
         )
     }
 }
@@ -313,10 +327,10 @@ fun DayField(label: String, value: String, onChange: (String) -> Unit) {
                         show = false
                     }
                 ) {
-                    Text("确定")
+                    Text(tr("确定"))
                 }
             },
-            dismissButton = { TextButton(onClick = { show = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { show = false }) { Text(tr("取消")) } },
         ) {
             DatePicker(state)
         }
@@ -333,7 +347,9 @@ fun FinanceScreen(w: Workspace) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            WorkspaceHeading("账户余额", "${w.accounts.size} 个账户 · 按原币种显示", "记一笔") { entry = true }
+            WorkspaceHeading(tr("账户余额"), tr("{0} 个账户 · 按原币种显示", w.accounts.size), tr("记一笔")) {
+                entry = true
+            }
         }
         items(w.accounts, key = { "account:" + it.id }) { account ->
             Panel {
@@ -366,7 +382,7 @@ fun FinanceScreen(w: Workspace) {
         }
         item {
             Spacer(Modifier.height(12.dp))
-            SectionLabel("最近交易 · 最多 100 条")
+            SectionLabel(tr("最近交易 · 最多 100 条"))
             HorizontalDivider()
         }
         items(w.transactions, key = { "transaction:" + it.id }) { row ->
@@ -374,9 +390,9 @@ fun FinanceScreen(w: Workspace) {
             val income = kind == "income"
             val status =
                 when (row.str("status")) {
-                    "posted" -> "已入账"
-                    "reversed" -> "已冲销"
-                    "draft" -> "草稿"
+                    "posted" -> tr("已入账")
+                    "reversed" -> tr("已冲销")
+                    "draft" -> tr("草稿")
                     else -> row.str("status")
                 }
             val amount = money(row.str("amount"))
@@ -419,7 +435,9 @@ fun FinanceScreen(w: Workspace) {
                     )
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(
-                            row.str("merchant").ifBlank { row.str("category") }.ifBlank { "账本记录" },
+                            row.str("merchant")
+                                .ifBlank { row.str("category") }
+                                .ifBlank { tr("账本记录") },
                             fontWeight = FontWeight.Medium,
                         )
                         Caption(
@@ -443,26 +461,28 @@ fun FinanceScreen(w: Workspace) {
             HorizontalDivider(Modifier.padding(start = 48.dp))
         }
         if (w.transactions.isEmpty() && w.busy == 0)
-            item { EmptyState("还没有交易", "记账只更新账本，不会实际划款。", Icons.Outlined.AccountBalanceWallet) }
+            item {
+                EmptyState(tr("还没有交易"), tr("记账只更新账本，不会实际划款。"), Icons.Outlined.AccountBalanceWallet)
+            }
     }
     if (entry) EntryDialog(w) { entry = false }
     detail?.let { value ->
         val tx = value.child("transaction").ifEmpty { value }
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text("交易详情") },
+            title = { Text(tr("交易详情")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("${tx.str("currency")} ${money(tx.str("amount"))}", fontSize = 26.sp)
                     Caption(tx.str("business_date"))
                     Text(tx.str("note"))
-                    SectionLabel("复式分录")
+                    SectionLabel(tr("复式分录"))
                     value.items("postings").forEach { row ->
                         Text("${row.str("account_name")}   ${row.str("amount")}", fontSize = 14.sp)
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text(tr("关闭")) } },
         )
     }
 }
@@ -473,7 +493,7 @@ private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
     var account by remember { mutableStateOf(w.accounts.firstOrNull()?.id.orEmpty()) }
     var kind by remember { mutableStateOf("expense") }
     var amount by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("日常") }
+    var category by remember { mutableStateOf(tr("日常")) }
     var merchant by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now(ZoneId.of(w.timezone)).toString()) }
     var confirm by remember { mutableStateOf(false) }
@@ -481,26 +501,32 @@ private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
     val close: () -> Unit = {
         if (amount.isNotEmpty() || merchant.isNotEmpty()) discard = true else dismiss()
     }
-    if (discard) ConfirmDialog("放弃未提交的账目？", "已输入的内容将丢失，尚未记入账本。", { discard = false }, dismiss)
+    if (discard)
+        ConfirmDialog(tr("放弃未提交的账目？"), tr("已输入的内容将丢失，尚未记入账本。"), { discard = false }, dismiss)
     if (!discard && !confirm)
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("记一笔") },
+            title = { Text(tr("记一笔")) },
             text = {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Choice("类型", kind, listOf("expense" to "支出", "income" to "收入"), { kind = it })
+                    Choice(
+                        tr("类型"),
+                        kind,
+                        listOf("expense" to tr("支出"), "income" to tr("收入")),
+                        { kind = it },
+                    )
                     OutlinedTextField(
                         amount,
                         { amount = it },
-                        label = { Text("金额") },
+                        label = { Text(tr("金额")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
                     Choice(
-                        "账本",
+                        tr("账本"),
                         book,
                         w.books.map { it.id to it.str("name") },
                         {
@@ -510,16 +536,16 @@ private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
                         },
                     )
                     Choice(
-                        "资金账户",
+                        tr("资金账户"),
                         account,
                         w.accounts
                             .filter { it.str("book_id") == book }
                             .map { it.id to it.str("name") },
                         { account = it },
                     )
-                    OutlinedTextField(category, { category = it }, label = { Text("类别") })
-                    OutlinedTextField(merchant, { merchant = it }, label = { Text("商家 / 来源") })
-                    DayField("业务日期", date) { date = it }
+                    OutlinedTextField(category, { category = it }, label = { Text(tr("类别")) })
+                    OutlinedTextField(merchant, { merchant = it }, label = { Text(tr("商家 / 来源")) })
+                    DayField(tr("业务日期"), date) { date = it }
                 }
             },
             confirmButton = {
@@ -531,15 +557,15 @@ private fun EntryDialog(w: Workspace, dismiss: () -> Unit) {
                             category.isNotBlank() &&
                             w.busy == 0,
                 ) {
-                    Text("记账")
+                    Text(tr("记账"))
                 }
             },
-            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("取消")) } },
         )
     if (confirm)
         ConfirmDialog(
-            "确认记入账本？",
-            "${if(kind=="expense")"支出" else "收入"} $amount，仅记录账本，不实际转账。",
+            tr("确认记入账本？"),
+            tr("{0} {1}，仅记录账本，不实际转账。", if (kind == "expense") tr("支出") else tr("收入"), amount),
             { confirm = false },
             {
                 confirm = false
@@ -602,7 +628,19 @@ fun CalendarScreen(w: Workspace) {
         item {
             WeekStrip(day, today) { selected = it }
             Spacer(Modifier.height(24.dp))
-            SectionLabel(if (day == today) "今日日程" else "${day.monthValue} 月 ${day.dayOfMonth} 日")
+            SectionLabel(
+                when {
+                    day == today -> tr("今日日程")
+                    LanguagePreference.current == InterfaceLanguage.English ->
+                        day.format(
+                            java.time.format.DateTimeFormatter.ofPattern(
+                                "MMM d",
+                                java.util.Locale.ENGLISH,
+                            )
+                        )
+                    else -> "${day.monthValue} 月 ${day.dayOfMonth} 日"
+                }
+            )
             HorizontalDivider()
         }
         when {
@@ -610,7 +648,7 @@ fun CalendarScreen(w: Workspace) {
                 item {
                     TextButton(onClick = { retry++ }) {
                         Icon(Icons.Outlined.Refresh, null)
-                        Text("重新加载这一天")
+                        Text(tr("重新加载这一天"))
                     }
                 }
             events == null ->
@@ -618,7 +656,13 @@ fun CalendarScreen(w: Workspace) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().testTag("calendar.loading"))
                 }
             events.isNullOrEmpty() ->
-                item { EmptyState("当天没有日程", "有日期的待办、交易和日程会显示在这里。", Icons.Outlined.CalendarMonth) }
+                item {
+                    EmptyState(
+                        tr("当天没有日程"),
+                        tr("有日期的待办、交易和日程会显示在这里。"),
+                        Icons.Outlined.CalendarMonth,
+                    )
+                }
             else ->
                 items(events.orEmpty()) { value ->
                     Row(
@@ -641,7 +685,7 @@ fun CalendarScreen(w: Workspace) {
                             Text(value.str("title"), fontWeight = FontWeight.SemiBold)
                             Caption(
                                 value.str("start_at").let {
-                                    if (it.isEmpty()) "全天" else timestamp(it, w.timezone)
+                                    if (it.isEmpty()) tr("全天") else timestamp(it, w.timezone)
                                 }
                             )
                             if (value.str("amount").isNotBlank())
@@ -670,7 +714,7 @@ fun VaultScreen(w: Workspace) {
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
             ->
             if (result.resultCode == Activity.RESULT_OK) w.reveal(target, ticket)
-            else authError = "设备验证已取消，未读取凭据正文。"
+            else authError = tr("设备验证已取消，未读取凭据正文。")
         }
     var prompt by remember { mutableStateOf<BiometricPrompt?>(null) }
     DisposableEffect(Unit) {
@@ -690,11 +734,13 @@ fun VaultScreen(w: Workspace) {
         authError = null
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         if (!keyguard.isDeviceSecure) {
-            authError = "请先为设备设置锁屏密码，再查看凭据。"
+            authError = tr("请先为设备设置锁屏密码，再查看凭据。")
             return
         }
         if (Build.VERSION.SDK_INT < 30) {
-            credential.launch(keyguard.createConfirmDeviceCredentialIntent("验证设备身份", "验证后读取所选凭据"))
+            credential.launch(
+                keyguard.createConfirmDeviceCredentialIntent(tr("验证设备身份"), tr("验证后读取所选凭据"))
+            )
             return
         }
         val allowed =
@@ -712,15 +758,15 @@ fun VaultScreen(w: Workspace) {
                         }
 
                         override fun onAuthenticationError(code: Int, message: CharSequence) {
-                            authError = "设备验证未完成，未读取凭据正文。"
+                            authError = tr("设备验证未完成，未读取凭据正文。")
                         }
                     },
                 )
                 .also {
                     it.authenticate(
                         BiometricPrompt.PromptInfo.Builder()
-                            .setTitle("验证设备身份")
-                            .setSubtitle("查看 ${item.str("name")}")
+                            .setTitle(tr("验证设备身份"))
+                            .setSubtitle(tr("查看 {0}", item.str("name")))
                             .setAllowedAuthenticators(allowed)
                             .build()
                     )
@@ -739,8 +785,8 @@ fun VaultScreen(w: Workspace) {
                 ) {
                     RecordSymbol(Icons.Outlined.Shield)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("设备验证保护", fontWeight = FontWeight.SemiBold)
-                        Caption("验证后才读取凭据。切到后台或查看 45 秒后自动隐藏。")
+                        Text(tr("设备验证保护"), fontWeight = FontWeight.SemiBold)
+                        Caption(tr("验证后才读取凭据。切到后台或查看 45 秒后自动隐藏。"))
                     }
                 }
             }
@@ -748,14 +794,14 @@ fun VaultScreen(w: Workspace) {
         item {
             OutlinedButton(onClick = { newSecret = true }) {
                 Icon(Icons.Outlined.Add, null)
-                Text("添加凭据")
+                Text(tr("添加凭据"))
             }
             authError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 TextButton(
                     onClick = { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
                 ) {
-                    Text("打开设备安全设置")
+                    Text(tr("打开设备安全设置"))
                 }
             }
         }
@@ -777,7 +823,7 @@ fun VaultScreen(w: Workspace) {
                         Text(value.str("name"), fontWeight = FontWeight.Medium)
                         Caption(value.str("category"))
                     }
-                    Icon(Icons.Outlined.Fingerprint, "验证后查看")
+                    Icon(Icons.Outlined.Fingerprint, tr("验证后查看"))
                 }
             }
         }
@@ -790,12 +836,14 @@ fun VaultScreen(w: Workspace) {
             title = { Text(value.str("name")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Caption("用户名")
+                    Caption(tr("用户名"))
                     Text(value.str("username"))
-                    SectionLabel("密码")
+                    SectionLabel(tr("密码"))
                     Text(if (show) value.str("password") else "••••••••••••", fontSize = 17.sp)
                     Row {
-                        TextButton(onClick = { show = !show }) { Text(if (show) "隐藏" else "显示") }
+                        TextButton(onClick = { show = !show }) {
+                            Text(if (show) tr("隐藏") else tr("显示"))
+                        }
                         TextButton(
                             onClick = {
                                 val manager = context.getSystemService(ClipboardManager::class.java)
@@ -821,20 +869,20 @@ fun VaultScreen(w: Workspace) {
                                 }
                             }
                         ) {
-                            Text("复制 30 秒")
+                            Text(tr("复制 30 秒"))
                         }
                     }
                     if (value.str("url").isNotEmpty()) {
-                        Caption("地址")
+                        Caption(tr("地址"))
                         Text(value.str("url"))
                     }
                     if (value.str("notes").isNotEmpty()) {
-                        SectionLabel("备注")
+                        SectionLabel(tr("备注"))
                         Text(value.str("notes"))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { w.revealed = null }) { Text("完成") } },
+            confirmButton = { TextButton(onClick = { w.revealed = null }) { Text(tr("完成")) } },
         )
     }
     if (newSecret) SecretEditor(w) { newSecret = false }
@@ -848,21 +896,21 @@ private fun SecretEditor(w: Workspace, dismiss: () -> Unit) {
     var url by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("添加凭据") },
+        title = { Text(tr("添加凭据")) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { Text("名称") })
-                OutlinedTextField(username, { username = it }, label = { Text("用户名") })
+                OutlinedTextField(name, { name = it }, label = { Text(tr("名称")) })
+                OutlinedTextField(username, { username = it }, label = { Text(tr("用户名")) })
                 OutlinedTextField(
                     password,
                     { password = it },
-                    label = { Text("密码") },
+                    label = { Text(tr("密码")) },
                     visualTransformation = PasswordVisualTransformation(),
                 )
-                OutlinedTextField(url, { url = it }, label = { Text("地址") })
+                OutlinedTextField(url, { url = it }, label = { Text(tr("地址")) })
             }
         },
         confirmButton = {
@@ -885,10 +933,10 @@ private fun SecretEditor(w: Workspace, dismiss: () -> Unit) {
                 },
                 enabled = name.isNotBlank() && w.busy == 0,
             ) {
-                Text("保存")
+                Text(tr("保存"))
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(tr("取消")) } },
     )
 }
 
@@ -931,12 +979,12 @@ private fun RecoveryPanel(w: Workspace) {
             else data?.fill(0)
         }
     Panel {
-        Text("保存保险库恢复材料", fontWeight = FontWeight.SemiBold)
-        Caption("恢复文件可解密保险库，请下载到你自己保管的位置。")
+        Text(tr("保存保险库恢复材料"), fontWeight = FontWeight.SemiBold)
+        Caption(tr("恢复文件可解密保险库，请下载到你自己保管的位置。"))
         OutlinedTextField(
             password,
             { password = it },
-            label = { Text("当前登录密码") },
+            label = { Text(tr("当前登录密码")) },
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -958,7 +1006,7 @@ private fun RecoveryPanel(w: Workspace) {
             },
             enabled = password.isNotBlank() && w.busy == 0,
         ) {
-            Text("下载恢复文件")
+            Text(tr("下载恢复文件"))
         }
         if (exported)
             Button(
@@ -974,7 +1022,7 @@ private fun RecoveryPanel(w: Workspace) {
                 },
                 enabled = w.busy == 0,
             ) {
-                Text("我已独立保存恢复材料")
+                Text(tr("我已独立保存恢复材料"))
             }
     }
 }
@@ -1001,11 +1049,33 @@ fun SettingsScreen(w: Workspace) {
         }
         item {
             Panel {
-                SectionLabel("外观")
+                SectionLabel(tr("界面语言"))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    InterfaceLanguage.entries.forEachIndexed { index, language ->
+                        SegmentedButton(
+                            selected = LanguagePreference.current == language,
+                            onClick = { LanguagePreference.select(context, language) },
+                            modifier = Modifier.testTag("settings.language." + language.tag),
+                            shape =
+                                SegmentedButtonDefaults.itemShape(
+                                    index,
+                                    InterfaceLanguage.entries.size,
+                                ),
+                        ) {
+                            Text(language.nativeName)
+                        }
+                    }
+                }
+                Caption(tr("语言仅保存在此设备上。"))
+            }
+        }
+        item {
+            Panel {
+                SectionLabel(tr("外观"))
                 Choice(
-                    "外观模式",
+                    tr("外观模式"),
                     w.user?.str("theme_mode") ?: "system",
-                    listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统"),
+                    listOf("light" to tr("浅色"), "dark" to tr("深色"), "system" to tr("跟随系统")),
                     {
                         w.appearance(w.user?.str("theme_color").orEmpty().ifBlank { "#2d624c" }, it)
                     },
@@ -1014,7 +1084,7 @@ fun SettingsScreen(w: Workspace) {
                 OutlinedTextField(
                     color,
                     { color = it },
-                    label = { Text("主题色 · #RRGGBB") },
+                    label = { Text(tr("主题色 · #RRGGBB")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1022,36 +1092,36 @@ fun SettingsScreen(w: Workspace) {
                     onClick = { w.appearance(color, w.user?.str("theme_mode") ?: "system") },
                     enabled = w.busy == 0 && color.matches(Regex("#[0-9a-fA-F]{6}")),
                 ) {
-                    Text("保存主题色")
+                    Text(tr("保存主题色"))
                 }
-                Caption("设置按账户保存，与网页共用。")
+                Caption(tr("设置按账户保存，与网页共用。"))
             }
         }
         item {
             Panel {
-                SectionLabel("账户与服务")
-                TextButton(onClick = { w.page = "会员与用量" }) { Text("会员与用量") }
+                SectionLabel(tr("账户与服务"))
+                TextButton(onClick = { w.page = "membership" }) { Text(tr("会员与用量")) }
                 TextButton(onClick = { openBrowser(context, w.api.server + "/app/") }) {
-                    Text("打开完整网页工作台")
+                    Text(tr("打开完整网页工作台"))
                 }
                 if (w.user?.bool("admin") == true)
                     TextButton(onClick = { openBrowser(context, w.api.server + "/app/admin") }) {
-                        Text("打开网页管理后台")
+                        Text(tr("打开网页管理后台"))
                     }
-                Caption("模型、检索、存储和语音连接由管理员统一管理。网页使用独立登录会话。")
+                Caption(tr("模型、检索、存储和语音连接由管理员统一管理。网页使用独立登录会话。"))
             }
         }
         item {
             OutlinedButton(onClick = { logout = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("退出登录")
+                Text(tr("退出登录"))
             }
             Spacer(Modifier.height(20.dp))
         }
     }
     if (logout)
         ConfirmDialog(
-            "退出当前账户？",
-            "本机保存的会话与临时内容会清除。已同步的文档草稿保留在服务器。",
+            tr("退出当前账户？"),
+            tr("本机保存的会话与临时内容会清除。已同步的文档草稿保留在服务器。"),
             { logout = false },
             {
                 logout = false
@@ -1075,7 +1145,7 @@ fun MembershipScreen(w: Workspace) {
     fun quota(key: String, bytes: Boolean = false): String =
         when (val limit = limits[key]) {
             null -> "—"
-            JsonNull -> "不限"
+            JsonNull -> tr("不限")
             else -> if (bytes) "%.1f MiB".format(limits.long(key) / 1048576.0) else limit.toString()
         }
     LazyColumn(
@@ -1086,43 +1156,49 @@ fun MembershipScreen(w: Workspace) {
         item {
             Panel {
                 Text(
-                    ent.child("plan").str("name").ifBlank { "当前套餐" },
+                    when {
+                        ent.str("kind") == "free" && ent.child("plan").str("name") == "免费套餐" ->
+                            tr("免费套餐")
+                        ent.str("kind") == "legacy" && ent.child("plan").str("name") == "历史账户" ->
+                            tr("历史账户权益")
+                        else -> ent.child("plan").str("name").ifBlank { tr("当前套餐") }
+                    },
                     fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
                 Caption(
-                    "有效期：" +
-                        if (ent.str("expires_at").isBlank()) "长期有效"
+                    tr("有效期：") +
+                        if (ent.str("expires_at").isBlank()) tr("长期有效")
                         else timestamp(ent.str("expires_at"), w.timezone)
                 )
                 Caption(
-                    "当前周期：" +
+                    tr("当前周期：") +
                         timestamp(ent.str("period_start"), w.timezone) +
-                        " 至 " +
+                        tr(" 至 ") +
                         timestamp(ent.str("period_end"), w.timezone)
                 )
-                Caption("额度每 ${limits.int("cycle_days")} 天重置，服务端实时核对。")
+                Caption(tr("额度每 {0} 天重置，服务端实时核对。", limits.int("cycle_days")))
             }
         }
         item {
             Panel {
-                SectionLabel("本周期用量")
+                SectionLabel(tr("本周期用量"))
                 val rows =
                     listOf(
                         "Token" to
                             "${value.child("tokens").long("used")} / ${quota("token_limit")}",
-                        "语音识别（秒）" to
+                        tr("语音识别（秒）") to
                             "${value.child("speech").long("used")} / ${quota("asr_seconds_limit")}",
-                        "网页搜索（次）" to
+                        tr("网页搜索（次）") to
                             "${value.child("web").child("search").long("used")} / ${quota("web_search_limit")}",
-                        "网页抓取（次）" to
+                        tr("网页抓取（次）") to
                             "${value.child("web").child("fetch").long("used")} / ${quota("web_fetch_limit")}",
-                        "文档空间" to
+                        tr("文档空间") to
                             ("%.1f MiB".format(value.child("storage").long("bytes") / 1048576.0) +
                                 " / " +
                                 quota("storage_bytes", true)),
-                        "助手附件" to
+                        tr("助手附件") to
                             ("%.1f MiB"
                                 .format(value.child("attachments").long("bytes") / 1048576.0) +
                                 " / " +
@@ -1134,15 +1210,15 @@ fun MembershipScreen(w: Workspace) {
                         Text(used, fontSize = 13.sp)
                     }
                 }
-                Caption("用量包含已结算与仍在预占的部分，避免重复消费额度。")
+                Caption(tr("用量包含已结算与仍在预占的部分，避免重复消费额度。"))
             }
         }
         item {
             Panel {
-                SectionLabel("空间权益")
-                Caption("资料库：${quota("library_limit")} 个 · 文档：${quota("document_limit")} 份")
-                Caption("单文件上限：${quota("file_bytes",true)}")
-                Caption("长期记忆：${quota("memory_limit")} 条")
+                SectionLabel(tr("空间权益"))
+                Caption(tr("资料库：{0} 个 · 文档：{1} 份", quota("library_limit"), quota("document_limit")))
+                Caption(tr("单文件上限：{0}", quota("file_bytes", true)))
+                Caption(tr("长期记忆：{0} 条", quota("memory_limit")))
             }
         }
     }

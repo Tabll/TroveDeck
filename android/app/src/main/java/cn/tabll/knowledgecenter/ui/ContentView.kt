@@ -34,25 +34,25 @@ fun boundedImage(context: android.content.Context, uri: Uri): ByteArray {
             while (true) {
                 val count = stream.read(chunk)
                 if (count < 0) break
-                require(output.size() + count <= 20 * 1024 * 1024) { "图片原文件最大 20 MiB" }
+                require(output.size() + count <= 20 * 1024 * 1024) { tr("图片原文件最大 20 MiB") }
                 output.write(chunk, 0, count)
             }
             output.toByteArray()
-        } ?: error("无法读取图片")
+        } ?: error(tr("无法读取图片"))
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "无法解码图片" }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { tr("无法解码图片") }
     val options =
         BitmapFactory.Options().apply {
             var size = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / size > 1536) size *= 2
             inSampleSize = size
         }
-    val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size, options) ?: error("无法读取图片")
+    val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size, options) ?: error(tr("无法读取图片"))
     return ByteArrayOutputStream().use { output ->
         try {
             bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, output)
-            require(output.size() <= 5 * 1024 * 1024) { "处理后的图片超过 5 MiB" }
+            require(output.size() <= 5 * 1024 * 1024) { tr("处理后的图片超过 5 MiB") }
             output.toByteArray()
         } finally {
             bitmap.recycle()
@@ -79,6 +79,7 @@ fun ContentView(
     onLink: (String, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
+    val language = LanguagePreference.current.tag
     val fontSize = 16 * LocalDensity.current.fontScale
     val accent = "#%06X".format(MaterialTheme.colorScheme.primary.toArgb() and 0xFFFFFF)
     var height by remember { mutableIntStateOf(80) }
@@ -168,7 +169,7 @@ fun ContentView(
                         }
                     }
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                    w.error = "请更新 Android System WebView 以安全使用编辑器"
+                    w.error = tr("请更新 Android System WebView 以安全使用编辑器")
                     return@apply
                 }
                 WebViewCompat.addWebMessageListener(
@@ -212,7 +213,7 @@ fun ContentView(
                                                 )
                                                 .str("data_url")
                                     } catch (e: Exception) {
-                                        error = e.message ?: "图片归档失败"
+                                        error = e.message ?: tr("图片归档失败")
                                     }
                                     if (account == w.api.scope && token == w.documents.editorKey)
                                         view?.evaluateJavascript(
@@ -251,7 +252,7 @@ fun ContentView(
                 }
             if (ready)
                 web.evaluateJavascript(
-                    "window.kc.configure(${obj("documentKey" to if (mode == "edit") token else "read","mode" to mode,"body" to body,"dark" to dark,"fontSize" to fontSize,"accent" to accent,"sources" to sources,"disabled" to disabled,"sourceUrl" to w.documents.editor?.str("source_url"))})",
+                    "window.kc.configure(${obj("language" to language,"documentKey" to if (mode == "edit") token else "read","mode" to mode,"body" to body,"dark" to dark,"fontSize" to fontSize,"accent" to accent,"sources" to sources,"disabled" to disabled,"sourceUrl" to w.documents.editor?.str("source_url"))})",
                     null,
                 )
         },

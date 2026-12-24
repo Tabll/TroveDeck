@@ -23,6 +23,7 @@ android {
         }
         release { isMinifyEnabled = false }
     }
+    sourceSets.getByName("main").assets.srcDir("../../web/src/locales/shared")
     buildFeatures {
         compose = true
         buildConfig = true
@@ -44,6 +45,9 @@ val bundleEditor by
         inputs.dir("../../web/src/mobile")
         inputs.files(
             "../../web/src/richArticle.ts",
+            "../../web/src/assistantResults.ts",
+            "../../web/src/i18n.ts",
+            "../../web/src/locales/shared/interface.en.json",
             "../../web/src/assistantMarkdown.ts",
             "../../web/android-editor.config.ts",
             "../../web/package-lock.json",

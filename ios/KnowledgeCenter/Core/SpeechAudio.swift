@@ -19,7 +19,7 @@ final class SpeechPCMConverter: @unchecked Sendable {
               let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: format, to: target),
               let buffer = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 4096) else {
-            throw ClientError.message("无法转换此音频格式，请选择 WAV、M4A 或 MP3 音频。")
+            throw ClientError.message(tr("无法转换此音频格式，请选择 WAV、M4A 或 MP3 音频。"))
         }
         self.converter = converter; output = buffer; maximumFrames = maximumSeconds * 16_000
         converter.downmix = true
@@ -32,7 +32,7 @@ final class SpeechPCMConverter: @unchecked Sendable {
         lock.withLock {
             guard !sealed, failure == nil, pcm.count / 2 < maximumFrames else { return }
             guard buffer.format == converter.inputFormat, buffer.frameLength <= 65_536 else {
-                failure = "录音格式发生变化，请重新录制。"; return
+                failure = tr("录音格式发生变化，请重新录制。"); return
             }
             convert(buffer)
         }
@@ -48,7 +48,7 @@ final class SpeechPCMConverter: @unchecked Sendable {
                 state.pointee = input == nil ? .endOfStream : .noDataNow
                 return nil
             }
-            if status == .error || error != nil { failure = "音频转换失败，请重新录制或选择其他文件。"; return }
+            if status == .error || error != nil { failure = tr("音频转换失败，请重新录制或选择其他文件。"); return }
             if let samples = output.floatChannelData?[0] {
                 let count = min(Int(output.frameLength), maximumFrames - pcm.count / 2)
                 for index in 0..<count {
@@ -59,7 +59,7 @@ final class SpeechPCMConverter: @unchecked Sendable {
             }
             if status == .inputRanDry || status == .endOfStream || output.frameLength == 0 { return }
         }
-        failure = "音频转换没有正常结束，请更换文件。"
+        failure = tr("音频转换没有正常结束，请更换文件。")
     }
     func finish() throws -> SpeechClip {
         try lock.withLock {
@@ -79,25 +79,25 @@ enum SpeechAudioFile {
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
     static func decode(_ url: URL, maximumSeconds: Int) throws -> SpeechClip {
-        guard url.isFileURL else { throw ClientError.message("请选择本地音频文件。") }
+        guard url.isFileURL else { throw ClientError.message(tr("请选择本地音频文件。")) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values.isRegularFile == true, let size = values.fileSize, (1...SpeechClip.maximumFileBytes).contains(size) else {
-            throw ClientError.message("请选择不超过 8 MiB 的音频文件。")
+            throw ClientError.message(tr("请选择不超过 8 MiB 的音频文件。"))
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let seconds = Double(file.length) / file.processingFormat.sampleRate
         guard seconds.isFinite, seconds > 0, seconds <= Double(maximumSeconds) + 0.0001 else {
-            throw ClientError.message("音频超过 \(maximumSeconds) 秒或无法读取时长，请先裁剪后再选择。")
+            throw ClientError.message(tr("音频超过 {0} 秒或无法读取时长，请先裁剪后再选择。", maximumSeconds))
         }
         let converter = try SpeechPCMConverter(format: file.processingFormat, maximumSeconds: maximumSeconds)
         defer { converter.cancel() }
-        guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) else { throw ClientError.message("无法读取音频。") }
+        guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) else { throw ClientError.message(tr("无法读取音频。")) }
         while file.framePosition < file.length {
             try Task.checkCancellation()
             try file.read(into: input, frameCount: 4096)
-            guard input.frameLength > 0 else { throw ClientError.message("音频内容不完整，请选择其他文件。") }
+            guard input.frameLength > 0 else { throw ClientError.message(tr("音频内容不完整，请选择其他文件。")) }
             converter.append(input)
             if let error = converter.snapshot.error { throw ClientError.message(error) }
         }
@@ -131,11 +131,11 @@ import UIKit
         let token = UUID(), previous = pending
         let operation = Task {
             await previous?.value
-            guard owner == nil else { throw ClientError.message("另一个语音面板正在使用音频设备，请先停止录音或试听。") }
+            guard owner == nil else { throw ClientError.message(tr("另一个语音面板正在使用音频设备，请先停止录音或试听。")) }
             let session = AVAudioSession.sharedInstance()
             if recording { try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP]) }
             else { try session.setCategory(.playback, mode: .default) }
-            guard try await session.activate(options: []) else { throw ClientError.message("音频设备暂不可用。") }
+            guard try await session.activate(options: []) else { throw ClientError.message(tr("音频设备暂不可用。")) }
             owner = token
         }
         pending = Task { _ = try? await operation.value }
@@ -174,14 +174,14 @@ import UIKit
         let allowed = await AVAudioApplication.requestRecordPermission()
         guard intent.matches(ticket) else { return }
         guard intent.accept(ticket, allowed: allowed, active: UIApplication.shared.applicationState == .active && !Task.isCancelled) else {
-            if phase == .permission { phase = .idle; error = allowed ? "录音已取消，请回到前台后重试。" : "麦克风权限未开启，可在系统设置中允许，或选择音频文件。" }
+            if phase == .permission { phase = .idle; error = allowed ? tr("录音已取消，请回到前台后重试。") : tr("麦克风权限未开启，可在系统设置中允许，或选择音频文件。") }
             return
         }
         do {
             let lease = try await SpeechAudioSession.shared.acquire(recording: true)
             guard intent.matches(ticket), UIApplication.shared.applicationState == .active, !Task.isCancelled else {
                 SpeechAudioSession.shared.release(lease)
-                if intent.matches(ticket) { intent.cancel(); phase = .idle; error = "录音已取消，请回到前台后重试。" }
+                if intent.matches(ticket) { intent.cancel(); phase = .idle; error = tr("录音已取消，请回到前台后重试。") }
                 return
             }
             audioLease = lease
@@ -205,7 +205,7 @@ import UIKit
                     }
                 }
             }
-        } catch { if intent.matches(ticket) { cancel(); self.error = "无法开始录音，请检查麦克风是否可用。" } }
+        } catch { if intent.matches(ticket) { cancel(); self.error = tr("无法开始录音，请检查麦克风是否可用。") } }
     }
     // Construct outside MainActor: the audio thread must never inherit UI actor isolation.
     nonisolated private static func tap(into accumulator: SpeechPCMConverter) -> AVAudioNodeTapBlock {
@@ -246,7 +246,7 @@ import UIKit
             audioLease = lease
             let player = try AVAudioPlayer(data: clip.wav)
             self.player = player
-            guard player.play() else { throw ClientError.message("无法试听音频。") }
+            guard player.play() else { throw ClientError.message(tr("无法试听音频。")) }
             playing = true
             clock = Task { [weak self] in
                 while !Task.isCancelled {

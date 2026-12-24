@@ -10,6 +10,50 @@ final class KnowledgeCenterUITests: XCTestCase {
         add(shot)
     }
 
+    func testBilingualWorkspaceAndLogin() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "-trove.interface.language", "zh-CN"]
+        app.launch()
+        let settings = app.buttons["设置与个人资料"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let picker = app.buttons["settings.language"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        picker.tap()
+        app.buttons["English"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Subscription and billing"].waitForExistence(timeout: 6))
+        capture(app, "language-settings-en")
+
+        app.launchArguments = ["--demo"]
+        app.launch()
+        let profile = app.buttons["Settings and profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        capture(app, "language-home-en")
+        app.buttons["home.assistant"].tap()
+        XCTAssertTrue(app.buttons["Plan my day"].waitForExistence(timeout: 6))
+        capture(app, "language-assistant-en")
+        app.buttons["Plan my day"].tap()
+        let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
+        XCTAssertTrue((prompt.value as? String)?.contains("priority") == true)
+
+        app.launch()
+        XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        profile.tap()
+        let leave = app.buttons["Leave demo"]
+        for _ in 0..<4 where !leave.isHittable { app.swipeUp() }
+        leave.tap()
+        app.buttons["Leave"].firstMatch.tap()
+        let toggle = app.buttons["login.language"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        capture(app, "language-login-en")
+        let username = app.textFields["login.username"]
+        username.tap()
+        username.typeText("TroveDraft")
+        toggle.tap()
+        XCTAssertTrue(app.buttons["体验演示工作台"].waitForExistence(timeout: 4))
+        XCTAssertEqual(username.value as? String, "TroveDraft")
+    }
+
     func testMotionPreviewKeepsDraftAndNeverSends() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--demo", "--screen", "assistant"]
@@ -120,8 +164,15 @@ final class KnowledgeCenterUITests: XCTestCase {
         app.buttons["assistant.send"].tap()
         let heading = app.staticTexts["本轮详情"].firstMatch
         let trace = app.buttons["assistant.trace"].firstMatch
-        XCTAssertTrue(trace.waitForExistence(timeout: 10))
-        if !heading.exists { trace.tap() }
+        // The demo streams an answer and follows the bottom edge. Wait for the
+        // final row before locating the trace so it cannot move under the tap.
+        XCTAssertTrue(app.buttons["复制回复"].waitForExistence(timeout: 15))
+        if !heading.exists {
+            let transcript = app.scrollViews["assistant.transcript"].firstMatch
+            for _ in 0..<4 where !trace.isHittable { transcript.swipeDown() }
+            XCTAssertTrue(trace.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            trace.tap()
+        }
         XCTAssertTrue(heading.waitForExistence(timeout: 6))
         let search = app.buttons.containing(.staticText, identifier: "搜索知识库").firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8))
@@ -235,7 +286,9 @@ final class KnowledgeCenterUITests: XCTestCase {
         let app = XCUIApplication(); app.launchArguments = ["--demo", "--screen", "assistant"]; app.launch()
         let prompt = app.descendants(matching: .any).matching(identifier: "assistant.prompt").firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout: 20)); prompt.tap(); prompt.typeText("Existing draft")
-        app.buttons["assistant.speech"].tap()
+        let speech = app.buttons["assistant.speech"]
+        XCTAssertTrue(speech.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        speech.tap()
         XCTAssertTrue(app.buttons["speech.demo"].waitForExistence(timeout: 10)); app.buttons["speech.demo"].tap()
         XCTAssertTrue(app.buttons["speech.recognize"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textViews["speech.transcript"].exists)

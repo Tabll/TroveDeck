@@ -174,7 +174,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                         },
                                         enabled = w.busy == 0,
                                     ) {
-                                        Text("查看更早的消息")
+                                        Text(tr("查看更早的消息"))
                                     }
                                 }
                             items(a.runs, key = { it.id }) { run ->
@@ -212,7 +212,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                         ) {
                             Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("回到最新")
+                            Text(tr("回到最新"))
                         }
                     }
                     if (!compactInput)
@@ -227,7 +227,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 TextButton(onClick = { a.active?.let { a.resume(it.id) } }) {
-                                    Text("继续接收")
+                                    Text(tr("继续接收"))
                                 }
                             }
                         }
@@ -251,7 +251,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                             Icon(
                                 if (a.active != null) Icons.Outlined.Stop
                                 else Icons.Outlined.ArrowUpward,
-                                if (a.active != null) "停止生成" else "发送消息",
+                                if (a.active != null) tr("停止生成") else tr("发送消息"),
                             )
                         }
                     }
@@ -260,7 +260,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                             if (fieldFocused) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.outlineVariant,
                             tween(if (look.reduced) 0 else 170),
-                            label = "输入框焦点",
+                            label = "composerFocus",
                         )
                     Surface(
                         Modifier.fillMaxWidth()
@@ -294,7 +294,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                             ) {
                                                 Icon(
                                                     Icons.Outlined.Close,
-                                                    "移除图片",
+                                                    tr("移除图片"),
                                                     Modifier.size(16.dp),
                                                 )
                                             }
@@ -309,7 +309,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                             ) {
                                 if (compactInput && a.images.isNotEmpty()) {
                                     TextButton(onClick = { focus.clearFocus() }) {
-                                        Text("${a.images.size} 张图片")
+                                        Text(tr("{0} 张图片", a.images.size))
                                     }
                                 }
                                 TextField(
@@ -318,7 +318,8 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                     onValueChange = { a.draft = it },
                                     placeholder = {
                                         Text(
-                                            if (a.models.isEmpty()) "等待管理员配置模型" else "发消息给 Trove…",
+                                            if (a.models.isEmpty()) tr("等待管理员配置模型")
+                                            else tr("发消息给 Trove…"),
                                             fontSize = 15.sp,
                                         )
                                     },
@@ -368,7 +369,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                                 !a.sending &&
                                                 a.active == null,
                                     ) {
-                                        Icon(Icons.Outlined.AddPhotoAlternate, "添加图片")
+                                        Icon(Icons.Outlined.AddPhotoAlternate, tr("添加图片"))
                                     }
                                     IconButton(
                                         onClick = {
@@ -376,7 +377,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                             changeOptions(true)
                                         }
                                     ) {
-                                        Icon(Icons.Outlined.Tune, "模型与工具设置")
+                                        Icon(Icons.Outlined.Tune, tr("模型与工具设置"))
                                     }
                                     IconButton(
                                         onClick = {
@@ -385,7 +386,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                         },
                                         modifier =
                                             Modifier.testTag("assistant.motion").semantics {
-                                                contentDescription = "选择思考动效"
+                                                contentDescription = tr("选择思考动效")
                                             },
                                     ) {
                                         MotionMark(size = 21.dp)
@@ -398,13 +399,13 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                                         },
                                         enabled = !a.sending && a.active == null,
                                     ) {
-                                        Icon(Icons.Outlined.Mic, "语音输入")
+                                        Icon(Icons.Outlined.Mic, tr("语音输入"))
                                     }
                                     submit()
                                 }
                             if (characters >= 14000 && !compactInput)
                                 Text(
-                                    "$characters / 16000 字符",
+                                    tr("{0} / 16000 字符", characters),
                                     style = MaterialTheme.typography.labelSmall,
                                     color =
                                         if (characters > 16000) MaterialTheme.colorScheme.error
@@ -444,7 +445,7 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
                 onClick = { showInspector = false },
                 modifier = Modifier.testTag("inspector.done").fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("完成")
+                Text(tr("完成"))
             }
         }
     }
@@ -452,14 +453,14 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
     source?.let { value ->
         AlertDialog(
             onDismissRequest = { source = null },
-            title = { Text(value.str("title").ifBlank { "引用来源" }) },
+            title = { Text(value.str("title").ifBlank { tr("引用来源") }) },
             text = {
                 Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
-                    Caption("实际引用的资料版本")
-                    Text(value.str("text").ifBlank { "来源内容暂不可用" }, fontSize = 14.sp)
+                    Caption(tr("实际引用的资料版本"))
+                    Text(value.str("text").ifBlank { tr("来源内容暂不可用") }, fontSize = 14.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { source = null }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { source = null }) { Text(tr("关闭")) } },
         )
     }
 }
@@ -479,15 +480,15 @@ private fun Welcome(w: Workspace, modifier: Modifier, choose: (String) -> Unit) 
         ) {
             MotionMark(size = 30.dp)
             Text("Trove", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            if (w.synthetic) Caption("合成预览")
+            if (w.synthetic) Caption(tr("合成预览"))
         }
         Spacer(Modifier.height(20.dp))
-        Text("今天想处理什么？", fontSize = 27.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold)
+        Text(tr("今天想处理什么？"), fontSize = 27.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(20.dp))
         listOf(
-                Triple(Icons.Outlined.Description, "整理最近的设计笔记", "帮我整理最近的设计笔记，提炼要点和下一步行动。"),
-                Triple(Icons.Outlined.Checklist, "安排今天的待办", "请查看我的待办，按优先级安排今天的计划。"),
-                Triple(Icons.Outlined.BarChart, "回顾本月收支", "按账本和币种分别总结本月收支，列出值得注意的变化。"),
+                Triple(Icons.Outlined.Description, tr("整理最近的设计笔记"), tr("帮我整理最近的设计笔记，提炼要点和下一步行动。")),
+                Triple(Icons.Outlined.Checklist, tr("安排今天的待办"), tr("请查看我的待办，按优先级安排今天的计划。")),
+                Triple(Icons.Outlined.BarChart, tr("回顾本月收支"), tr("按账本和币种分别总结本月收支，列出值得注意的变化。")),
             )
             .forEachIndexed { index, (icon, title, prompt) ->
                 if (index > 0) HorizontalDivider()
@@ -514,7 +515,7 @@ private fun Welcome(w: Workspace, modifier: Modifier, choose: (String) -> Unit) 
                     )
                 }
             }
-        if (w.assistant.models.isEmpty() && w.busy == 0) Caption("管理员配置模型后即可开始对话。")
+        if (w.assistant.models.isEmpty() && w.busy == 0) Caption(tr("管理员配置模型后即可开始对话。"))
     }
 }
 
@@ -529,7 +530,7 @@ fun PrivateImage(w: Workspace, id: String, modifier: Modifier) {
         }
     }
     DisposableEffect(id) { onDispose { bitmap = null } }
-    bitmap?.let { Image(it.asImageBitmap(), "附件图片", modifier) }
+    bitmap?.let { Image(it.asImageBitmap(), tr("附件图片"), modifier) }
         ?: Box(
             modifier.background(
                 MaterialTheme.colorScheme.surfaceVariant,
@@ -560,7 +561,8 @@ private fun RunView(
         }
     }
     val paused = w.assistant.streamNotice != null
-    val activity = remember(run, paused) { describeActivity(run, paused) }
+    val activity =
+        remember(run, paused, LanguagePreference.current) { describeActivity(run, paused) }
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -624,16 +626,20 @@ private fun RunView(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     buildList {
-                            if (sources.isNotEmpty()) add("${sources.size} 个来源")
-                            if (artifacts.isNotEmpty()) add("${artifacts.size} 份成果")
+                            if (sources.isNotEmpty()) add(tr("{0} 个来源", sources.size))
+                            if (artifacts.isNotEmpty()) add(tr("{0} 份成果", artifacts.size))
                         }
                         .joinToString(" · ")
                 )
             }
         }
-        if (run.str("notice").isNotEmpty()) Caption(run.str("notice"))
+        if (run.str("notice").isNotEmpty()) Caption(serviceText(run.str("notice")))
         if (run.str("error").isNotEmpty())
-            Text(run.str("error"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            Text(
+                serviceText(run.str("error")),
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 13.sp,
+            )
         if (!activity.live && (text.isNotBlank() || run.items("usage").isNotEmpty()))
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 val model = run.child("model")
@@ -657,7 +663,7 @@ private fun RunView(
                     ) {
                         Icon(
                             if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            if (copied) "已复制" else "复制回复",
+                            if (copied) tr("已复制") else tr("复制回复"),
                             Modifier.size(18.dp),
                             tint =
                                 if (copied) MaterialTheme.colorScheme.primary
@@ -667,17 +673,17 @@ private fun RunView(
                 if (run.items("usage").isNotEmpty())
                     Box {
                         IconButton(onClick = { usage = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.DataUsage, "Token 用量", Modifier.size(16.dp))
+                            Icon(Icons.Outlined.DataUsage, tr("Token 用量"), Modifier.size(16.dp))
                         }
                         DropdownMenu(usage, { usage = false }) {
                             val all = w.assistant.runs.flatMap { it.items("usage") }
                             listOf(
-                                    "input_tokens" to "输入",
-                                    "output_tokens" to "输出",
-                                    "cache_read_tokens" to "缓存读取",
-                                    "cache_write_tokens" to "缓存写入",
-                                    "reasoning_tokens" to "思考",
-                                    "total_tokens" to "合计",
+                                    "input_tokens" to tr("输入"),
+                                    "output_tokens" to tr("输出"),
+                                    "cache_read_tokens" to tr("缓存读取"),
+                                    "cache_write_tokens" to tr("缓存写入"),
+                                    "reasoning_tokens" to tr("思考"),
+                                    "total_tokens" to tr("合计"),
                                 )
                                 .forEach { (key, label) ->
                                     Row(
@@ -696,9 +702,9 @@ private fun RunView(
                                 }
                             Text(
                                 when {
-                                    all.any { !it.bool("complete") } -> "部分用量未完整返回，以供应商账单为准。"
-                                    w.assistant.runsMore -> "仅统计已加载的消息，可继续加载更早的消息。"
-                                    else -> "缓存与思考用量不重复计入合计。"
+                                    all.any { !it.bool("complete") } -> tr("部分用量未完整返回，以供应商账单为准。")
+                                    w.assistant.runsMore -> tr("仅统计已加载的消息，可继续加载更早的消息。")
+                                    else -> tr("缓存与思考用量不重复计入合计。")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -742,7 +748,7 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
                     tint = if (pending) colors.primary else colors.error,
                 )
                 Text(
-                    if (pending) "需要你的审批" else "操作结果待核对",
+                    if (pending) tr("需要你的审批") else tr("操作结果待核对"),
                     fontWeight = FontWeight.SemiBold,
                     color = if (pending) colors.onSurface else colors.error,
                 )
@@ -753,10 +759,10 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
             preview.items("targets").forEach { target ->
                 Text("• " + target.str("title").ifBlank { target.id }, fontSize = 14.sp)
             }
-            val risk = preview.str("risk")
+            val risk = serviceText(preview.str("risk"))
             if (!pending || risk.isNotBlank())
                 Text(
-                    if (pending) risk else "操作可能已生效。请先核对实际记录，避免重复执行。",
+                    if (pending) risk else tr("操作可能已生效。请先核对实际记录，避免重复执行。"),
                     color = if (destructive || !pending) colors.error else colors.tertiary,
                     fontSize = 14.sp,
                     lineHeight = 22.sp,
@@ -768,13 +774,13 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
                         showChanges = !showChanges
                     }
                 ) {
-                    Text(if (showChanges) "收起修改差异" else "查看修改差异")
+                    Text(if (showChanges) tr("收起修改差异") else tr("查看修改差异"))
                 }
                 if (showChanges) {
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (renamed) Text(titles.str("before") + " → " + titles.str("after"))
-                            if (diff.bool("images_changed")) Caption("图片也有变化，请核对原文。")
+                            if (diff.bool("images_changed")) Caption(tr("图片也有变化，请核对原文。"))
                             ChangeLines(changes)
                         }
                     }
@@ -787,7 +793,7 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
                         showArguments = !showArguments
                     }
                 ) {
-                    Text(if (showArguments) "收起具体操作" else "查看具体操作")
+                    Text(if (showArguments) tr("收起具体操作") else tr("查看具体操作"))
                 }
                 if (showArguments)
                     SelectionContainer {
@@ -801,7 +807,7 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
             }
             if (pending) {
                 val expires = value.str("approval_expires_at")
-                if (expires.isNotBlank()) Caption("本次授权有效至 " + timestamp(expires, w.timezone))
+                if (expires.isNotBlank()) Caption(tr("本次授权有效至 ") + timestamp(expires, w.timezone))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -810,7 +816,7 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
                         onClick = { w.assistant.approve(value, false) },
                         enabled = w.busy == 0,
                     ) {
-                        Text("拒绝")
+                        Text(tr("拒绝"))
                     }
                     Button(
                         onClick = { w.assistant.approve(value, true) },
@@ -820,7 +826,7 @@ private fun ToolCard(w: Workspace, value: Obj, onRead: () -> Unit) {
                                 ButtonDefaults.buttonColors(containerColor = colors.error)
                             else ButtonDefaults.buttonColors(),
                     ) {
-                        Text(if (destructive) "允许彻底删除" else "允许本次操作")
+                        Text(if (destructive) tr("允许彻底删除") else tr("允许本次操作"))
                     }
                 }
             }
@@ -842,14 +848,14 @@ private fun ChangeLines(changes: List<Obj>) {
 
 internal fun effortLabel(value: String) =
     when (value) {
-        "default" -> "模型默认"
-        "none" -> "关闭思考"
-        "minimal" -> "最少"
-        "low" -> "低"
-        "medium" -> "中"
-        "high" -> "高"
-        "xhigh" -> "更高"
-        "max" -> "最高"
+        "default" -> tr("模型默认")
+        "none" -> tr("关闭思考")
+        "minimal" -> tr("最少")
+        "low" -> tr("低")
+        "medium" -> tr("中")
+        "high" -> tr("高")
+        "xhigh" -> tr("更高")
+        "max" -> tr("最高")
         else -> value
     }
 
@@ -867,13 +873,13 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "对话设置",
+                    tr("对话设置"),
                     Modifier.weight(1f),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 20.sp,
                 )
                 TextButton(onClick = dismiss, modifier = Modifier.testTag("options.done")) {
-                    Text("完成")
+                    Text(tr("完成"))
                 }
             }
             Column(
@@ -881,22 +887,22 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp)
             ) {
-                SectionLabel("对话布局")
+                SectionLabel(tr("对话布局"))
                 LookSegments(ChatLayout.entries.map { it.title }, layout.ordinal) { index ->
                     settings.change(settings.value.copy(layout = ChatLayout.entries[index]))
                 }
                 Spacer(Modifier.height(8.dp))
                 Caption(
                     when (layout) {
-                        ChatLayout.Flow -> "工具进度随回复展开，完成后自动收起。"
-                        ChatLayout.Desk -> "点进度查看本轮详情，宽屏可在右侧核对。"
-                        ChatLayout.Quiet -> "优先阅读正文，工具过程按需展开。"
+                        ChatLayout.Flow -> tr("工具进度随回复展开，完成后自动收起。")
+                        ChatLayout.Desk -> tr("点进度查看本轮详情，宽屏可在右侧核对。")
+                        ChatLayout.Quiet -> tr("优先阅读正文，工具过程按需展开。")
                     }
                 )
-                SectionLabel("模型")
-                Caption("模型由管理员统一配置")
+                SectionLabel(tr("模型"))
+                Caption(tr("模型由管理员统一配置"))
                 Choice(
-                    "选择模型",
+                    tr("选择模型"),
                     a.modelId,
                     a.models.map { it.id to it.str("name") },
                     {
@@ -904,9 +910,9 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                         a.reasoning = "default"
                     },
                 )
-                SectionLabel("思考级别")
+                SectionLabel(tr("思考级别"))
                 Choice(
-                    "模型默认",
+                    tr("模型默认"),
                     a.reasoning,
                     a.model
                         .strings("reasoning_options")
@@ -914,12 +920,12 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                         .map { it to effortLabel(it) },
                     { a.reasoning = it },
                 )
-                SectionLabel("工具范围")
+                SectionLabel(tr("工具范围"))
                 listOf(
-                        "knowledge" to "文档知识库",
-                        "todos" to "待办",
-                        "finance" to "账本",
-                        "calendar" to "日历",
+                        "knowledge" to tr("文档知识库"),
+                        "todos" to tr("待办"),
+                        "finance" to tr("账本"),
+                        "calendar" to tr("日历"),
                     )
                     .forEach { (id, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -944,18 +950,18 @@ private fun AssistantOptions(w: Workspace, dismiss: () -> Unit) {
                             Text(tool.str("name"))
                         }
                     }
-                SectionLabel("资料范围")
+                SectionLabel(tr("资料范围"))
                 Choice(
-                    "全部授权资料",
+                    tr("全部授权资料"),
                     a.sourceScope.strings("library_ids").firstOrNull().orEmpty(),
-                    listOf("" to "全部授权资料") + w.libraries.map { it.id to it.str("name") },
+                    listOf("" to tr("全部授权资料")) + w.libraries.map { it.id to it.str("name") },
                     {
                         a.sourceScope =
                             if (it.isEmpty()) obj("mode" to "all")
                             else obj("mode" to "libraries", "library_ids" to listOf(it))
                     },
                 )
-                Caption("写入和外发操作仍需逐次审批。仅阅读文档不会提供给助手。")
+                Caption(tr("写入和外发操作仍需逐次审批。仅阅读文档不会提供给助手。"))
             }
         }
     }
@@ -997,12 +1003,12 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "对话记录",
+                        tr("对话记录"),
                         fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, "关闭") }
+                    IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, tr("关闭")) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
@@ -1013,7 +1019,7 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
                             w.task { a.history() }
                         },
                     )
-                    Text("已归档")
+                    Text(tr("已归档"))
                     Spacer(Modifier.weight(1f))
                     TextButton(
                         onClick = {
@@ -1021,7 +1027,7 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
                             dismiss()
                         }
                     ) {
-                        Text("新对话")
+                        Text(tr("新对话"))
                     }
                 }
                 LazyColumn(
@@ -1056,21 +1062,22 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
                                     Icon(
                                         if (a.archived) Icons.Outlined.Unarchive
                                         else Icons.Outlined.Archive,
-                                        if (a.archived) "恢复对话" else "归档对话",
+                                        if (a.archived) tr("恢复对话") else tr("归档对话"),
                                         Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
                     }
-                    if (a.conversations.isEmpty()) item { EmptyState("还没有对话", "新的想法，会从这里开始。") }
+                    if (a.conversations.isEmpty())
+                        item { EmptyState(tr("还没有对话"), tr("新的想法，会从这里开始。")) }
                     if (a.historyMore)
                         item {
                             TextButton(
                                 onClick = { w.task { a.history(true) } },
                                 enabled = w.busy == 0,
                             ) {
-                                Text("加载更多对话")
+                                Text(tr("加载更多对话"))
                             }
                         }
                 }
@@ -1080,10 +1087,13 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
                             onClick = { batch(if (a.archived) "restore" else "archive") },
                             enabled = w.busy == 0,
                         ) {
-                            Text("${if(a.archived)"恢复" else "归档"} ${selected.size} 项")
+                            Text(
+                                if (a.archived) tr("恢复 {0} 项", selected.size)
+                                else tr("归档 {0} 项", selected.size)
+                            )
                         }
                         TextButton(onClick = { deleting = true }, enabled = w.busy == 0) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                            Text(tr("删除"), color = MaterialTheme.colorScheme.error)
                         }
                     }
             }
@@ -1091,8 +1101,8 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
     }
     if (deleting)
         ConfirmDialog(
-            "删除所选对话？",
-            "将永久删除 ${selected.size} 个对话及其附件，相关记忆会按服务端规则处理。",
+            tr("删除所选对话？"),
+            tr("将永久删除 {0} 个对话及其附件，相关记忆会按服务端规则处理。", selected.size),
             { deleting = false },
             {
                 deleting = false
@@ -1108,7 +1118,7 @@ private fun ArtifactsPanel(w: Workspace) {
     var destination by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<Int>()) }
     Panel {
-        SectionLabel("本次成果")
+        SectionLabel(tr("本次成果"))
         w.assistant.artifacts.forEach { value ->
             TextButton(
                 onClick = {
@@ -1136,7 +1146,7 @@ private fun ArtifactsPanel(w: Workspace) {
             title = { Text(value.str("title")) },
             text = {
                 Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
-                    Caption(if (proposed) "请审阅内容并选择保存位置。" else "这份成果已经处理。")
+                    Caption(if (proposed) tr("请审阅内容并选择保存位置。") else tr("这份成果已经处理。"))
                     if (document) {
                         ContentView(
                             w,
@@ -1144,7 +1154,7 @@ private fun ArtifactsPanel(w: Workspace) {
                             if (payload.str("format") == "html") "html" else "markdown",
                         )
                         if (value.child("diff").items("blocks").isNotEmpty()) {
-                            SectionLabel("与当前文档的差异")
+                            SectionLabel(tr("与当前文档的差异"))
                             ChangeLines(
                                 value.child("diff").items("blocks").filterNot {
                                     it.str("kind") == "equal"
@@ -1172,7 +1182,7 @@ private fun ArtifactsPanel(w: Workspace) {
                         }
                     if (proposed)
                         Choice(
-                            if (document) "保存资料库" else "待办清单",
+                            if (document) tr("保存资料库") else tr("待办清单"),
                             destination,
                             (if (document) w.libraries else w.lists).map {
                                 it.id to it.str("name")
@@ -1190,16 +1200,16 @@ private fun ArtifactsPanel(w: Workspace) {
                                 (document || selected.isNotEmpty()) &&
                                 w.busy == 0,
                     ) {
-                        Text(if (document) "保存为草稿" else "创建待办")
+                        Text(if (document) tr("保存为草稿") else tr("创建待办"))
                     }
             },
-            dismissButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+            dismissButton = { TextButton(onClick = { detail = null }) { Text(tr("关闭")) } },
         )
         if (confirmation)
             ConfirmDialog(
-                "确认采纳成果？",
-                if (document) "将保存为所选资料库的私人草稿。发布后其他有权限的人才能看到。"
-                else "将在所选清单创建 ${selected.size} 条待办。",
+                tr("确认采纳成果？"),
+                if (document) tr("将保存为所选资料库的私人草稿。发布后其他有权限的人才能看到。")
+                else tr("将在所选清单创建 {0} 条待办。", selected.size),
                 { confirmation = false },
                 {
                     confirmation = false
@@ -1227,7 +1237,7 @@ private fun ArtifactsPanel(w: Workspace) {
                         )
                         w.assistant.loadArtifacts()
                         detail = null
-                        w.notice = "成果已保存"
+                        w.notice = tr("成果已保存")
                     }
                 },
             )

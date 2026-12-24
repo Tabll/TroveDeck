@@ -1,7 +1,8 @@
+import { tr } from './i18n.ts'
 // The custom wall-time editor uses the device zone, including the target instant's DST offset.
 export function deviceDateTime(value: string, seconds = false) {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw new Error('截止时刻无效')
+  if (Number.isNaN(date.getTime())) throw new Error(tr('截止时刻无效'))
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, seconds ? 19 : 16)
 }
 
@@ -11,7 +12,7 @@ export function deviceDateTimeToISO(value: string, original?: string | null) {
   if (original && deviceDateTime(original, seconds) === value) return new Date(original).toISOString()
   const date = new Date(value)
   if (Number.isNaN(date.getTime()) || deviceDateTime(date.toISOString(), seconds) !== value) {
-    throw new Error('这个当地时刻无效，可能处于夏令时跳过的时段，请选择另一个时刻。')
+    throw new Error(tr('这个当地时刻无效，可能处于夏令时跳过的时段，请选择另一个时刻。'))
   }
   return date.toISOString()
 }

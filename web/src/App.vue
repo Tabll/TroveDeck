@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { type Component, computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { language, tr } from './i18n.ts'
+import { type Component, computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, PanelLeftOpen, Search, Settings2, X } from '@lucide/vue'
 import { navigation as nav } from './navigation'
@@ -19,14 +20,20 @@ import AssistantPage from './pages/AssistantPage.vue'
 import HomePage from './pages/HomePage.vue'
 import SearchPage from './pages/SearchPage.vue'
 
+function mobileLabel(item: typeof nav[number]) {
+  if (item.path === 'assistant') return language.value === 'en' ? tr('对话') : tr('助手')
+  if (item.path === '' && language.value === 'en') return tr('工作台')
+  return item.label
+}
+
 function loadPage<T extends Component>(loader: () => Promise<{ default: T }>) {
   return defineAsyncComponent({
     loader,
     delay: 180,
-    loadingComponent: { inheritAttrs: false, render: () => h('p', { class: 'empty', role: 'status' }, '正在打开页面…') },
+    loadingComponent: { inheritAttrs: false, render: () => h('p', { class: 'empty', role: 'status' }, tr('正在打开页面…')) },
     errorComponent: { inheritAttrs: false, render: () => h('div', { class: 'empty', role: 'alert' }, [
-      h('p', '暂时无法加载页面，请检查网络后重试。'),
-      h('button', { class: 'ui-button', onClick: () => window.location.reload() }, '重新载入'),
+      h('p', tr('暂时无法加载页面，请检查网络后重试。')),
+      h('button', { class: 'ui-button', onClick: () => window.location.reload() }, tr('重新载入')),
     ]) },
   })
 }
@@ -42,6 +49,9 @@ const SettingsPage = loadPage(() => import('./pages/SettingsPage.vue'))
 
 const route = useRoute(), router = useRouter()
 const page = computed(() => String(route.params.page || ''))
+watchEffect(() => {
+  if (ui.user || page.value === 'recover') document.title = tr('TroveDeck · 个人工作台')
+}, { flush: 'post' })
 const assistant = ref<InstanceType<typeof AssistantPage>>()
 const appearance = ref(appearanceFrom(null))
 const narrow = ref(window.innerWidth < 981)
@@ -92,7 +102,7 @@ watch(searching, async value => {
 })
 onMounted(() => { window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard) })
 onUnmounted(() => { window.removeEventListener('resize', resize); window.removeEventListener('keydown', keyboard) })
-const current = computed(() => nav.find(x => x.path === page.value)?.label || (page.value==='search'?'全局搜索':page.value==='membership'?'会员与用量':page.value==='admin'?'管理后台':'个人设置'))
+const current = computed(() => nav.find(x => x.path === page.value)?.label || (page.value==='search'?tr('全局搜索'):page.value==='membership'?tr('会员与用量'):page.value==='admin'?tr('管理后台'):tr('个人设置')))
 const loading = ref(true)
 const now = ref(new Date().toISOString())
 const today = computed(() => dateText(now.value))
@@ -121,7 +131,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
 </script>
 
 <template>
-  <div v-if="loading" class="loading-screen"><AssistantMark kind="bloom" active :size="32"/><p>正在打开你的工作台…</p></div>
+  <div v-if="loading" class="loading-screen"><AssistantMark kind="bloom" active :size="32"/><p>{{ tr('正在打开你的工作台…') }}</p></div>
   <RecoveryPage v-else-if="page==='recover'"/>
   <PublicHomePage v-else-if="!ui.user"/>
   <div v-else :key="ui.user.user_id" class="app-shell" :data-page="page || 'home'" :style="palette"
@@ -135,22 +145,22 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
     <div class="main-shell">
       <header v-if="!inChat && page !== 'knowledge'" class="topbar">
         <div class="breadcrumb">
-          <UiButton v-if="!pinned" class="icon-button" aria-label="展开侧栏" title="展开侧栏" @click="toggleSidebar"><PanelLeftOpen :size="18"/></UiButton>
-          <span>{{ page === 'admin' ? '系统管理' : '个人空间' }}</span><ChevronRight :size="14"/><strong>{{ current }}</strong>
+          <UiButton v-if="!pinned" class="icon-button" :aria-label="tr('展开侧栏')" :title="tr('展开侧栏')" @click="toggleSidebar"><PanelLeftOpen :size="18"/></UiButton>
+          <span>{{ page === 'admin' ? tr('系统管理') : tr('个人空间') }}</span><ChevronRight :size="14"/><strong>{{ current }}</strong>
         </div>
         <div class="topbar-right">
           <span class="date-label">{{ today }}</span>
-          <UiButton class="icon-button" aria-label="全局搜索" title="全局搜索" @click="openSearch"><Search :size="18"/></UiButton>
+          <UiButton class="icon-button" :aria-label="tr('全局搜索')" :title="tr('全局搜索')" @click="openSearch"><Search :size="18"/></UiButton>
           <WorkspaceTheme v-if="page !== 'settings'"/>
-          <UiButton class="icon-button top-settings" aria-label="个人设置" title="个人设置" @click="router.push('/settings')"><Settings2 :size="18"/></UiButton>
-          <UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + '：编辑个人资料'" @click="router.push('/settings')">
+          <UiButton class="icon-button top-settings" :aria-label="tr('个人设置')" :title="tr('个人设置')" @click="router.push('/settings')"><Settings2 :size="18"/></UiButton>
+          <UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + tr('：编辑个人资料')" @click="router.push('/settings')">
             <UserAvatar :icon="ui.user.avatar_icon" :color="ui.user.avatar_color" size="small"/>
           </UiButton>
         </div>
       </header>
-      <div v-if="!ui.online" role="status" class="notice warning">当前离线，新的修改尚未保存。</div>
-      <div v-if="ui.error" role="alert" class="notice error"><span>{{ ui.error }}</span><UiButton class="icon-button" aria-label="关闭错误提示" @click="ui.error = ''"><X :size="18"/></UiButton></div>
-      <div v-if="ui.message" role="status" class="notice success"><span>{{ ui.message }}</span><UiButton class="icon-button" aria-label="关闭提示" @click="ui.message = ''"><X :size="18"/></UiButton></div>
+      <div v-if="!ui.online" role="status" class="notice warning">{{ tr('当前离线，新的修改尚未保存。') }}</div>
+      <div v-if="ui.error" role="alert" class="notice error"><span>{{ ui.error }}</span><UiButton class="icon-button" :aria-label="tr('关闭错误提示')" @click="ui.error = ''"><X :size="18"/></UiButton></div>
+      <div v-if="ui.message" role="status" class="notice success"><span>{{ ui.message }}</span><UiButton class="icon-button" :aria-label="tr('关闭提示')" @click="ui.message = ''"><X :size="18"/></UiButton></div>
       <main class="page-content">
         <AssistantPage v-if="inChat" ref="assistant" v-model:layout="appearance.layout" v-model:mark="appearance.mark"
         v-model:reduced="appearance.reduced" :pinned="pinned" @sidebar="toggleSidebar"/>
@@ -166,13 +176,13 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
         <SettingsPage v-else/>
       </main>
     </div>
-    <nav v-if="!inChat" class="bottom-nav" aria-label="工作台"><RouterLink v-for="item in nav" :key="item.path" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ item.path === 'assistant' ? '助手' : item.label }}</span></RouterLink></nav>
+    <nav v-if="!inChat" class="bottom-nav" :aria-label="tr('工作台')"><RouterLink v-for="item in nav" :key="item.path" :aria-label="item.label" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ mobileLabel(item) }}</span></RouterLink></nav>
     <div v-if="searching" class="modal-backdrop" @click.self="searching = false">
-      <UiDialog class="workspace-search" aria-label="全局搜索">
-        <div class="modal-head"><h2>全局搜索</h2><UiButton class="icon-button" aria-label="关闭搜索" @click="searching = false"><X :size="18"/></UiButton></div>
+      <UiDialog class="workspace-search" :aria-label="tr('全局搜索')">
+        <div class="modal-head"><h2>{{ tr('全局搜索') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭搜索')" @click="searching = false"><X :size="18"/></UiButton></div>
         <div class="modal-body"><SearchPage compact @select="searching = false"/></div>
       </UiDialog>
     </div>
   </div>
-  <div v-if="logoutWarning&&ui.user" class="modal-backdrop" @click.self="!loggingOut&&(logoutWarning=false)"><UiDialog as="section" aria-label="退出前确认草稿"><div class="modal-head"><h2>还有草稿未确认同步</h2></div><div class="modal-body"><p>退出登录会清除此账户在本浏览器中的文档草稿副本。请先在草稿箱中继续同步或导出，避免丢失未同步的修改。服务器上已保存的草稿仍可在登录后使用。</p></div><div class="modal-foot"><UiButton :disabled="loggingOut" @click="logoutWarning=false">返回处理</UiButton><UiButton class="danger" :disabled="loggingOut" @click="logout(true)">清除本机副本并退出</UiButton></div></UiDialog></div>
+  <div v-if="logoutWarning&&ui.user" class="modal-backdrop" @click.self="!loggingOut&&(logoutWarning=false)"><UiDialog as="section" :aria-label="tr('退出前确认草稿')"><div class="modal-head"><h2>{{ tr('还有草稿未确认同步') }}</h2></div><div class="modal-body"><p>{{ tr('退出登录会清除此账户在本浏览器中的文档草稿副本。请先在草稿箱中继续同步或导出，避免丢失未同步的修改。服务器上已保存的草稿仍可在登录后使用。') }}</p></div><div class="modal-foot"><UiButton :disabled="loggingOut" @click="logoutWarning=false">{{ tr('返回处理') }}</UiButton><UiButton class="danger" :disabled="loggingOut" @click="logout(true)">{{ tr('清除本机副本并退出') }}</UiButton></div></UiDialog></div>
 </template>

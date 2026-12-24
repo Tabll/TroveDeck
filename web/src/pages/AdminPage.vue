@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n.ts'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Bot, CreditCard, Database, Globe, Mic, ScanSearch, ShieldCheck, Users } from '@lucide/vue'
@@ -21,16 +22,16 @@ const storageStatus = ref<InstanceType<typeof StorageStatus> | null>(null)
 
 <template>
   <div v-if="!ui.user.admin" class="empty">
-    <ShieldCheck :size="30"/><h1>仅管理员可访问</h1>
-    <p>系统配置由管理员统一管理。</p>
-    <RouterLink to="/settings">返回个人设置</RouterLink>
+    <ShieldCheck :size="30"/><h1>{{ tr('仅管理员可访问') }}</h1>
+    <p>{{ tr('系统配置由管理员统一管理。') }}</p>
+    <RouterLink to="/settings">{{ tr('返回个人设置') }}</RouterLink>
   </div>
   <div v-else class="admin-workspace">
     <div class="page-heading">
-      <div><h1>管理后台</h1></div>
-      <span class="admin-scope"><ShieldCheck :size="16"/>系统级设置</span>
+      <div><h1>{{ tr('管理后台') }}</h1></div>
+      <span class="admin-scope"><ShieldCheck :size="16"/>{{ tr('系统级设置') }}</span>
     </div>
-    <nav class="admin-navigation" aria-label="管理后台分区">
+    <nav class="admin-navigation" :aria-label="tr('管理后台分区')">
       <RouterLink v-for="item in adminSections" :key="item.id" :to="'/admin#' + item.id"
         :aria-current="section === item.id ? 'page' : undefined" :class="{ selected: section === item.id }">
         <component :is="icons[item.id]" :size="20" aria-hidden="true"/>

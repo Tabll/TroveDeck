@@ -4,6 +4,7 @@ import WebKit
 /// Executes only the bundled editor, never server-provided scripts or remote subresources.
 struct MobileContentView: UIViewRepresentable {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     let bodyText: String
@@ -52,12 +53,12 @@ struct MobileContentView: UIViewRepresentable {
             guard ready, let parent else { return }
             if let draft = parent.draft {
                 draft.capture = { [weak self] in
-                    guard let view = self?.view, self?.ready == true else { throw ClientError.message("编辑器尚未就绪") }
+                    guard let view = self?.view, self?.ready == true else { throw ClientError.message(tr("编辑器尚未就绪")) }
                     let raw: String = try await withCheckedThrowingContinuation { continuation in
                         view.evaluateJavaScript("window.kc.snapshot()") { result, error in
                             if let error { continuation.resume(throwing: error) }
                             else if let value = result as? String { continuation.resume(returning: value) }
-                            else { continuation.resume(throwing: ClientError.message("无法读取编辑器内容")) }
+                            else { continuation.resume(throwing: ClientError.message(tr("无法读取编辑器内容"))) }
                         }
                     }
                     let value = try JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8))
@@ -70,6 +71,7 @@ struct MobileContentView: UIViewRepresentable {
             color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
             let accent = String(format: "#%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
             let data: JSONValue = ["body": .string(parent.bodyText), "mode": .string(parent.mode),
+                "language": .string(parent.locale.language.languageCode?.identifier == "en" ? "en" : "zh-CN"),
                 "dark": .bool(parent.scheme == .dark), "fontSize": .number(Double(font)),
                 "accent": .string(accent),
                 "documentKey": .string(parent.draft?.id ?? "read"),
@@ -97,7 +99,7 @@ struct MobileContentView: UIViewRepresentable {
                 Task {
                     var result = "", error = ""
                     do {
-                        if parent.workspace.isDemo { throw ClientError.message("演示不下载外链图片，可从本机添加图片") }
+                        if parent.workspace.isDemo { throw ClientError.message(tr("演示不下载外链图片，可从本机添加图片")) }
                         result = try await parent.workspace.client.call("libraries/\(draft.value["library_id"].string)/article-images", method: "POST", payload: ["source": value["source"]])["data_url"].string
                     } catch let failure { error = failure.localizedDescription }
                     guard draft.valid, self.parent?.draft === draft, generation == parent.workspace.client.sessionGeneration else { return }

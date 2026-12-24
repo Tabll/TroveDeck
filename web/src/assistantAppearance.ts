@@ -1,12 +1,13 @@
+import { tr } from './i18n.ts'
 export type Layout = 'flow' | 'desk' | 'quiet'
 export const marks = [
-  { id: 'bloom', name: '绽放' }, { id: 'orbit', name: '星轨' }, { id: 'wave', name: '声波' },
+  { id: 'bloom', get name() { return tr('绽放') } }, { id: 'orbit', get name() { return tr('星轨') } }, { id: 'wave', get name() { return tr('声波') } },
 ] as const
 export type Mark = (typeof marks)[number]['id']
 export const layouts: { id: Layout; name: string; hint: string }[] = [
-  { id: 'flow', name: '对话', hint: '松绿 · 时间线与行内确认' },
-  { id: 'desk', name: '分栏', hint: '靛蓝 · 工具列表与成果对照' },
-  { id: 'quiet', name: '专注', hint: '陶土 · 正文优先，按需查看工具' },
+  { id: 'flow', get name() { return tr('对话') }, get hint() { return tr('松绿 · 时间线与行内确认') } },
+  { id: 'desk', get name() { return tr('分栏') }, get hint() { return tr('靛蓝 · 工具列表与成果对照') } },
+  { id: 'quiet', get name() { return tr('专注') }, get hint() { return tr('陶土 · 正文优先，按需查看工具') } },
 ]
 
 export type Appearance = {

@@ -54,7 +54,7 @@ class PcmConverter(
                 val sample =
                     if (frames == 0L) value
                     else previous + (value - previous) * (next - (frames - 1))
-                require(output.size() + 2 <= maximum * 32000) { "音频超过 $maximum 秒，请先裁剪" }
+                require(output.size() + 2 <= maximum * 32000) { tr("音频超过 {0} 秒，请先裁剪", maximum) }
                 val quantized = sample.roundToInt().coerceIn(-32768, 32767)
                 output.write(quantized and 255)
                 output.write((quantized shr 8) and 255)
@@ -67,7 +67,7 @@ class PcmConverter(
     }
 
     fun finish(): AudioClip {
-        require(remainder.isEmpty() && output.size() >= 3200) { "音频太短或数据不完整" }
+        require(remainder.isEmpty() && output.size() >= 3200) { tr("音频太短或数据不完整") }
         val pcm = output.toByteArray()
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         header
@@ -101,7 +101,7 @@ fun readPcmWav(bytes: ByteArray, maximum: Int): AudioClip? {
     while (position + 8 <= bytes.size) {
         val name = bytes.copyOfRange(position, position + 4).decodeToString()
         val length = buffer.getInt(position + 4)
-        require(length >= 0 && length <= bytes.size - position - 8) { "WAV 文件长度无效" }
+        require(length >= 0 && length <= bytes.size - position - 8) { tr("WAV 文件长度无效") }
         val start = position + 8
         if (name == "fmt ") {
             require(
@@ -109,7 +109,7 @@ fun readPcmWav(bytes: ByteArray, maximum: Int): AudioClip? {
                     buffer.getShort(start).toInt() == 1 &&
                     buffer.getShort(start + 14).toInt() == 16
             ) {
-                "请选择 16 位 PCM WAV，或 MP3 / M4A 文件"
+                tr("请选择 16 位 PCM WAV，或 MP3 / M4A 文件")
             }
             format =
                 Triple(
@@ -121,9 +121,9 @@ fun readPcmWav(bytes: ByteArray, maximum: Int): AudioClip? {
         if (name == "data") audio = bytes.copyOfRange(start, start + length)
         position += 8 + length + length % 2
     }
-    val f = requireNotNull(format) { "WAV 缺少格式" }
-    val data = requireNotNull(audio) { "WAV 缺少音频" }
-    require(f.third == f.second * 2) { "WAV 帧长度无效" }
+    val f = requireNotNull(format) { tr("WAV 缺少格式") }
+    val data = requireNotNull(audio) { tr("WAV 缺少音频") }
+    require(f.third == f.second * 2) { tr("WAV 帧长度无效") }
     return PcmConverter(f.first, f.second, maximum).apply { add(data) }.finish()
 }
 
@@ -182,7 +182,7 @@ class AudioEngine(private val context: Context) {
                         break
                     } else trial.release()
                 }
-                val source = requireNotNull(input) { "无法打开麦克风，请检查权限和音频设备" }
+                val source = requireNotNull(input) { tr("无法打开麦克风，请检查权限和音频设备") }
                 recorder = source
                 val converter = PcmConverter(rate, 1, maximum)
                 val chunk = ByteArray(4096)
@@ -195,7 +195,7 @@ class AudioEngine(private val context: Context) {
                 ) {
                     val count = source.read(chunk, 0, min(chunk.size, rate * 2 * maximum - bytes))
                     if (count < 0) {
-                        if (!recording.get()) break else error("录音设备已断开")
+                        if (!recording.get()) break else error(tr("录音设备已断开"))
                     }
                     if (count == 0) continue
                     converter.add(chunk.copyOf(count))
@@ -220,12 +220,12 @@ class AudioEngine(private val context: Context) {
                     while (true) {
                         val count = stream.read(chunk)
                         if (count < 0) break
-                        require(bytes.size() + count <= 8 * 1024 * 1024) { "音频原文件最大 8 MiB" }
+                        require(bytes.size() + count <= 8 * 1024 * 1024) { tr("音频原文件最大 8 MiB") }
                         bytes.write(chunk, 0, count)
                         ensureActive()
                     }
                     bytes.toByteArray()
-                } ?: error("无法读取所选文件")
+                } ?: error(tr("无法读取所选文件"))
             readPcmWav(raw, maximum)?.let {
                 return@withContext it
             }
@@ -247,12 +247,12 @@ class AudioEngine(private val context: Context) {
                             .getTrackFormat(it)
                             .getString(MediaFormat.KEY_MIME)
                             ?.startsWith("audio/") == true
-                    } ?: error("文件不含音轨")
+                    } ?: error(tr("文件不含音轨"))
                 extractor.selectTrack(track)
                 val format = extractor.getTrackFormat(track)
                 if (format.containsKey(MediaFormat.KEY_DURATION))
                     require(format.getLong(MediaFormat.KEY_DURATION) <= maximum * 1_000_000L) {
-                        "音频超过 $maximum 秒"
+                        tr("音频超过 {0} 秒", maximum)
                     }
                 val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
                 decoder = codec
@@ -270,7 +270,7 @@ class AudioEngine(private val context: Context) {
                 val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
                 while (true) {
                     ensureActive()
-                    check(android.os.SystemClock.elapsedRealtime() < deadline) { "音频转换超时" }
+                    check(android.os.SystemClock.elapsedRealtime() < deadline) { tr("音频转换超时") }
                     if (!ended) {
                         val index = codec.dequeueInputBuffer(10_000)
                         if (index >= 0) {
@@ -293,14 +293,14 @@ class AudioEngine(private val context: Context) {
                     }
                     val out = codec.dequeueOutputBuffer(info, 10_000)
                     if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        check(!consumed) { "音轨格式发生变化，请使用固定格式音频" }
+                        check(!consumed) { tr("音轨格式发生变化，请使用固定格式音频") }
                         val f = codec.outputFormat
                         require(
                             !f.containsKey(MediaFormat.KEY_PCM_ENCODING) ||
                                 f.getInteger(MediaFormat.KEY_PCM_ENCODING) ==
                                     AudioFormat.ENCODING_PCM_16BIT
                         ) {
-                            "音频编码暂不支持"
+                            tr("音频编码暂不支持")
                         }
                         converter =
                             PcmConverter(

@@ -1,0 +1,2 @@
+"NSFaceIDUsageDescription" = "验证本人身份后查看 TroveDeck 中的凭据。";
+"NSMicrophoneUsageDescription" = "仅在你点击开始录音后录制语音。录音可先试听，确认后才发送到管理员配置的语音识别服务；转写文字由你编辑和发送。";

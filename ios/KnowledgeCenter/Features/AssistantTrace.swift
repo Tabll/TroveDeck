@@ -33,7 +33,7 @@ struct AssistantTrace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(TracePressStyle(onRead: onRead))
                         .accessibilityIdentifier("assistant.trace")
-                        .accessibilityValue(!inline ? "查看详情" : expanded ? "已展开" : "已收起")
+                        .accessibilityValue(!inline ? tr("查看详情") : expanded ? tr("已展开") : tr("已收起"))
                 }
             }
             if expanded && (inline || alwaysOpen) && !activity.steps.isEmpty {
@@ -114,7 +114,7 @@ private struct ActivityStep: View {
                     Spacer(minLength: 0)
                     if !typeSize.isAccessibilitySize && !state.isEmpty {
                         if state == "completed" {
-                            Image(systemName: "checkmark").foregroundStyle(style.tint).accessibilityLabel("已完成")
+                            Image(systemName: "checkmark").foregroundStyle(style.tint).accessibilityLabel(tr("已完成"))
                         } else {
                             Text(AssistantActivity.stateTitle(state)).font(.caption.weight(.medium))
                         }
@@ -127,26 +127,26 @@ private struct ActivityStep: View {
                 .background(active ? style.tint.opacity(0.08) : Color.clear, in: .rect(cornerRadius: 10))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityValue(expanded ? "已展开" : "已收起")
+                .accessibilityValue(expanded ? tr("已展开") : tr("已收起"))
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     switch kind {
                     case "tool":
                         Text(step["name"].string).font(.caption.monospaced())
                         if let summary = step["preview"]["summary"].string.nonempty { Text(summary) }
-                        if let risk = step["preview"]["risk"].string.nonempty { Text(risk).foregroundStyle(KC.warning) }
+                        if let risk = step["preview"]["risk"].string.nonempty { Text(serviceText(risk)).foregroundStyle(KC.warning) }
                         if let error = step["error"].string.nonempty { Text(error).foregroundStyle(KC.warning) }
                         if let message = step["result"]["message"].string.nonempty { Text(message) }
                         if step["arguments"] != .null {
-                            DisclosureGroup("调用参数") {
+                            DisclosureGroup(tr("调用参数")) {
                                 Text(step["arguments"].pretty).font(.caption.monospaced())
                             }
                         }
                     case "tool_stream":
                         // Partial arguments are neither a result nor an approval target.
-                        Text("正在准备调用参数")
+                        Text(tr("正在准备调用参数"))
                     default:
-                        Text(step["text"].string.nonempty ?? "正在整理…").lineSpacing(4)
+                        Text(step["text"].string.nonempty ?? tr("正在整理…")).lineSpacing(4)
                     }
                 }.font(.footnote).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -169,13 +169,13 @@ struct MotionPicker: View {
 
     private var sample: JSONValue {
         var steps: [JSONValue] = [["key": "0:summary", "kind": "reasoning",
-            "text": "按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。"]]
+            "text": .string(tr("按人民币账本的订阅分类查询本月支出，再核对每笔已入账的流水。"))]]
         if stage > 0 {
             steps.append(["key": "0:book", "kind": "tool", "name": "finance_list_books", "state": "completed",
-                          "preview": ["label": "查看账本", "targets": [["title": "个人账本 · CNY"]], "summary": "已选定本月账本。"]])
+                          "preview": ["label": .string(tr("查看账本")), "targets": [["title": .string(tr("个人账本 · CNY"))]], "summary": .string(tr("已选定本月账本。"))]])
             steps.append(["key": "0:statistics", "kind": "tool", "name": "finance_statistics",
                           "state": .string(stage == 2 ? "completed" : "executing"),
-                          "preview": ["label": "查询账本统计", "targets": [["title": "12 月 · 人民币"]], "summary": "按本月日期范围读取收支分类。"]])
+                          "preview": ["label": .string(tr("查询账本统计")), "targets": [["title": .string(tr("12 月 · 人民币"))]], "summary": .string(tr("按本月日期范围读取收支分类。"))]])
         }
         return ["state": .string(stage == 2 ? "completed" : "running"), "blocks": .array(steps)]
     }
@@ -203,33 +203,33 @@ struct MotionPicker: View {
                                 .accessibilityIdentifier("motion." + choice.rawValue)
                         }
                     }.sensoryFeedback(.selection, trigger: mark)
-                    Picker("预览阶段", selection: $stage) {
-                        Text("思考中").tag(0)
-                        Text("调用工具").tag(1)
-                        Text("已完成").tag(2)
+                    Picker(tr("预览阶段"), selection: $stage) {
+                        Text(tr("思考中")).tag(0)
+                        Text(tr("调用工具")).tag(1)
+                        Text(tr("已完成")).tag(2)
                     }.pickerStyle(.segmented)
                     AssistantTrace(activity: AssistantActivity(sample), preview: true)
                         .environment(\.assistantStyle, AssistantStyle(layout: .flow, mark: mark, reduced: reduced || systemReduced, tint: style.tint))
                         .id(stage).frame(minHeight: 230, alignment: .top)
-                    Text("本地预览 · 不调用模型或工具").font(.footnote).foregroundStyle(KC.muted)
-                    if systemReduced { Text("系统已启用减少动态效果，预览将保持静止。").font(.footnote).foregroundStyle(KC.muted) }
+                    Text(tr("本地预览 · 不调用模型或工具")).font(.footnote).foregroundStyle(KC.muted)
+                    if systemReduced { Text(tr("系统已启用减少动态效果，预览将保持静止。")).font(.footnote).foregroundStyle(KC.muted) }
                 }.padding(18).frame(maxWidth: 540)
             }.background(KC.card)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     HStack(spacing: 10) {
                         Button { reduced.toggle() } label: {
-                            Text("减少动态效果").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            Text(tr("减少动态效果")).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityHidden(true)
-                        Toggle("减少动态效果", isOn: $reduced).labelsHidden()
-                            .accessibilityLabel("减少动态效果").accessibilityIdentifier("motion.reduced")
+                        Toggle(tr("减少动态效果"), isOn: $reduced).labelsHidden()
+                            .accessibilityLabel(tr("减少动态效果")).accessibilityIdentifier("motion.reduced")
                             .frame(minHeight: 44)
                     }.padding(.horizontal, 20).padding(.vertical, 9).background(.bar)
                 }
-                .navigationTitle("思考与工具动效").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(tr("思考与工具动效")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("完成") { dismiss() }.accessibilityIdentifier("motion.done")
+                        Button(tr("完成")) { dismiss() }.accessibilityIdentifier("motion.done")
                     }
                 }
         }.tint(style.tint)

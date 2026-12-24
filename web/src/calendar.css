@@ -222,3 +222,6 @@ button.plan-card:focus-visible { border-color: var(--control-focus); }
   .day-number-line { margin-bottom: 3px; }
   .day-number { font-size: 12px; }
 }
+
+:lang(en) .calendar-summary { justify-content: space-between }
+:lang(en) .calendar-summary > span { line-height: 1.35 }

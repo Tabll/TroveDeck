@@ -1,10 +1,11 @@
+import { tr, translatedLabels, language } from './i18n.ts'
 export const activeStates = ['queued', 'running', 'awaiting_approval']
-export const stateLabel: Record<string,string> = { queued:'正在准备', running:'正在处理', awaiting_approval:'等待你的审批', completed:'已完成', failed:'执行未完成', canceled:'已停止', interrupted:'已中断', proposed:'准备调用', pending:'等待审批', approved:'已允许', executing:'正在调用', denied:'已拒绝', expired:'已过期', unknown:'结果待核对' }
-export const metricLabels: Record<string,string> = { input_tokens:'输入', output_tokens:'输出', cache_read_tokens:'缓存读取', cache_write_tokens:'缓存写入', uncached_input_tokens:'未缓存输入', reasoning_tokens:'思考', total_tokens:'合计' }
-export const effortLabels: Record<string,string> = {default:'模型默认',none:'关闭思考',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'更高',max:'最高'}
+export const stateLabel: Record<string,string> = translatedLabels({ queued:'正在准备', running:'正在处理', awaiting_approval:'等待你的审批', completed:'已完成', failed:'执行未完成', canceled:'已停止', interrupted:'已中断', proposed:'准备调用', pending:'等待审批', approved:'已允许', executing:'正在调用', denied:'已拒绝', expired:'已过期', unknown:'结果待核对' })
+export const metricLabels: Record<string,string> = translatedLabels({ input_tokens:'输入', output_tokens:'输出', cache_read_tokens:'缓存读取', cache_write_tokens:'缓存写入', uncached_input_tokens:'未缓存输入', reasoning_tokens:'思考', total_tokens:'合计' })
+export const effortLabels: Record<string,string> = translatedLabels({default:'模型默认',none:'关闭思考',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'更高',max:'最高'})
 export function applyAssistantEvent(run: any, event: any, usage: any[]) {
   if (event.seq <= run.event_seq) return false
-  if (event.seq !== run.event_seq + 1) throw new Error('事件序号不连续，请重新载入对话')
+  if (event.seq !== run.event_seq + 1) throw new Error(tr('事件序号不连续，请重新载入对话'))
   const p = event.payload
   if (event.kind === 'delta') {
     let block = run.blocks.find((b:any) => b.key === p.key)
@@ -40,7 +41,7 @@ export function applyAssistantEvent(run: any, event: any, usage: any[]) {
   run.event_seq = event.seq
   return true
 }
-export const tokenText = (n: number | null | undefined) => n == null ? '未提供' : n.toLocaleString('zh-CN')
+export const tokenText = (n: number | null | undefined) => n == null ? tr('未提供') : n.toLocaleString(language.value)
 
 export function turnTokenUsage(items: {total_tokens?:number|null;complete?:boolean}[]) {
   const reported = items.filter(item => item.total_tokens != null)
@@ -51,7 +52,7 @@ export function turnTokenUsage(items: {total_tokens?:number|null;complete?:boole
 }
 
 export type AssistantImage = {id:string; name:string; url:string; status?:'uploading'|'ready'|'failed'; error?:string; file?:File; size?:number}
-export const moduleLabels:Record<string,string> = {knowledge:'知识库',todos:'待办',finance:'账本',calendar:'日历',secret_metadata:'凭据目录（无明文）',web:'联网搜索与网页读取'}
+export const moduleLabels:Record<string,string> = translatedLabels({knowledge:'知识库',todos:'待办',finance:'账本',calendar:'日历',secret_metadata:'凭据目录（无明文）',web:'联网搜索与网页读取'})
 export function turnPresentation(run:any) {
   const blocks = run.blocks || []
   const lastRound = blocks.reduce((max:number,b:any) => Math.max(max, Number(b.key?.split(':')[0]) || 0), 0)
@@ -67,5 +68,5 @@ export function runDuration(run:any) {
   if(!run.finished_at) return ''
   const seconds = Math.max(0,Math.round((Date.parse(run.finished_at)-Date.parse(run.created_at))/1000))
   if(!Number.isFinite(seconds)) return ''
-  return seconds>=60 ? `${Math.floor(seconds/60)} 分 ${seconds%60} 秒` : `${seconds} 秒`
+  return seconds>=60 ? tr('{0} 分 {1} 秒', Math.floor(seconds/60), seconds%60) : tr('{0} 秒', seconds)
 }

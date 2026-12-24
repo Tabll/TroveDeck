@@ -1,9 +1,10 @@
+import { tr, translatedLabels } from './i18n.ts'
 export const embeddingProtocols = [
-  { value: 'openai', label: 'OpenAI 兼容 · 文本' },
-  { value: 'dashscope', label: 'DashScope · 图文' },
-  { value: 'jina', label: 'Jina · 图文' },
+  { value: 'openai', get label() { return tr('OpenAI 兼容 · 文本') } },
+  { value: 'dashscope', get label() { return tr('DashScope · 图文') } },
+  { value: 'jina', get label() { return tr('Jina · 图文') } },
 ]
-export const embeddingStates: Record<string, string> = { running: '正在重建', paused: '已暂停', failed: '需要处理', ready: '等待切换', completed: '已切换', cancelled: '已取消' }
+export const embeddingStates: Record<string, string> = translatedLabels({ running: '正在重建', paused: '已暂停', failed: '需要处理', ready: '等待切换', completed: '已切换', cancelled: '已取消' })
 export function embeddingProgress(job: { total: number; completed: number }) { return job.total ? Math.min(100, Math.floor(job.completed / job.total * 100)) : 100 }
 export function embeddingPreset(protocol: string) {
   const common = { protocol, name: '', api_key: '', allow_private: false, send_dimensions: false, query_task: '', document_task: '' }

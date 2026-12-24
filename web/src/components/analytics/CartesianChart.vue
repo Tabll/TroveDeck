@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { amountText, axisText, chartScale, type ChartPoint, type ChartSeries } from '../../analytics'
 const props = withDefaults(defineProps<{ points: ChartPoint[]; series: ChartSeries[]; label: string; currency: string; mode?: 'bar' | 'line'; height?: number }>(), { mode: 'bar', height: 240 })
@@ -30,8 +31,8 @@ function key(event: KeyboardEvent) {
 </script>
 <template>
   <div ref="root" class="cartesian-chart">
-    <div class="chart-legend"><button v-for="(s, i) in series" :key="s.label" type="button" :aria-label="`${label}：显示${s.label}`" :aria-pressed="visibleIndices.includes(i)" :class="{ 'series-hidden': hidden.includes(i) }" @click="toggle(i)"><i :style="{ background: s.color }"/>{{ s.label }}</button><span class="chart-unit">{{ currency }}</span></div>
-    <svg :viewBox="`0 0 ${width} ${height}`" :height="height" role="group" tabindex="0" :aria-label="label + '，左右方向键查看，Home 和 End 跳到首尾'" @pointermove="selectAt" @keydown="key">
+    <div class="chart-legend"><button v-for="(s, i) in series" :key="s.label" type="button" :aria-label="tr('{0}：显示{1}', label, s.label)" :aria-pressed="visibleIndices.includes(i)" :class="{ 'series-hidden': hidden.includes(i) }" @click="toggle(i)"><i :style="{ background: s.color }"/>{{ s.label }}</button><span class="chart-unit">{{ currency }}</span></div>
+    <svg :viewBox="`0 0 ${width} ${height}`" :height="height" role="group" tabindex="0" :aria-label="label + tr('，左右方向键查看，Home 和 End 跳到首尾')" @pointermove="selectAt" @keydown="key">
       <title>{{ label }}</title>
       <g v-for="tick in scale.ticks" :key="tick" class="chart-axis"><line :x1="left" :x2="width - 12" :y1="y(tick)" :y2="y(tick)" :class="{ 'chart-zero': tick === 0 }"/><text :x="left - 8" :y="y(tick) + 4" text-anchor="end">{{ axisText(tick) }}</text></g>
       <template v-if="mode === 'bar'"><g v-for="(p, i) in points" :key="p.label"><rect v-for="j in visibleIndices" :key="j" :x="x(i) + (visibleIndices.indexOf(j) - visibleIndices.length / 2) * barWidth" :y="Math.min(y(0), y(Number(p.values[j])))" :width="Math.max(.5, barWidth - 2)" :height="Math.abs(y(Number(p.values[j])) - y(0))" rx="2" :fill="series[j].color" :opacity="i === active ? 1 : .82"/></g></template>

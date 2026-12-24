@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 /** Pure color conversion and semantic palette generation. No CSS is accepted from the API. */
 export const defaultThemeColor = '#2d624c'
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -15,10 +16,10 @@ export function watchSystemTheme(update: (dark: boolean) => void, media = window
   return () => media.removeEventListener('change', changed)
 }
 export const themePresets = [
-  { value: defaultThemeColor, label: '松绿' }, { value: '#3b5ccc', label: '靛蓝' },
-  { value: '#256b9a', label: '海蓝' }, { value: '#087e8b', label: '青碧' },
-  { value: '#7656a6', label: '暮紫' }, { value: '#b04f70', label: '玫瑰' },
-  { value: '#b16038', label: '陶土' }, { value: '#5b6472', label: '岩灰' },
+  { value: defaultThemeColor, get label() { return tr('松绿') } }, { value: '#3b5ccc', get label() { return tr('靛蓝') } },
+  { value: '#256b9a', get label() { return tr('海蓝') } }, { value: '#087e8b', get label() { return tr('青碧') } },
+  { value: '#7656a6', get label() { return tr('暮紫') } }, { value: '#b04f70', get label() { return tr('玫瑰') } },
+  { value: '#b16038', get label() { return tr('陶土') } }, { value: '#5b6472', get label() { return tr('岩灰') } },
 ]
 export function normalizeThemeColor(value: unknown): string | null {
   if (typeof value !== 'string') return null
