@@ -6,6 +6,7 @@ the run's module selection and document scope always bound the result.
 
 import re
 
+from .assistant_lists import list_tool
 from .assistant_tools import TOOL_MODULES, fingerprint, internal_tools, permitted_names
 from .common import Problem
 
@@ -85,23 +86,27 @@ def _loader(groups):
     }
 
 
-def routed_tools(modules, scope, prompt, loaded=()):
+def routed_tools(modules, scope, prompt, loaded=(), *, has_images=False):
     allowed = permitted_names(modules, scope)
-    # A small, explicitly narrowed selection is already cheap. Keep all its
-    # tools immediately usable, in particular for implicit follow-up requests.
-    if len(allowed) <= 10:
-        return internal_tools(modules, scope)
-
     text = prompt.casefold()
     full = set(loaded)
-    direct = set()
-    expand = _FULL.search(text)
-    for module, (pattern, reads) in _READS.items():
-        if module in modules and re.search(pattern, text):
-            if expand:
-                full.add(module)
-            else:
-                direct.update(reads)
+    # An attachment can add instructions beyond the text. Only narrow a
+    # complete text request for a catalog the user has actually enabled.
+    focus = None if has_images else list_tool(prompt)
+    if focus in allowed:
+        direct = {focus}
+    elif len(allowed) <= 10:
+        # Keep small selections immediately usable for implicit follow-ups.
+        return internal_tools(modules, scope)
+    else:
+        direct = set()
+        expand = _FULL.search(text)
+        for module, (pattern, reads) in _READS.items():
+            if module in modules and re.search(pattern, text):
+                if expand:
+                    full.add(module)
+                else:
+                    direct.update(reads)
     selected = {name for name in allowed if TOOL_MODULES[name] in full or name in direct or name in text}
     remaining = {TOOL_MODULES[name] for name in allowed if name not in selected}
     tools = internal_tools(modules, scope, names=selected)
@@ -111,7 +116,13 @@ def routed_tools(modules, scope, prompt, loaded=()):
 
 
 def tools_for_run(run):
-    return routed_tools(run.modules, run.source_scope, run.prompt, run.context_info.get("loaded_modules", []))
+    return routed_tools(
+        run.modules,
+        run.source_scope,
+        run.prompt,
+        run.context_info.get("loaded_modules", []),
+        has_images=bool(run.images),
+    )
 
 
 def load_definitions(run, tool, arguments):

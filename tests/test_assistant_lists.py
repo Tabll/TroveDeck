@@ -10,6 +10,7 @@ from test_assistant import begin, connection, post, response, scripted, wait_run
 from knowledgecenter import assistant_providers as providers
 from knowledgecenter import assistant_runtime as runtime
 from knowledgecenter.assistant_lists import list_request, list_text
+from knowledgecenter.assistant_routing import LOAD_TOOLS
 from knowledgecenter.assistant_tools import bounded_result
 from knowledgecenter.cli import create_user
 from knowledgecenter.common import Problem
@@ -155,9 +156,9 @@ def test_other_allowed_name_lists(client, user, monkeypatch, prompt, name, table
 def test_fallback_keeps_normal_second_round(client, user, monkeypatch, case):
     calls = [(LIBRARIES, {})]
     if case == "siblings":
-        calls.append(("kb_list_documents", {}))
+        calls.append((LIBRARIES, {}))
     if case == "different":
-        calls = [("kb_list_documents", {})]
+        calls = [(LOAD_TOOLS, {"modules": ["knowledge"]})]
     if case in {"error", "partial"}:
         result = {"error": "failed"} if case == "error" else {"items": [], "has_more": True}
         monkeypatch.setattr(runtime, "invoke", lambda *a: result)
@@ -177,8 +178,9 @@ def test_fallback_keeps_normal_second_round(client, user, monkeypatch, case):
     assert [b["text"] for b in done["blocks"] if b["kind"] == "text"][-1] == "由模型回答"
 
 
-def test_unoffered_sibling_blocks_the_whole_batch(client, user, monkeypatch):
-    requests = scripted(monkeypatch, [response("", [(LIBRARIES, {}), ("todo_list_lists", {})])])
+@pytest.mark.parametrize("hidden", ["todo_list_lists", "kb_list_documents"])
+def test_unoffered_sibling_blocks_the_whole_batch(client, user, monkeypatch, hidden):
+    requests = scripted(monkeypatch, [response("", [(LIBRARIES, {}), (hidden, {})])])
     run = begin(client, connection(client), QUESTION, modules=MODULES)
     done = wait_run(client, run["id"])
     assert done["state"] == "failed" and done["error_code"] == "tool_forbidden" and len(requests) == 1

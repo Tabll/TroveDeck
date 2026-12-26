@@ -1,4 +1,4 @@
-"""Render a complete, authorized name list only for unambiguous requests."""
+"""Recognize catalog reads and render only unambiguous, complete name lists."""
 
 import re
 
@@ -9,6 +9,46 @@ _LISTS = {
     "todo_list_lists": ("待办清单", "待办清单|清单", "to-?do lists"),
     "finance_list_books": ("账本", "账本", "ledgers"),
 }
+
+# These fields come from the list itself. They still need a model answer.
+_FIELDS = {
+    "kb_list_libraries": ("说明|描述|简介|在线状态", "descriptions?|online status"),
+    "todo_list_lists": ("颜色|归档状态", "colou?rs?|archive status"),
+    "finance_list_books": ("币种|时区", "currenc(?:y|ies)|time zones?"),
+}
+
+
+def list_tool(prompt):
+    """A routing hint only. Never use this broader match to return names directly."""
+    if len(prompt) > 160:
+        return None
+    text = re.sub(r"\s+", " ", prompt.strip()).casefold()
+    for tool, (_, nouns, english) in _LISTS.items():
+        noun = f"(?:{nouns})"
+        if not re.search(rf"{noun}|\b{english}\b", text):
+            continue
+        if list_request(text, tool, standalone=True):
+            return tool
+
+        field, en_field = _FIELDS[tool]
+        if tool == "kb_list_libraries":
+            text = re.sub(r"[，,](?:不用|无需|不要)(?:查|查询|读取)文档(?=[。？?！!]?$)", "", text)
+        if re.fullmatch(
+            rf"(?:请|麻烦)?(?:帮我)?(?:查询|查一下|看看)?我?(?:现在|目前|一共)?有(?:多少个?|几个){noun}[？?。]?"
+            rf"|how many {english} do i have\??",
+            text,
+        ):
+            return tool
+        if re.fullmatch(
+            rf"(?:请|麻烦)?(?:帮我)?(?:只?查询一次{noun}列表[，,])?"
+            rf"(?:列出|列一下|显示|查看|查询|给出)(?:我的?)?(?:每个|所有|全部)?{noun}的?"
+            rf"(?:(?:名称|名字)(?:及|和|与|、))?(?:{field})"
+            rf"(?:[。，,](?:只回复|格式为|只返回)[“「]?名称[（(](?:{field})[）)][”」]?)?[。？?！!]?"
+            rf"|(?:please )?(?:list|show) my {english} (?:with|and) (?:their )?(?:{en_field})[.!?]?",
+            text,
+        ):
+            return tool
+    return None
 
 
 def list_request(prompt, tool, *, standalone):

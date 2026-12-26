@@ -10,6 +10,7 @@ from test_assistant import begin, connection, post, response, scripted, wait_run
 from knowledgecenter import assistant_providers as providers
 from knowledgecenter import assistant_runtime as runtime
 from knowledgecenter.assistant_budget import reservation_estimate
+from knowledgecenter.assistant_lists import list_request
 from knowledgecenter.assistant_routing import LOAD_TOOLS, routed_tools
 from knowledgecenter.assistant_tools import TOOL_MODULES, internal_tools
 from knowledgecenter.db import transaction
@@ -20,6 +21,88 @@ DEFAULT = ["knowledge", "todos", "finance", "calendar"]
 
 def names(tools):
     return {t["name"] for t in tools}
+
+
+@pytest.mark.parametrize(
+    ("question", "tool", "direct"),
+    [
+        ("我有哪些资料库？", "kb_list_libraries", True),
+        ("请查一下我有哪几个资料库，只查询一次资料库列表，只回复资料库名称。", "kb_list_libraries", True),
+        ("列出我的待办清单名称", "todo_list_lists", True),
+        ("请只列出我的账本名称。", "finance_list_books", True),
+        ("List my libraries, names only.", "kb_list_libraries", True),
+        ("What are my to-do lists?", "todo_list_lists", True),
+        ("Show my ledgers", "finance_list_books", True),
+        ("我一共有几个知识库？", "kb_list_libraries", False),
+        ("How many to-do lists do I have?", "todo_list_lists", False),
+        ("请列出我所有资料库的名称和说明。", "kb_list_libraries", False),
+        ("显示我的知识库在线状态", "kb_list_libraries", False),
+        ("列出待办清单的名称和归档状态", "todo_list_lists", False),
+        ("List my to-do lists with colors", "todo_list_lists", False),
+        ("列出每个账本的币种", "finance_list_books", False),
+        ("Please list my ledgers and their currencies.", "finance_list_books", False),
+    ],
+)
+def test_catalog_query_offers_one_read_and_a_way_to_expand(question, tool, direct):
+    tools = routed_tools(DEFAULT, {}, question)
+    assert [t["name"] for t in tools] == [tool, LOAD_TOOLS]
+    assert not any(t["approval"] for t in tools)
+    assert set(tools[-1]["schema"]["properties"]["modules"]["items"]["enum"]) == set(DEFAULT)
+    assert bool(list_request(question, tool, standalone=True)) is direct
+    assert tools == routed_tools(list(reversed(DEFAULT)), {}, question)
+    assert tools[:1] == internal_tools(DEFAULT, names={tool})
+
+
+@pytest.mark.parametrize(
+    ("prompt", "necessary"),
+    [
+        ("列出资料库及其文档数量", {"kb_list_libraries", "kb_list_documents"}),
+        ("搜索资料库中关于报销的文章", {"kb_search", "kb_read_article"}),
+        ("列出我的资料库，并创建一个新的资料库", {"kb_list_libraries", "kb_create_library"}),
+        ("我有哪些待办清单？顺便列出未完成任务。", {"todo_list_lists", "todo_list_items"}),
+        ("我有几个账本？本月支出多少？", {"finance_list_books", "finance_statistics"}),
+        ("我有哪些资料库和待办清单？", {"kb_list_libraries", "todo_list_lists"}),
+        ("List my libraries with descriptions and search each one.", {"kb_search", "kb_list_libraries"}),
+        ("列出我的账本名称，再调用 finance_list_accounts", {"finance_list_accounts", "finance_list_books"}),
+    ],
+)
+def test_compound_queries_keep_the_existing_read_or_write_path(prompt, necessary):
+    assert necessary <= names(routed_tools(DEFAULT, {}, prompt))
+
+
+def test_focus_preserves_images_small_selections_and_scope_limits():
+    question = "我有哪些资料库？"
+    assert "kb_search" in names(routed_tools(DEFAULT, {}, question, has_images=True))
+    assert routed_tools([], {}, question) == []
+    assert "kb_list_libraries" not in names(routed_tools(["todos", "finance"], {}, question))
+    assert names(routed_tools(["todos"], {}, "列出我的待办清单名称")) == {"todo_list_lists", LOAD_TOOLS}
+    assert routed_tools(["todos"], {}, "继续上次的任务") == internal_tools(["todos"])
+    narrow = {"mode": "libraries", "library_ids": ["synthetic"]}
+    small = routed_tools(DEFAULT, narrow, question)
+    assert names(small) == {"kb_list_libraries", LOAD_TOOLS}
+    assert "finance" not in small[-1]["schema"]["properties"]["modules"]["items"]["enum"]
+    expanded = routed_tools(DEFAULT, narrow, question, loaded=DEFAULT)
+    assert expanded == internal_tools(DEFAULT, narrow)
+    assert "finance_list_books" not in names(routed_tools(DEFAULT, narrow, "列出我的账本"))
+    assert "kb_create_library" not in names(expanded)
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions", "anthropic"])
+def test_catalog_budget_and_request_share_the_small_tool_set(protocol):
+    conn = {"id": "test", "protocol": protocol, "config": {"model": "synthetic", "max_output_tokens": 256}}
+    for question, control in [
+        ("我有哪些资料库？", "搜索知识库"),
+        ("我有哪些待办清单？", "查询待办任务"),
+        ("我有哪些账本？", "查询账本流水"),
+    ]:
+        history = [{"role": "user", "content": question}]
+        tools = routed_tools(DEFAULT, {}, question)
+        original = routed_tools(DEFAULT, {}, control)
+        body = providers.request_body(conn, history, tools, "default")
+        assert len(body["tools"]) == 2
+        actual = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
+        assert actual + 256 == reservation_estimate(conn, history, tools, "default")["text_tool_tokens"]
+        assert actual + 256 < reservation_estimate(conn, history, original, "default")["text_tool_tokens"]
 
 
 @pytest.mark.parametrize(
@@ -106,9 +189,43 @@ def test_common_read_does_not_require_a_discovery_round(client, user, monkeypatc
     done = wait_run(client, run["id"])
     assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 2
     assert requests[0]["tools"] == requests[1]["tools"]
-    assert "kb_list_libraries" in names(requests[0]["tools"])
-    assert "kb_create_library" not in names(requests[0]["tools"])
+    assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
     assert [b["name"] for b in done["blocks"] if b["kind"] == "tool"] == ["kb_list_libraries"]
+
+
+def test_catalog_metadata_keeps_model_answer_and_stable_tools(client, user, monkeypatch):
+    requests = scripted(monkeypatch, [response("", [("kb_list_libraries", {})]), response("这里是说明")])
+    run = begin(client, connection(client), "请列出我的资料库名称和说明。", modules=DEFAULT)
+    done = wait_run(client, run["id"])
+    assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 2
+    assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
+    assert requests[0]["tools"] == requests[1]["tools"]
+    assert [b["text"] for b in done["blocks"] if b["kind"] == "text"][-1] == "这里是说明"
+
+
+def test_catalog_can_expand_and_the_next_turn_starts_fresh(client, user, monkeypatch):
+    question = "请只列出我的资料库名称。"
+    requests = scripted(
+        monkeypatch,
+        [
+            response("", [(LOAD_TOOLS, {"modules": ["knowledge"]})]),
+            response("", [("kb_list_documents", {})]),
+            response("已处理"),
+            response("", [("kb_list_libraries", {})]),
+        ],
+    )
+    model = connection(client)
+    first = begin(client, model, question, modules=DEFAULT)
+    done = wait_run(client, first["id"])
+    assert done["state"] == "completed" and len(requests) == len(done["usage"]) == 3
+    assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
+    assert names(requests[1]["tools"]) == names(internal_tools(["knowledge"])) | {LOAD_TOOLS}
+    assert requests[1]["tools"] == requests[2]["tools"]
+    assert "knowledge" not in requests[1]["tools"][-1]["schema"]["properties"]["modules"]["items"]["enum"]
+    second = begin(client, model, question, modules=DEFAULT, conv=first["conversation_id"])
+    final = wait_run(client, second["id"])
+    assert final["state"] == "completed" and len(final["usage"]) == 1
+    assert len(requests) == 4 and requests[3]["tools"] == requests[0]["tools"]
 
 
 def test_loader_survives_approval_but_is_confined_to_one_turn(client, user, monkeypatch):
