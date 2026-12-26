@@ -6,11 +6,13 @@ the run's module selection and document scope always bound the result.
 
 import re
 
+from .actions import registry
 from .assistant_lists import list_tool
 from .assistant_tools import TOOL_MODULES, fingerprint, internal_tools, permitted_names
 from .common import Problem
 
 LOAD_TOOLS = "assistant_load_tools"
+MAX_TOOLS = 100
 
 # Stable order across clients and across rounds. Each shortcut covers a common
 # read path including the tools needed to resolve IDs before reading details.
@@ -55,6 +57,31 @@ _FULL = re.compile(
     r"记账|记一笔|入账|转账|工资|薪资|社保|公积金|回收站|草稿|提案|"
     r"\b(?:create|add|save|edit|update|delete|restore|complete|mark|schedule|draft|propose|salary|transfer)\b"
 )
+
+_RETRY = re.compile(
+    r"(?:麻烦|请)?你?(?:帮我)?(?:重来|重试|继续|接着|"
+    r"(?:再|重新)(?:帮我)?(?:来|试一试|试试?|重试|查查?|搜搜?|找找?|看看?|尝试|检索))"
+    r"(?:一下子?|一遍|一次|下|看看|试试|上次的|刚才的)?(?:吧|呢|啊|呀|可以吗|好吗)?"
+    r"|(?:please )?(?:try again|retry|again|continue|go on|search again|check again)(?: please)?"
+)
+
+
+def is_retry(prompt):
+    text = prompt.strip().casefold().rstrip("。？！?!….,，").strip()
+    return len(text) <= 32 and _RETRY.fullmatch(text) is not None
+
+
+def with_retry_reads(run, tools, previous_name):
+    """Offer one module's read shortcut without restoring its full tool set."""
+    module = TOOL_MODULES.get(previous_name)
+    if module not in {"knowledge", "todos", "finance", "calendar"}:
+        return tools
+    allowed = permitted_names(run.modules, run.source_scope)
+    reads = {name for name in allowed if name in _READS[module][1] and not registry[name].write}
+    missing = reads - {t["name"] for t in tools}
+    if previous_name not in missing or len(tools) + len(missing) > MAX_TOOLS:
+        return tools
+    return internal_tools(run.modules, run.source_scope, names=missing) + tools
 
 
 def _loader(groups):

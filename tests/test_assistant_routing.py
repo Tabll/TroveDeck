@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -10,9 +11,10 @@ from test_assistant_history import conversation, seed_run
 
 from knowledgecenter import assistant_providers as providers
 from knowledgecenter import assistant_runtime as runtime
+from knowledgecenter.actions import registry
 from knowledgecenter.assistant_budget import reservation_estimate
 from knowledgecenter.assistant_lists import list_request
-from knowledgecenter.assistant_routing import LOAD_TOOLS, routed_tools
+from knowledgecenter.assistant_routing import LOAD_TOOLS, is_retry, routed_tools, with_retry_reads
 from knowledgecenter.assistant_tools import TOOL_MODULES, internal_tools
 from knowledgecenter.db import transaction
 from knowledgecenter.models import AssistantRun, AssistantToolCall, TodoList
@@ -184,6 +186,137 @@ def test_stable_prefix_and_small_ordinary_request(protocol):
     assert "memory-only" in json.dumps(private) and LOAD_TOOLS not in json.dumps(private)
 
 
+def test_only_explicit_short_retries_can_reuse_read_hints():
+    for text in (
+        "请再试一下。",
+        "继续",
+        "接着吧",
+        "重试",
+        "再查一遍",
+        "再帮我试一试",
+        "Please try again!",
+        "retry",
+    ):
+        assert is_retry(text)
+    for text in ("再见", "不要重试", "继续删除", "再来一个笑话", "retry and delete", "再试一下，转账"):
+        assert not is_retry(text)
+    run = SimpleNamespace(modules=[*DEFAULT, "secret_metadata"], source_scope={})
+    tools = routed_tools(run.modules, {}, "继续")
+    for name in (
+        "kb_create_library",
+        "assistant_propose_document",
+        "secrets_find_entries",
+        "ext_1",
+        LOAD_TOOLS,
+    ):
+        assert with_retry_reads(run, tools, name) == tools
+    for name in ("kb_search", "todo_list_items", "finance_statistics", "calendar_events"):
+        reads = with_retry_reads(run, tools, name)
+        assert name in names(reads) and LOAD_TOOLS in names(reads)
+        assert all(
+            TOOL_MODULES[n] == TOOL_MODULES[name] and not registry[n].write
+            for n in names(reads) - {LOAD_TOOLS}
+        )
+    full = tools + [{"name": f"ext_{i}"} for i in range(99)]
+    assert with_retry_reads(run, full, "kb_search") == full
+
+
+@pytest.mark.parametrize("boundary", ["disabled", "conversation", "topic", "scope", "revoked"])
+def test_retry_respects_current_scope_and_history_cutoffs(client, user, monkeypatch, boundary):
+    model = connection(client)
+    requests = scripted(monkeypatch, [response("无操作")])
+    first = begin(client, model, "我有哪些资料库？", modules=DEFAULT)
+    done = wait_run(client, first["id"])
+    assert done["state"] == "completed" and not requests
+    conv = done["conversation_id"]
+    if boundary == "topic":
+        seed_run(user, {"id": conv})
+    elif boundary == "conversation":
+        conv = None
+    elif boundary in {"scope", "revoked"}:
+        with transaction() as db:
+            row = db.get(AssistantRun, first["id"])
+            if boundary == "scope":
+                row.source_scope = {"mode": "documents", "document_ids": [first["id"]]}
+            else:
+                row.context_info = {**row.context_info, "documents": {"missing": 1}}
+    modules = DEFAULT[1:] if boundary == "disabled" else DEFAULT
+    retry = begin(client, model, "再试试", modules=modules, conv=conv)
+    result = wait_run(client, retry["id"])
+    assert result["state"] == "completed" and len(requests) == 1
+    assert names(requests[0]["tools"]) == {LOAD_TOOLS}
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_interrupted_search_only_suggests_reads_after_timeout(client, user, monkeypatch, timeout):
+    model = connection(client)
+    with monkeypatch.context() as setup:
+        setup.setattr(runtime, "launch", lambda *_: None)
+        first = begin(client, model, "搜索知识库", modules=DEFAULT)
+        request = {"id": "synthetic", "name": "kb_search", "arguments": '{"query":"园艺"}'}
+        runtime.save_response(
+            first["id"],
+            {"role": "assistant", "content": "", "tool_calls": [request]},
+            internal_tools(DEFAULT),
+            1,
+        )
+        runtime.finish_run(
+            first["id"], "failed" if timeout else "canceled", error_code="timeout" if timeout else None
+        )
+    requests = scripted(monkeypatch, [response("仅说明")])
+    retry = begin(client, model, "再试试", modules=DEFAULT, conv=first["conversation_id"])
+    result = wait_run(client, retry["id"])
+    assert result["state"] == "completed" and len(requests) == 1
+    assert ("kb_search" in names(requests[0]["tools"])) is timeout
+    assert all(b["kind"] != "tool" for b in result["blocks"])
+
+
+def test_retry_reads_survive_discovery_without_reusing_old_grants(client, user, monkeypatch):
+    model = connection(client)
+    requests = scripted(
+        monkeypatch,
+        [
+            response("", [(LOAD_TOOLS, {"modules": ["todos"]})]),
+            response("仅说明"),
+        ],
+    )
+    first = begin(client, model, "我有哪些资料库？", modules=DEFAULT)
+    done = wait_run(client, first["id"])
+    retry = begin(client, model, "Try again!", modules=DEFAULT, conv=done["conversation_id"])
+    result = wait_run(client, retry["id"])
+    assert result["state"] == "completed" and len(requests) == 2
+    assert requests[0]["tools"] == routed_tools(DEFAULT, {}, "搜索知识库")
+    assert "todo_create_list" in names(requests[1]["tools"])
+    assert "kb_search" in names(requests[1]["tools"])
+    assert "kb_create_library" not in names(requests[1]["tools"])
+    assert not any(b.get("name") == "kb_search" for b in result["blocks"])
+    for request, usage in zip(requests, result["usage"], strict=True):
+        estimate = reservation_estimate(
+            runtime.catalog.get_connection(model["id"]),
+            request["history"],
+            request["tools"],
+            request["effort"],
+        )
+        assert usage["reservation"]["text_tool_tokens"] == estimate["text_tool_tokens"]
+
+
+def test_duplicate_call_id_and_forbidden_module_are_distinct(client, user, monkeypatch):
+    model = connection(client)
+    # A catalog question may be answered directly, without a second round.
+    prompt = "分析知识库中的园艺说明"
+    step = response("查询中", [("kb_list_libraries", {})])
+    requests = scripted(monkeypatch, [step, step, step])
+    first = begin(client, model, prompt, modules=DEFAULT)
+    duplicate = wait_run(client, first["id"])
+    assert len(requests) == 2
+    assert duplicate["error_code"] == "provider_tool_invalid" and "标识重复" in duplicate["error"]
+    assert len([b for b in duplicate["blocks"] if b["kind"] == "tool"]) == 1
+    second = begin(client, model, prompt, modules=DEFAULT[1:])
+    forbidden = wait_run(client, second["id"])
+    assert forbidden["error_code"] == "tool_forbidden" and "未授权" in forbidden["error"]
+    assert "标识重复" not in forbidden["error"] and "未加载" not in forbidden["error"]
+
+
 def test_common_read_does_not_require_a_discovery_round(client, user, monkeypatch):
     requests = scripted(monkeypatch, [])
     run = begin(client, connection(client), prompt="我有哪些资料库？", modules=DEFAULT)
@@ -311,6 +444,7 @@ def test_loading_and_calling_a_hidden_tool_together_rolls_back(client, user, mon
     run = begin(client, connection(client), modules=DEFAULT)
     done = wait_run(client, run["id"])
     assert done["error_code"] == "tool_forbidden"
+    assert "本轮未加载" in done["error"]
     assert "loaded_modules" not in done["context_info"]
     with transaction() as db:
         assert not db.scalar(select(AssistantToolCall).where(AssistantToolCall.run_id == run["id"]))

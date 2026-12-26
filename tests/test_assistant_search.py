@@ -139,6 +139,67 @@ def test_list_then_search_reaches_embedding_and_settles_once(client, user, monke
         assert (charge.owner_id, charge.state, charge.charged_tokens) == (user, "settled", 7)
 
 
+@pytest.mark.parametrize("rejected_retry", [False, True])
+def test_retry_after_search_timeout_offers_reads_before_the_model(
+    client, user, monkeypatch, search_index, rejected_retry
+):
+    doc_id, requests, conflicts = search_index
+    modules = ["knowledge", "todos", "finance", "calendar"]
+    model = connection(client)
+
+    def timeout():
+        yield from ()
+        raise TimeoutError
+
+    plan = [("kb_search", {"query": QUERY}), ("kb_list_documents", {})]
+    chats = scripted(
+        monkeypatch,
+        [
+            response("", [("kb_list_libraries", {}), plan[0]]),
+            timeout(),
+            *(
+                [response("", [plan[0], ("kb_create_library", {"name": "Not offered"})])]
+                if rejected_retry
+                else []
+            ),
+            response("", plan),
+            response("找到了"),
+        ],
+    )
+    first = begin(client, model, "在知识库搜索园艺资料", modules=modules)
+    prior = wait_run(client, first["id"])
+    assert prior["error_code"] == "timeout"
+    conv = prior["conversation_id"]
+    if rejected_retry:
+        rejected = begin(client, model, "再试一次", modules=modules, conv=conv)
+        failed = wait_run(client, rejected["id"])
+        assert failed["error_code"] == "tool_forbidden"
+        with transaction() as db:
+            assert not db.scalar(select(AssistantToolCall).where(AssistantToolCall.run_id == rejected["id"]))
+    assert len(requests) == 1
+    offset = len(chats)
+    retry = begin(client, model, "请再试一下。", modules=modules, conv=conv)
+    done = wait_run(client, retry["id"])
+    offered = chats[offset]["tools"]
+    assert {"kb_search", "kb_list_documents"} <= {t["name"] for t in offered}
+    assert all(not t["approval"] for t in offered)
+    assert done["state"] == "completed" and len(chats) == offset + 2
+    assert chats[offset + 1]["tools"] == offered
+    assert conflicts == [] and requests == [("query", [{"text": QUERY}])] * 2
+    with transaction() as db:
+        calls = list(
+            db.scalars(
+                select(AssistantToolCall)
+                .where(AssistantToolCall.run_id == retry["id"])
+                .order_by(AssistantToolCall.ordinal)
+            )
+        )
+        assert [(c.name, c.state) for c in calls] == [(name, "completed") for name, _ in plan]
+        assert calls[0].result["mode"] == "semantic" and calls[0].result["items"][0]["document_id"] == doc_id
+        charges = db.scalars(select(TokenCharge).where(TokenCharge.source == "embedding"))
+        assert [(c.state, c.charged_tokens) for c in charges] == [("settled", 7)] * 2
+
+
 @pytest.mark.parametrize("interrupt", ["stop", "memory", "logout", "timeout"])
 def test_inflight_search_is_interruptible_and_discards_late_results(
     client, user, monkeypatch, search_index, interrupt

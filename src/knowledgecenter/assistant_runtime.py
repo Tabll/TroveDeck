@@ -20,13 +20,14 @@ from . import error_reporting
 from .actions import invoke
 from .assistant_lists import list_request, list_text, list_tool, prefetch_tool
 from .assistant_network import ModelSession
-from .assistant_routing import LOAD_TOOLS, load_definitions, tools_for_run
+from .assistant_routing import LOAD_TOOLS, MAX_TOOLS, load_definitions, tools_for_run
 from .assistant_tools import (
     MODULES,
     bounded_result,
     delegated_actor,
     fingerprint,
     internal_tools,
+    permitted_names,
     preview_targets,
     validate_arguments,
 )
@@ -585,8 +586,15 @@ def save_response(run_id, message, tools, round_number):
         )
         for index, value in enumerate(message["tool_calls"]):
             tool = by_name.get(value["name"])
-            if not tool or value["id"] in used:
-                raise Problem("tool_forbidden", "模型请求了未授权或重复的工具，未执行", 403)
+            if value["id"] in used:
+                raise Problem("provider_tool_invalid", "模型工具标识重复，未执行", 502)
+            used.add(value["id"])
+            if not tool:
+                if value["name"] in permitted_names(run.modules, run.source_scope):
+                    raise Problem(
+                        "tool_forbidden", "本轮未加载模型请求的工具，未执行。请在问题中写明要使用的模块后重试。", 403,
+                    )
+                raise Problem("tool_forbidden", "模型请求了本轮未授权的工具，未执行。请检查工具范围。", 403)
             arguments = json.loads(value["arguments"])
             loading = tool["source"] == "internal" and tool["name"] == LOAD_TOOLS
             if loading:
@@ -1012,10 +1020,11 @@ async def execute(run_id):
                                 await asyncio.to_thread(catalog.get_connection, connection_id, owner_id=run.owner_id)
                             )
                         )
-                    if len(tools) > 100:
+                    if len(tools) > MAX_TOOLS:
                         raise Problem("tool_limit", "所选工具超过 100 个，请缩小外部工具范围", 422)
                     from .assistant_context import prepare, suggest_memory
                     prepared = await prepare(run_id, connection, tools)
+                    tools = prepared["tools"]
                     if run.context_info.get("force_compact"):
                         refreshed = await asyncio.to_thread(snapshot, run_id)
                         message = "上下文已整理，原始消息仍保留；你保存的对话重点会原样带入后续请求。" if refreshed.context_info.get("compacted") else "当前上下文无需整理，原始消息和对话重点仍保留。"
