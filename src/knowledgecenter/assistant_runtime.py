@@ -17,6 +17,8 @@ from . import assistant_images as images
 from . import assistant_mcp as remote
 from . import assistant_providers as providers
 from .actions import invoke
+from .assistant_lists import list_request, list_text
+from .assistant_network import ModelSession
 from .assistant_routing import LOAD_TOOLS, load_definitions, tools_for_run
 from .assistant_tools import (
     MODULES,
@@ -648,6 +650,34 @@ def complete_call(db, run, call, result, state="completed"):
     emit(db, run, "tool", public_tool(call))
 
 
+def present_list(run_id, request, empty):
+    """Finish only a single successful read. Keep its tool result and a replayable answer."""
+    from .assistant_context import assert_fresh
+
+    with transaction() as db:
+        run = checked_run(db, run_id)
+        call = db.scalar(select(AssistantToolCall).where(
+            AssistantToolCall.run_id == run_id, AssistantToolCall.provider_id == request["id"]
+        ))
+        if (
+            not call or call.name != request["name"] or call.source != "internal"
+            or call.state != "completed" or call.arguments != {} or call.preview["approval"]
+            or run.round_count != 1 or len(run.context) != 3
+            or run.context[-1].get("tool_call_id") != call.provider_id
+        ):
+            return False
+        text = list_text(call.result, empty)
+        if not text:
+            return False
+        assert_fresh(db, run)
+        run.context = [*run.context, {"role": "assistant", "content": text, "tool_calls": []}]
+        # All clients fold text in a group containing a tool into the activity
+        # panel. Start an answer group without incrementing the billed round.
+        key = f"{run.round_count + 1}:text"
+        emit(db, run, "delta", {"key": key, "type": "text", "delta": text})
+        return True
+
+
 def decision(actor, session_hash, call_id, allow, expected_fingerprint):
     with transaction() as db:
         identity = db.get(AssistantToolCall, call_id)
@@ -878,7 +908,7 @@ async def execute(run_id):
         async with execution_slot(run_id) as claimed:
             if not claimed:
                 return
-            async with asyncio.timeout(600):
+            async with asyncio.timeout(600), ModelSession() as session:
                 initial = await asyncio.to_thread(snapshot, run_id)
                 if initial.model.get("capability_checks"):
                     from .assistant_capabilities import execute_tests
@@ -931,7 +961,7 @@ async def execute(run_id):
                     sent_first = sent_text = False
                     try:
                         async for kind, payload in providers.stream_model(
-                            connection, history, tools, run.reasoning, accumulator
+                            {**connection, "_model_session": session}, history, tools, run.reasoning, accumulator
                         ):
                             if kind == "tool_delta":
                                 key, typ = f"{round_number}:tool:{payload['index']}", "tool_stream"
@@ -967,12 +997,21 @@ async def execute(run_id):
                     finally:
                         await asyncio.shield(asyncio.to_thread(save_usage, usage_id, accumulator, valid))
                     await asyncio.to_thread(save_response, run_id, message, tools, round_number)
-                    if not message["tool_calls"]:
-                        await suggest_memory(run_id, connection)
-                        await asyncio.to_thread(finish_run, run_id, "completed")
-                        return
-                    if not await process_calls(run_id):
-                        return
+                    calls = message["tool_calls"]
+                    if calls:
+                        if not await process_calls(run_id):
+                            return
+                        if (
+                            round_number != 1 or len(calls) != 1 or message["content"].strip()
+                            or run.images or run.model.get("probe")
+                        ):
+                            continue
+                        empty = list_request(run.prompt, calls[0]["name"], standalone=len(history) == 1)
+                        if not empty or not await asyncio.to_thread(present_list, run_id, calls[0], empty):
+                            continue
+                    await suggest_memory(run_id, connection)
+                    await asyncio.to_thread(finish_run, run_id, "completed")
+                    return
     except asyncio.CancelledError:
         await asyncio.to_thread(
             finish_run, run_id, "canceled", "已停止；已开始的工具可能已经生效，请核对执行记录。"

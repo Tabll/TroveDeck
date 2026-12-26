@@ -10,7 +10,8 @@ import time
 import httpx
 import pytest
 
-from knowledgecenter import assistant_mcp, assistant_providers
+from knowledgecenter import assistant_mcp, assistant_network, assistant_providers
+from knowledgecenter.common import Problem
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +53,114 @@ def fixture_url(tmp_path_factory):
             proc.wait(timeout=10)
 
 
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions", "anthropic"])
+async def test_model_socket_lifetime_and_fresh_cookie_jar(fixture_url, monkeypatch, protocol):
+    events, lookups, cookies = [], [], []
+    send = httpx.AsyncHTTPTransport.handle_async_request
+    resolver = socket.getaddrinfo
+
+    async def observe(transport, request):
+        async def trace(name, _):
+            events.append(name)
+
+        cookies.append(request.headers.get("cookie"))
+        request.extensions["trace"] = trace
+        response = await send(transport, request)
+        response.headers["set-cookie"] = "provider=discard; Path=/"
+        return response
+
+    def rotating_dns(host, port, *args, **kwargs):
+        if host != "model.example":
+            return resolver(host, port, *args, **kwargs)
+        lookups.append(host)
+        ips = ["127.0.0.1", "127.0.0.2"]
+        if len(lookups) == 2:
+            ips.reverse()
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in ips]
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", observe)
+    monkeypatch.setattr(socket, "getaddrinfo", rotating_dns)
+    connection = {
+        "id": "model", "version": 1, "protocol": protocol,
+        "endpoint": fixture_url.replace("127.0.0.1", "model.example") + "/v1",
+        "config": {"allow_private": True, "model": "synthetic", "max_output_tokens": 1000},
+    }
+
+    async def ask(**extra):
+        a = assistant_providers.ResponseAccumulator(protocol, "model")
+        history = [{"role": "user", "content": "连接测试"}]
+        async for _ in assistant_providers.stream_model({**connection, **extra}, history, [], "default", a):
+            pass
+        assert a.message()["content"]
+
+    async with assistant_network.ModelSession() as session:
+        await ask(_model_session=session)
+        await ask(_model_session=session)
+        assert events.count("connection.connect_tcp.started") == 1
+        assert len(lookups) == 2 and cookies == [None, None]
+        await ask(_model_session=session, version=2)
+        assert events.count("connection.connect_tcp.started") == 2
+    async with assistant_network.ModelSession() as other:
+        await ask(_model_session=other, version=2)
+    await ask()
+    await ask()
+    assert events.count("connection.connect_tcp.started") == 5
+    assert len(lookups) == 6 and not any(cookies)
+
+
+async def test_model_session_rechecks_dns_and_closes_on_rejection(monkeypatch):
+    answers = iter([
+        ["8.8.8.8", "8.8.4.4"], ["8.8.4.4", "8.8.8.8"],
+        ["8.8.4.4"], ["8.8.4.4", "169.254.169.254"],
+    ])
+    monkeypatch.setattr(
+        assistant_network.socket, "getaddrinfo",
+        lambda *args: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in next(answers)],
+    )
+    closed = []
+    close = httpx.AsyncHTTPTransport.aclose
+
+    async def observed(pool):
+        closed.append(pool)
+        await close(pool)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "aclose", observed)
+    with pytest.raises(Problem) as denied:
+        async with assistant_network.ModelSession() as session:
+            conn = {
+                "id": "model", "version": 1, "protocol": "responses", "endpoint": "https://test.invalid",
+                "config": {"model": "synthetic"}, "_model_session": session,
+            }
+            for expected_closures in (0, 0, 1, None):
+                async with await assistant_network.client_for(conn):
+                    assert len(closed) == expected_closures
+    assert denied.value.code == "endpoint_rejected"
+    assert len(closed) == 2 and closed[0] is not closed[1]
+
+
+@pytest.mark.parametrize("tail", ["hang", "disconnect", "extra", "cancel"])
+async def test_done_marker_drain_is_bounded_and_never_replays(tail):
+    class Stream:
+        async def aiter_lines(self):
+            for line in ('data: {"ok":true}', "", "data: [DONE]", ""):
+                yield line
+            if tail == "cancel":
+                raise asyncio.CancelledError
+            if tail == "disconnect":
+                raise httpx.ReadError("fixture closed")
+            if tail == "hang":
+                await asyncio.Event().wait()
+            yield "data: invalid after end"
+            yield ""
+
+    if tail == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            _ = [value async for value in assistant_providers.sse_json(Stream(), keepalive=True)]
+    else:
+        async with asyncio.timeout(1):
+            assert [value async for value in assistant_providers.sse_json(Stream(), keepalive=True)] == [{"ok": True}]
+
+
 @pytest.mark.parametrize("protocol", ["streamable_http", "sse"])
 def test_external_mcp_sdk_discovery_and_tool_call(fixture_url, protocol):
     c = {
@@ -76,8 +185,6 @@ def test_external_mcp_sdk_discovery_and_tool_call(fixture_url, protocol):
 
         result = await assistant_mcp.call_external(c, tool, {"text": "synthetic"}, progress)
         assert result["content"][0]["text"] == "外部合成结果：synthetic"
-        from knowledgecenter.common import Problem
-
         with pytest.raises(Problem) as mismatch:
             await assistant_mcp.call_external(
                 c, {**tool, "schema_hash": "0" * 64}, {"text": "synthetic"}, progress
