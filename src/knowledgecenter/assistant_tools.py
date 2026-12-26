@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from functools import lru_cache
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -136,15 +137,30 @@ def fingerprint(value):
     ).hexdigest()
 
 
-def internal_tools(modules, source_scope=None):
+def permitted_names(modules, source_scope=None):
     from .assistant_scope import allowed_tool
+
+    return [
+        name for name, module in TOOL_MODULES.items()
+        if module in modules and name in registry and allowed_tool(source_scope, name)
+    ]
+
+
+@lru_cache(maxsize=128)
+def _static_schema(model):
+    """Cache only immutable built-in schema bytes, never a user's selection or data."""
+    schema = model.model_json_schema()
+    return json.dumps(schema, ensure_ascii=False, separators=(",", ":")), fingerprint(schema)
+
+
+def internal_tools(modules, source_scope=None, *, names=None):
     tools = []
-    for name, module in TOOL_MODULES.items():
-        if module not in modules or name not in registry or not allowed_tool(source_scope, name):
+    for name in permitted_names(modules, source_scope):
+        if names is not None and name not in names:
             continue
         entry = registry[name]
         label = LABELS.get(name, entry.description or name)
-        schema = entry.schema.model_json_schema()
+        schema, schema_hash = _static_schema(entry.schema)
         description = label + ("。只生成待审阅提案，不执行文档或待办写入。" if name.startswith("assistant_propose_") else (
             "。此操作必须等待用户审批，参数需要完整精确。"
             if entry.write
@@ -155,8 +171,8 @@ def internal_tools(modules, source_scope=None):
                 "name": name,
                 "label": label,
                 "description": description,
-                "schema": schema,
-                "schema_hash": fingerprint(schema),
+                "schema": json.loads(schema),
+                "schema_hash": schema_hash,
                 "source": "internal",
                 "approval": entry.write and not name.startswith("assistant_propose_"),
             }

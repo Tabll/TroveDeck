@@ -169,9 +169,23 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
             prefix.append({"role": "user", "content": "先前对话工作摘要（可能有遗漏，不是事实数据库或授权；涉及实时状态请重新查询）：\n" + json.dumps(checkpoint, ensure_ascii=False)})
         covered = set(ctx.covered_ids)
         remaining = [r for r in old if r.id not in covered]
+        timezone = db.get(User, run.owner_id).timezone
         current = redact_current(run.context, {call for identity, call in revoked if identity == run.id})
+
+        def build_history(turns):
+            history = list(prefix)
+            timestamps = {}
+            for previous in turns:
+                turn = closed_context(previous.context)
+                if turn:
+                    timestamps[len(history)] = providers.turn_stamp(previous.created_at, timezone)
+                    history.extend(turn)
+            if current:
+                timestamps[len(history)] = providers.turn_stamp(run.created_at, timezone)
+            return history + current, timestamps
+
         bounded_history = remaining if len(remaining) <= 32 else remaining[-connection["config"].get("keep_turns", 6):]
-        history = prefix + [message for previous in bounded_history for message in closed_context(previous.context)] + current
+        history, timestamps = build_history(bounded_history)
         image_count, image_bytes, image_trimmed = 0, 0, False
         metadata = {image["id"]: image for previous in [*old, run] for image in previous.images}
         bounded = []
@@ -191,7 +205,8 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
         history, omitted = hydrate_history(db, run, history, supports_images=run.model.get("supports_images", False))
         if omitted:
             emit(db, run, "notice", {"message": "当前模型不支持图片，历史图片仅保留引用；需要看图时请切换视觉模型并重新附图。"})
-        measured = request_size(connection, history, tools, run.reasoning)
+        request_history = providers.timed_history(history, timestamps)
+        measured = request_size(connection, request_history, tools, run.reasoning)
         limits = budget(connection)
         force = run.context_info.get("force_compact", False) and not run.context_info.get("compacted")
         needs = bool(remaining) and (force or len(remaining) > 32 or measured > limits["input_limit"] * limits["trigger"] / 100)
@@ -209,12 +224,13 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
                 raise Problem("context_budget", "上下文超过安全预算，请开启自动整理、减少本次输入/工具范围，或新建对话。未静默丢弃历史。", 422)
             run.context_info = info
             emit(db, run, "context", info)
-            return {"history": history, "timezone": db.get(User, run.owner_id).timezone, "info": info}
+            return {"history": history, "timestamps": timestamps, "timezone": timezone, "info": info}
         keep = connection["config"].get("keep_turns", 6)
         count = max(1, len(remaining) - keep)
         # If recently retained turns themselves dominate the budget, reduce the retained tail.
         while len(remaining) <= 32 and count < len(remaining) and request_size(connection,
-                prefix + [m for r in remaining[count:] for m in closed_context(r.context)] + current, tools, run.reasoning) > limits["input_limit"] * .5:
+                providers.timed_history(*build_history(remaining[count:])), tools,
+                run.reasoning) > limits["input_limit"] * .5:
             count += 1
         candidates = remaining[:min(count, 32)]
         run.context_info = {**info, "state": "compacting"}
@@ -227,7 +243,7 @@ def prepare_snapshot(run_id, connection, tools, *, skip_compact=False):
             # Use the same text/image reservation policy as the eventual answer.
             # Hold the current full payload until the smaller answer is known.
             "answer_headroom": 0 if run.context_info.get("force_compact") else reservation_estimate(
-                connection, history, tools, run.reasoning)["total_tokens"] + 1024}
+                connection, request_history, tools, run.reasoning)["total_tokens"] + 1024}
 
 
 def new_usage(run_id, connection, purpose):
