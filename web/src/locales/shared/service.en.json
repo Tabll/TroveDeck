@@ -300,6 +300,8 @@
   "所选记忆范围不存在": "Selected memory scope not found.",
   "外部工具连接无效": "Invalid external tool connection.",
   "模型请求了未授权或重复的工具，未执行": "The model requested an unauthorized or duplicate tool. No action was taken.",
+  "模型请求了本轮未授权的工具，未执行。请检查工具范围。": "The model requested a tool outside the scope of this turn. No action was taken. Check your tool access.",
+  "本轮未加载模型请求的工具，未执行。请在问题中写明要使用的模块后重试。": "The requested tool wasn't loaded for this turn. No action was taken. Name the module in your request and try again.",
   "审批已失效": "Approval no longer valid.",
   "外部工具授权已变化，未执行": "External tool authorization changed. No action was taken.",
   "联网工具已变化，未执行": "Web tools changed. No action was taken.",
