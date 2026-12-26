@@ -17,6 +17,7 @@ from . import assistant_images as images
 from . import assistant_mcp as remote
 from . import assistant_providers as providers
 from .actions import invoke
+from .assistant_routing import LOAD_TOOLS, load_definitions, tools_for_run
 from .assistant_tools import (
     MODULES,
     bounded_result,
@@ -469,7 +470,7 @@ def model_history(run_id, prepared=None):
     if prepared is None:
         from .assistant_context import prepare_snapshot
         run = snapshot(run_id)
-        prepared = prepare_snapshot(run_id, catalog.get_connection(run.connection_id), internal_tools(run.modules, run.source_scope))
+        prepared = prepare_snapshot(run_id, catalog.get_connection(run.connection_id), tools_for_run(run))
         if prepared.get("compact"):
             raise Problem("compaction_required", "需要先整理上下文", 409)
     with transaction() as db:
@@ -491,8 +492,7 @@ def model_history(run_id, prepared=None):
         )
         db.add(usage)
         db.flush()
-        user = db.get(User, run.owner_id)
-        return history, run.round_count, usage.id, user.timezone
+        return history, run.round_count, usage.id, prepared["timezone"]
 
 
 def closed_context(history):
@@ -568,7 +568,11 @@ def save_response(run_id, message, tools, round_number):
             if not tool or value["id"] in used:
                 raise Problem("tool_forbidden", "模型请求了未授权或重复的工具，未执行", 403)
             arguments = json.loads(value["arguments"])
-            if tool["source"] == "internal":
+            loading = tool["source"] == "internal" and tool["name"] == LOAD_TOOLS
+            if loading:
+                result = load_definitions(run, tool, arguments)
+                preview = {"label": tool["label"], "targets": []}
+            elif tool["source"] == "internal":
                 arguments = validate_arguments(tool["name"], arguments)
                 preview = preview_targets(db, run, tool["name"], arguments)
             elif tool.get("web"):
@@ -603,7 +607,12 @@ def save_response(run_id, message, tools, round_number):
                 state="proposed",
             )
             db.add(call)
-            emit(db, run, "tool", public_tool(call))
+            if loading:
+                # A definition request has no external effects. Only the next
+                # model request sees more tools, never a sibling in this batch.
+                complete_call(db, run, call, result)
+            else:
+                emit(db, run, "tool", public_tool(call))
 
 
 def next_call(run_id):
@@ -719,7 +728,7 @@ def internal_call(run_id, call_id):
             != call.fingerprint
         ):
             raise Problem("approval_changed", "审批内容不匹配，未执行", 409)
-        tool = next((t for t in internal_tools(run.modules, run.source_scope) if t["name"] == call.name), None)
+        tool = next(iter(internal_tools(run.modules, run.source_scope, names={call.name})), None)
         if not tool or tool["schema_hash"] != call.schema_hash:
             raise Problem("tool_changed", "工具定义已变化，请重新发起请求", 409)
         # Metadata reads use the separate vault role; no assistant tool can read plaintext.
@@ -886,7 +895,7 @@ async def execute(run_id):
                         version=run.connection_version,
                         allow_disabled=run.model.get("probe", False),
                     )
-                    tools = internal_tools(run.modules, run.source_scope)
+                    tools = tools_for_run(run)
                     if "web" in run.modules:
                         from .assistant_web import tools as web_tools
                         selected_web = run.model["web_connection"]
@@ -910,15 +919,16 @@ async def execute(run_id):
                         await asyncio.to_thread(event, run_id, "delta", {"key": "0:text", "type": "text", "delta": message})
                         await asyncio.to_thread(finish_run, run_id, "completed")
                         return
-                    history, round_number, usage_id, timezone = await asyncio.to_thread(model_history, run_id, prepared)
-                    connection["user_timezone"] = timezone
+                    history, round_number, usage_id, _ = await asyncio.to_thread(model_history, run_id, prepared)
+                    history = providers.timed_history(history, prepared["timestamps"])
                     accumulator = providers.ResponseAccumulator(
                         connection["protocol"], connection["id"], model=connection["config"]["model"]
                     )
                     from .metering import reserve_assistant
                     await asyncio.to_thread(reserve_assistant, run_id, usage_id, connection, history, tools, run.reasoning)
                     valid = False
-                    pending, buffered_chars, last_flush, sent_first = [], 0, 0.0, False
+                    pending, buffered_chars, last_flush = [], 0, 0.0
+                    sent_first = sent_text = False
                     try:
                         async for kind, payload in providers.stream_model(
                             connection, history, tools, run.reasoning, accumulator
@@ -930,14 +940,19 @@ async def execute(run_id):
                             item = {"key": key, "type": typ, **payload}
                             _coalesce_delta(pending, item)
                             buffered_chars += len(item.get("delta", ""))
+                            # Empty deltas and reasoning can precede the first
+                            # visible text. Don't make that text wait for a batch.
+                            first_text = not sent_text and typ == "text" and bool(item.get("delta", "").strip())
                             if (
                                 not sent_first
+                                or first_text
                                 or buffered_chars >= DELTA_FLUSH_CHARS
                                 or (time.monotonic() - last_flush) >= DELTA_FLUSH_SECONDS
                             ):
                                 batch, pending, buffered_chars = pending, [], 0
                                 await asyncio.to_thread(emit_batch, run_id, batch)
                                 sent_first = True
+                                sent_text |= first_text
                                 last_flush = time.monotonic()
                         if pending:
                             batch, pending = pending, []
