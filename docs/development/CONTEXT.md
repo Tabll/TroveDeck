@@ -17,6 +17,7 @@
 - **内置智能助手、联网与语音**：共享多协议模型（OpenAI Responses / Chat / Claude）、图片输入与独立图片 Token 预算、思考档位、[按需加载内置工具](../architecture/ASSISTANT.md#按需加载内置工具)、独立提问时预读已授权的资料库、待办清单或账本列表（可[直接展示名称](../architecture/ASSISTANT.md#直接展示名称列表)，数量与列表字段由模型一次整理）、单次执行内复用模型连接、稳定的提示词前缀、首段正文即时推送与断线快照续接、逐项写入审批、个人 / 共享 MCP、每轮资料范围与可追溯版本引用、成果提案与修改差异、默认关闭的本人加密长期记忆与自动整理、DeepSeek 网页搜索 / 抓取（逐次审批 + 快照引用）以及 DeepSeek ASR 语音输入与时长计量。
 - **会员、订阅沙盒与找回**：自主注册开关、免费 / VIP 套餐、周期 Token / 文档空间 / 附件 / 联网 / 语音额度、统一订阅与账单模型、Apple StoreKit 2 与 Paddle 网页沙盒、验证邮箱与一次性找回链接（正式收款默认关闭）。
 - **多端客户端与运行加固**：Vue / TypeScript 响应式网页与公开主页粒子保险库、原生 SwiftUI（iOS / iPadOS 27+）与 Kotlin / Jetpack Compose（Android 10+）客户端；主服务支持 `KB_TRUSTED_PROXY_CIDRS` 可信代理限流、SSE 批处理与周期 TTL 清理。
+- **[错误上报](../operations/DEPLOYMENT.md#错误上报)** 可接入 Sentry 或 GlitchTip。主服务统一发送服务端、后台任务、Worker 和已登录网页的精简异常信息。未配置 DSN 时关闭，测试与恢复环境禁用。沿用五服务网络和现有数据库结构。
 
 ## 运行时与组件基线
 

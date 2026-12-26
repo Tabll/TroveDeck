@@ -9,6 +9,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
+from . import error_reporting
 from .actions import invoke, registry
 from .auth import token_actor
 from .common import Problem
@@ -55,7 +56,11 @@ async def list_tools(context: ServerRequestContext, params: types.PaginatedReque
                 )
             return result
 
-    return types.ListToolsResult(tools=await anyio.to_thread.run_sync(collect))
+    try:
+        return types.ListToolsResult(tools=await anyio.to_thread.run_sync(collect))
+    except Exception as error:
+        error_reporting.capture(error, "mcp", route="tools/list")
+        raise
 
 
 async def call_tool(context: ServerRequestContext, params: types.CallToolRequestParams):
@@ -74,11 +79,13 @@ async def call_tool(context: ServerRequestContext, params: types.CallToolRequest
     try:
         result = await anyio.to_thread.run_sync(execute)
     except Problem as error:
+        error_reporting.capture(error, "mcp", route="tools/call")
         is_error = True
         result = {"error": {"code": error.code, "message": error.message, **error.details}}
-    except Exception:
+    except Exception as error:
+        error_reporting.capture(error, "mcp", route="tools/call")
         is_error = True
-        logging.getLogger("knowledgecenter").error("mcp_action_failed action=%s", name)
+        logging.getLogger("knowledgecenter").error("mcp_action_failed error_type=%s", type(error).__name__)
         result = {"error": {"code": "internal_error", "message": "操作未完成，请查询状态后重试"}}
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],

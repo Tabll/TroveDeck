@@ -16,6 +16,7 @@ from . import assistant_config as catalog
 from . import assistant_images as images
 from . import assistant_mcp as remote
 from . import assistant_providers as providers
+from . import error_reporting
 from .actions import invoke
 from .assistant_lists import list_request, list_text, list_tool, prefetch_tool
 from .assistant_network import ModelSession
@@ -861,6 +862,7 @@ async def process_calls(run_id):
             try:
                 completed = await asyncio.to_thread(internal_call, run_id, call.id)
             except Problem as error:
+                error_reporting.capture(error, "assistant", route="internal_tool")
                 await asyncio.to_thread(fail_call, run_id, call.id, error.message)
                 continue
             if completed and completed[0] in {"kb_purge_document", "kb_purge_documents"}:
@@ -1047,10 +1049,13 @@ async def execute(run_id):
             finish_run, run_id, "canceled", "已停止；已开始的工具可能已经生效，请核对执行记录。"
         )
     except Problem as error:
+        error_reporting.capture(error, "assistant")
         await asyncio.to_thread(finish_run, run_id, "failed", error.message, error.code)
-    except TimeoutError:
+    except TimeoutError as error:
+        error_reporting.capture(error, "assistant")
         await asyncio.to_thread(finish_run, run_id, "failed", "执行超时，未自动重试；请核对已执行的工具。", "timeout")
-    except Exception:
+    except Exception as error:
+        error_reporting.capture(error, "assistant")
         await asyncio.to_thread(finish_run, run_id, "failed", "模型或工具响应异常，已保留过程，未自动重试。", "provider_or_tool_error")
     finally:
         from .metering import release_assistant_hold

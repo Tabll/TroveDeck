@@ -60,6 +60,7 @@ python3 -m unittest discover -s tools/ci/tests -v
 1. 复制 [.env.example](.env.example) 与 [deploy/nginx.conf](deploy/nginx.conf)，在宿主机受限目录 `/srv/knowledgecenter/private/compose.env` 中配置 `KB_PUBLIC_BASE_URL`、`QDRANT_API_KEY` 及存储参数（不要将任何真实密钥或 `.env` 提交到 Git）。
 2. 按 [部署与维护](docs/operations/DEPLOYMENT.md) 初始化最小权限数据库角色（`kc_owner` / `kc_app` / `kc_vault`）、机器密钥与离线恢复材料，并启动 `deploy/compose.yml` 五服务。
 3. 如需挂载 SMB / NAS 或配置对象存储与定时加密备份，参考 [NAS 接入](docs/operations/NAS.md) 与 [备份恢复](docs/operations/BACKUP_RECOVERY.md)。
+4. 如需集中查看服务、后台任务、Worker 和网页异常，可启用 [Sentry 兼容错误上报](docs/operations/DEPLOYMENT.md#错误上报)。默认关闭。
 
 ## 目录结构
 

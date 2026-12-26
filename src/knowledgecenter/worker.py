@@ -30,7 +30,7 @@ API = os.environ.get("KB_SERVICE_URL", "http://kb-service:8000")
 def call(path, data=None):
     token = settings().worker_token_file.read_text().strip()
     with httpx.Client(
-        timeout=240 if path == "jobs/embed" else 120,
+        timeout={"jobs/embed": 240, "worker-error": 2}.get(path, 120),
         trust_env=False,
         follow_redirects=False,
         headers={"Authorization": "Bearer " + token},
@@ -54,6 +54,26 @@ def call(path, data=None):
                 pass
         result.raise_for_status()
         return result.json()
+
+
+def report_failure(error, phase):
+    # The worker stays on the internal network. Never forward a job, path, exception text or lease.
+    if os.environ.get("KB_SENTRY_RELAY") != "enabled" or isinstance(error, Problem):
+        return
+    try:
+        if settings().environment in {"test", "restore"}:
+            return
+        kinds = (TimeoutError, OSError, ValueError, TypeError, KeyError, httpx.HTTPError, Exception)
+        kind = next(cls.__name__ for cls in kinds if isinstance(error, cls))
+        tb, line = error.__traceback__, None
+        while tb:
+            if tb.tb_frame.f_globals.get("__name__") == __name__:
+                line = tb.tb_lineno
+            tb = tb.tb_next
+        if line:
+            call("worker-error", {"kind": kind, "line": line, "phase": phase})
+    except Exception:
+        pass  # Reporting failure must not affect leases, publication or the main loop.
 
 
 def pressure():
@@ -147,8 +167,9 @@ def process(job, client):
         while not stopped.wait(30):
             try:
                 call("jobs/renew", lease)
-            except Exception:
+            except Exception as error:
                 expired.set()
+                report_failure(error, "renew")
                 return
 
     thread = threading.Thread(target=heartbeat, daemon=True)
@@ -268,6 +289,7 @@ def process(job, client):
             call("jobs/fail", {**lease, "code": code})
         except Exception:
             pass
+        report_failure(error, "import")
     finally:
         stopped.set()
         thread.join(timeout=2)
@@ -292,6 +314,7 @@ def main():
                 time.sleep(5)
         except Exception as error:
             log.warning("worker_wait error_type=%s", type(error).__name__)
+            report_failure(error, "loop")
             time.sleep(10)
 
 

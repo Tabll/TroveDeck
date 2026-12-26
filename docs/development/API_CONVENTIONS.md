@@ -43,6 +43,13 @@
 
 知识库批量移入、恢复和彻底删除使用 `kb_trash_documents`、`kb_restore_documents`、`kb_purge_documents`，仅网页会话开放，不增加 MCP 工具。单批 1–100 个唯一 ID，每项带状态版本与内容摘要；事务/幂等以整批为单位，永久删除必须 `confirmed=true`。具体输入、锁顺序及提交后清理边界见 [资料生命周期](../architecture/DOCUMENTS.md#回收站与权限)。
 
+## 错误诊断
+
+- `GET /api/v1/auth/me` 的 `error_reporting` 布尔值控制登录后的网页监听。启用时，`POST /api/v1/diagnostics/web-error` 需要同源会话、CSRF 令牌、UUIDv4 格式的 `Idempotency-Key` 和最多 1 KiB 的 JSON。关闭时返回 404。
+- `source` 只接受 `vue`、`window` 或 `unhandledrejection`，`kind` 只接受[预设异常类型](../../src/knowledgecenter/error_reporting.py)。可附 `asset`、`line`、`column`，只转发当前构建中存在的 JS 文件位置。每个账号每分钟最多 10 次，进程内按账号与幂等键去重 60 秒。204 仅表示本地处理完成，上游收件需另行核对。
+- Worker 通过内部 Bearer 认证调用 `POST /internal/v1/worker-error`，只传 `phase`（`import`、`renew` 或 `loop`）、预设 `kind` 与行号 `line`。同一组合在进程内去重 60 秒。两种诊断请求都不写业务表，也不提供 MCP 工具。
+- 查找已上报的 HTTP 5xx 时，将响应中的 `request_id` 去掉连字符即可得到事件 ID。配置和验证见[错误上报](../operations/DEPLOYMENT.md#错误上报)。
+
 ## 个人资料
 
 `GET /api/v1/auth/me` 返回登录用户的 `user_id`、`username`、`display_name`、`avatar_icon`、`avatar_color`、`profile_version`，以及原有时区、管理员标记和存储模式。空显示名称由界面回退为用户名。

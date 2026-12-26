@@ -26,6 +26,7 @@ dependencies = [
   "pillow>=13,<14",
   "beautifulsoup4>=4.15,<5",
   "app-store-server-library>=4.0.0,<5",
+  "sentry-sdk>=3.1,<4",
 ]
 
 [project.optional-dependencies]

@@ -2,16 +2,17 @@ import asyncio
 import json
 import logging
 import secrets
+from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import ConfigDict, Field
+from pydantic import UUID4, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -27,6 +28,7 @@ from . import (  # noqa: F401
     document_trash,
     document_versions,
     document_workspace,
+    error_reporting,
     imports,
     knowledge,
     ledger,
@@ -62,6 +64,13 @@ from .web_tools_api import router as web_tools_router
 
 @asynccontextmanager
 async def lifespan(app):
+    with error_reporting.reporting(settings()):
+        async with runtime(app):
+            yield
+
+
+@asynccontextmanager
+async def runtime(app):
     from . import billing_runtime
     await asyncio.to_thread(billing_runtime.fence)
     from .metering import fence_reservations
@@ -177,10 +186,13 @@ def actor_for(db, request, write=False):
 
 @app.exception_handler(Problem)
 async def problem_handler(request, error):
+    request_id = str(uuid4())
+    if error.status >= 500:
+        report_request_error(request, error, request_id)
     return JSONResponse(
         {
             "error": {"code": error.code, "message": error.message, **error.details},
-            "request_id": str(uuid4()),
+            "request_id": request_id,
         },
         status_code=error.status,
     )
@@ -210,9 +222,16 @@ async def conflict_handler(request, error):
     )
 
 
+def report_request_error(request, error, request_id):
+    # Use the registered template only. The incoming path and query can contain private data.
+    template = getattr(request.scope.get("route"), "path", "")
+    error_reporting.capture(error, "service", route=template, request_id=request_id)
+
+
 @app.exception_handler(Exception)
 async def internal_handler(request, error):
     request_id = str(uuid4())
+    report_request_error(request, error, request_id)
     logging.getLogger("knowledgecenter").error(
         "request_failed request_id=%s error_type=%s", request_id, type(error).__name__
     )
@@ -286,7 +305,40 @@ def me(request: Request):
             "timezone": user.timezone,
             "admin": user.is_admin,
             "storage_mode": settings().storage_mode,
+            "error_reporting": error_reporting.enabled(),
         }
+
+
+_web_error_attempts = OrderedDict()
+
+
+async def web_error_body(request: Request):
+    if not error_reporting.enabled():
+        raise Problem("not_found", "接口不存在", 404)
+    check_origin(request)
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise Problem("invalid_input", "需要 JSON 格式", 415)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise Problem("invalid_input", "请求超出大小限制", 413)
+        body.extend(chunk)
+    try:
+        return error_reporting.WebError.model_validate_json(body)
+    except ValidationError:
+        raise Problem("invalid_input", "输入字段不正确", 422) from None
+
+
+@app.post("/api/v1/diagnostics/web-error", status_code=204)
+def web_error(
+    request: Request,
+    data: error_reporting.WebError = Depends(web_error_body),
+    idempotency_key: UUID4 = Header(),
+):
+    with transaction() as db:
+        actor = actor_for(db, request, write=True)
+    auth.rate_limit(actor.id, maximum=10, seconds=60, buckets=_web_error_attempts)
+    error_reporting.web_error(data, actor.id, idempotency_key)
 
 
 @app.post("/api/v1/auth/logout")

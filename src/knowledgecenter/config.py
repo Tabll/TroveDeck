@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # Explicit local-only exercise of sandbox quotas. Production never consumes sandbox grants.
     billing_sandbox_entitlements: bool = False
     trusted_proxy_cidrs: str = ""
+    sentry_dsn: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
+    sentry_release: str = ""
     import_min_host_memory_gib: int = 10
     import_min_disk_free_gib: int = 40
 

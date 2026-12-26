@@ -40,6 +40,25 @@ KB_TRUSTED_PROXY_CIDRS=172.18.0.0/16,172.17.0.0/16,127.0.0.0/8,::1/128
 
 首次部署在目标服务器依次准备目录、唯一随机凭据（含 `kc_owner` / `kc_app` / `kc_vault` 分权连接、机器密钥和备份公钥）、初始化数据库和启动服务（参见 `tools/ops/prepare_paths.py`、`prepare_secrets.py`、`install_base.py`、`install_application.py`、`initialize_database.py`、`start_services.py`）。这些脚本仅用于首次冷启动，不能用于重复初始化已有生产库或覆盖已有机器密钥。
 
+## 错误上报
+
+可选接入 Sentry 或 GlitchTip。在收件平台为本实例创建项目，检查成员权限、保留期限与 IP 脱敏设置。仅将该项目的 HTTPS 公共 DSN 写入宿主机受限的 `private/compose.env` 中的 `KB_SENTRY_DSN`，格式为 `https://<public-key>@<host>/<project-id>`。不要填 Issues 页面地址、管理令牌或含密码的旧式 DSN。可用 `KB_SENTRY_RELEASE=trovedeck@<commit>` 标记发布版本，缺省使用应用包版本。不要把真实值放入 Git、前端构建变量、命令行或公开日志，避免输出展开后的 Compose 配置。
+
+按下节流程更新主服务和 Worker。仅 `kb-service` 接收 DSN 并向收件平台发起 HTTPS 请求。Compose 自动设置 Worker 的内部转发开关。网页登录后通过本站接口提交，保持原有 CSP。未配置 DSN 时默认关闭，`KB_ENVIRONMENT=test` 或 `restore` 时强制关闭。要停用，移除 DSN 并重建这两个容器，重新载入网页。
+
+上报范围包括主服务未处理异常、业务层 5xx、MCP 与后台任务异常、Worker 失败，以及登录后网页的 Vue、脚本和未处理的 Promise 异常。事件限于组件、环境、版本、异常类型、操作或路由模板、代码位置及可用的状态码和请求 ID。不发送原始异常消息、请求路径与参数、用户身份、Cookie、局部变量、SQL、对话、凭据或文件内容。接收方仍能看到主服务的网络来源。未启用性能追踪、会话回放或移动端原生崩溃采集。
+
+网页和服务端各自每进程每分钟最多接纳 60 条，具体去重规则见[诊断接口](../development/API_CONVENTIONS.md#错误诊断)。发送使用有界内存队列。配置错误、限流、网络故障或关闭进程时可能丢弃事件，不落盘补发。业务审计和备份结果仍以既有记录为准。
+
+在主服务中执行一次合成检查，无需触发真实业务故障：
+
+```sh
+docker compose --env-file /srv/knowledgecenter/private/compose.env \
+  -f /srv/knowledgecenter/app/deploy/compose.yml exec -T kb-service knowledgecenter sentry-test
+```
+
+命令确认收件端返回 HTTP 2xx 后输出事件 ID。在项目 Issues 中打开 `TroveDeckIntegrationCheck`，核对最新事件的 ID、环境、版本和 `component=smoke`。若超时，先检查是否已收到。配置无效时查主服务的 `sentry_configuration_invalid`，收件端拒绝请求时查 `sentry_delivery_failed` 及状态码。
+
 ## 构建与常规应用更新
 
 构建前确认源码干净、CI 检查通过，并已完成一次可验证的完整加密备份。按 [开发起步](../development/START_HERE.md) 准备好 Node 与 Docker 后执行：
