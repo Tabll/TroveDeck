@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 from test_assistant import begin, connection, post, response, scripted, wait_run
+from test_assistant_history import conversation, seed_run
 
 from knowledgecenter import assistant_providers as providers
 from knowledgecenter import assistant_runtime as runtime
@@ -184,27 +185,29 @@ def test_stable_prefix_and_small_ordinary_request(protocol):
 
 
 def test_common_read_does_not_require_a_discovery_round(client, user, monkeypatch):
-    requests = scripted(monkeypatch, [response(calls=[("kb_list_libraries", {})]), response("已查询")])
+    requests = scripted(monkeypatch, [])
     run = begin(client, connection(client), prompt="我有哪些资料库？", modules=DEFAULT)
     done = wait_run(client, run["id"])
-    assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 2
-    assert requests[0]["tools"] == requests[1]["tools"]
-    assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
+    assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 0
+    assert done["blocks"][-1]["text"] == "个人资料"
     assert [b["name"] for b in done["blocks"] if b["kind"] == "tool"] == ["kb_list_libraries"]
 
 
-def test_catalog_metadata_keeps_model_answer_and_stable_tools(client, user, monkeypatch):
-    requests = scripted(monkeypatch, [response("", [("kb_list_libraries", {})]), response("这里是说明")])
+def test_catalog_metadata_requires_only_the_answer_round(client, user, monkeypatch):
+    requests = scripted(monkeypatch, [response("这里是说明")])
     run = begin(client, connection(client), "请列出我的资料库名称和说明。", modules=DEFAULT)
     done = wait_run(client, run["id"])
-    assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 2
-    assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
-    assert requests[0]["tools"] == requests[1]["tools"]
+    assert done["state"] == "completed" and len(done["usage"]) == len(requests) == 1
+    assert not requests[0]["tools"]
+    assert requests[0]["history"][-1]["role"] == "tool"
+    assert done["usage"][0]["round"] == 1 and done["usage"][0]["total_tokens"] == 120
     assert [b["text"] for b in done["blocks"] if b["kind"] == "text"][-1] == "这里是说明"
 
 
 def test_catalog_can_expand_and_the_next_turn_starts_fresh(client, user, monkeypatch):
     question = "请只列出我的资料库名称。"
+    conv = conversation(client)
+    seed_run(user, conv)
     requests = scripted(
         monkeypatch,
         [
@@ -215,7 +218,7 @@ def test_catalog_can_expand_and_the_next_turn_starts_fresh(client, user, monkeyp
         ],
     )
     model = connection(client)
-    first = begin(client, model, question, modules=DEFAULT)
+    first = begin(client, model, question, modules=DEFAULT, conv=conv["id"])
     done = wait_run(client, first["id"])
     assert done["state"] == "completed" and len(requests) == len(done["usage"]) == 3
     assert names(requests[0]["tools"]) == {"kb_list_libraries", LOAD_TOOLS}
