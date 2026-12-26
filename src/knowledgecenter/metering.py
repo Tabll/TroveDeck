@@ -4,7 +4,7 @@ import json
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from .common import Problem, expected
 from .db import transaction
@@ -128,6 +128,10 @@ async def cloud_call(owner_id, config, secret, items, purpose, *, reference=None
     from .embedding_provider import cloud_embed
     reference = reference or "embedding:" + str(uuid4())
     with transaction() as db:
+        # On contention a search can still use exact text. Bound only the pre-dispatch
+        # wait, never the settlement of usage that the provider may already have billed.
+        if source == "embedding" and purpose == "query":
+            db.execute(text("SET LOCAL lock_timeout = '2s'"))
         reserve(db, owner_id, reference, source, config["model"], estimate({"items": items, "purpose": purpose,
             "model": config["model"], "task": config.get("query_task" if purpose == "query" else "document_task")}))
     usage, complete = {}, False

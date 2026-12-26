@@ -433,6 +433,18 @@ async def execution_slot(run_id):
     yield claimed
 
 
+def interrupt_calls(db, run, *, canceled, unknown):
+    """Keep uncertain external effects distinct from discarded read-only search results."""
+    for call in db.scalars(select(AssistantToolCall).where(AssistantToolCall.run_id == run.id)):
+        if call.state == "executing" and call.source == "internal" and call.name == "kb_search":
+            reason = "检索已停止，已发出的请求仍按实际用量计量。"
+            complete_call(db, run, call, {"canceled": True, "reason": reason}, "canceled")
+        elif call.state == "executing":
+            complete_call(db, run, call, {"error": unknown}, "unknown")
+        elif call.state in {"proposed", "pending", "approved"}:
+            complete_call(db, run, call, {"canceled": True, "reason": canceled}, "canceled")
+
+
 def finish_run(run_id, state, message=None, error_code=None):
     with transaction() as db:
         run = db.get(AssistantRun, run_id, with_for_update=True)
@@ -440,19 +452,11 @@ def finish_run(run_id, state, message=None, error_code=None):
             return
         from .web_metering import fence as fence_web
         fence_web(db, run_id)
-        for call in db.scalars(select(AssistantToolCall).where(AssistantToolCall.run_id == run_id)):
-            if call.state == "executing":
-                complete_call(
-                    db,
-                    run,
-                    call,
-                    {"error": "结果未知，可能已经生效；请在外部系统核对，不要自动重试。"},
-                    "unknown",
-                )
-            elif call.state in {"proposed", "pending", "approved"}:
-                complete_call(
-                    db, run, call, {"canceled": True, "reason": "本次执行已停止，未执行此工具。"}, "canceled"
-                )
+        interrupt_calls(
+            db, run,
+            canceled="本次执行已停止，未执行此工具。",
+            unknown="结果未知，可能已经生效；请在外部系统核对，不要自动重试。",
+        )
         run.state, run.error, run.finished_at = state, message, now()
         run.error_code = error_code
         if run.capability_report:
@@ -755,6 +759,60 @@ def decision(actor, session_hash, call_id, allow, expected_fingerprint):
         return public_run(run)
 
 
+def _record_internal(db, run, call, actor, result):
+    from .assistant_sources import capture
+
+    result = capture(db, run, call.name, result)
+    complete_call(db, run, call, result)
+    audit(
+        db,
+        actor,
+        "assistant.tool_completed",
+        call.id,
+        tool=call.name,
+        approval_id=call.id if call.preview["approval"] else None,
+    )
+    return call.name, result
+
+
+def _execute_search(started, claimed):
+    """Let embedding reserve and settle on independent connections without holding the account row."""
+    from .assistant_context import assert_fresh
+
+    def current(db, *, lock):
+        run = checked_run(db, started.id, lock=lock)
+        call = db.get(AssistantToolCall, claimed.id, with_for_update=lock)
+        if (
+            run.generation != started.generation
+            or run.owner_id != started.owner_id
+            or run.source_scope != started.source_scope
+        ):
+            raise Problem("context_changed", "执行或资料范围已变化，请重新提问", 409)
+        if (
+            not call
+            or call.run_id != run.id
+            or call.source != "internal"
+            or call.name != "kb_search"
+            or call.state != "executing"
+            or call.fingerprint != claimed.fingerprint
+            or fingerprint([call.name, call.arguments, call.schema_hash, call.connection_version])
+            != claimed.fingerprint
+        ):
+            raise Problem("tool_changed", "检索请求已变化，请重新提问", 409)
+        assert_fresh(db, run)
+        return run, call, delegated_actor(db, run, call.name)
+
+    with transaction() as db:
+        run, call, actor = current(db, lock=False)
+        result = invoke(db, actor, call.name, call.arguments)
+        # Retain the storage, index and document-policy fences through source capture.
+        # Stop, logout and invalidation can commit during I/O. Discard cached ORM rows
+        # and recheck under the normal account -> run -> call locks before publishing.
+        db.expire_all()
+        run, call, actor = current(db, lock=True)
+        return _record_internal(db, run, call, actor, result)
+
+
 def internal_call(run_id, call_id):
     with transaction() as lookup:
         identity = lookup.get(AssistantToolCall, call_id)
@@ -762,6 +820,8 @@ def internal_call(run_id, call_id):
     with transaction(repeatable_read=repeatable) as db:
         run = checked_run(db, run_id)
         call = db.get(AssistantToolCall, call_id, with_for_update=True)
+        if not call or call.run_id != run.id or call.source != "internal":
+            raise Problem("tool_forbidden", "工具调用与本次执行不匹配", 403)
         if call.state not in {"proposed", "approved"} or (
             call.preview["approval"] and call.state != "approved"
         ):
@@ -778,24 +838,19 @@ def internal_call(run_id, call_id):
         tool = next(iter(internal_tools(run.modules, run.source_scope, names={call.name})), None)
         if not tool or tool["schema_hash"] != call.schema_hash:
             raise Problem("tool_changed", "工具定义已变化，请重新发起请求", 409)
-        # Metadata reads use the separate vault role; no assistant tool can read plaintext.
-        if call.name.startswith("secrets_"):
+        if call.name == "kb_search" and not tool["approval"]:
+            # Commit a single claim before releasing the row locks for the read.
+            call.state = "executing"
+            emit(db, run, "tool", public_tool(call))
+        elif call.name.startswith("secrets_"):
+            # Metadata reads use the separate vault role; no assistant tool can read plaintext.
             with transaction(vault=True) as vault_db:
                 result = invoke(vault_db, actor, call.name, call.arguments)
+            return _record_internal(db, run, call, actor, result)
         else:
             result = invoke(db, actor, call.name, call.arguments, "assistant:" + call.id)
-        from .assistant_sources import capture
-        result = capture(db, run, call.name, result)
-        complete_call(db, run, call, result)
-        audit(
-            db,
-            actor,
-            "assistant.tool_completed",
-            call.id,
-            tool=call.name,
-            approval_id=call.id if call.preview["approval"] else None,
-        )
-        return (call.name, result)
+            return _record_internal(db, run, call, actor, result)
+    return _execute_search(run, call)
 
 
 def fail_call(run_id, call_id, error, state="failed"):

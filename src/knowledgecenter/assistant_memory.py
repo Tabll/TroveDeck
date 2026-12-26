@@ -149,7 +149,7 @@ def limits(db, owner):
 
 def invalidate(db, owner):
     """Fence late model writes and discard derived summaries; retain raw chat records."""
-    from .assistant_runtime import ACTIVE, complete_call, emit
+    from .assistant_runtime import ACTIVE, emit, interrupt_calls
     pref = preferences(db, owner)
     pref.epoch += 1
     for ctx in db.scalars(select(AssistantContext).where(AssistantContext.owner_id == owner)):
@@ -157,11 +157,11 @@ def invalidate(db, owner):
         ctx.memory_epoch, ctx.version = pref.epoch, ctx.version + 1
     db.execute(delete(AssistantContextSegment).where(AssistantContextSegment.owner_id == owner))
     for run in db.scalars(select(AssistantRun).where(AssistantRun.owner_id == owner, AssistantRun.state.in_(ACTIVE)).with_for_update()):
-        for call in db.scalars(select(AssistantToolCall).where(AssistantToolCall.run_id == run.id)):
-            if call.state == "executing":
-                complete_call(db, run, call, {"error": "上下文已变化；此前操作结果未知，请核对后再决定，不能自动重试。"}, "unknown")
-            elif call.state in {"proposed", "pending", "approved"}:
-                complete_call(db, run, call, {"canceled": True, "reason": "记忆变化，旧审批已撤销"}, "canceled")
+        interrupt_calls(
+            db, run,
+            canceled="记忆变化，旧审批已撤销",
+            unknown="上下文已变化；此前操作结果未知，请核对后再决定，不能自动重试。",
+        )
         run.cancel_requested, run.state, run.finished_at = True, "interrupted", now()
         run.generation += 1
         run.error = "记忆设置或内容已变化，此次执行已停止；已发送的模型请求可能仍计费。"
