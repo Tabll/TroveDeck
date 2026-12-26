@@ -7,6 +7,7 @@
 | [.env.example](../.env.example) | Python [Settings](../src/knowledgecenter/config.py) 的开发模板；真实 .env 不入 Git |
 | [compose.yml](../deploy/compose.yml) | 正式五服务、挂载、网络和资源限额 |
 | 服务器 private/compose.env | Compose 插值：`KB_PUBLIC_BASE_URL`、`QDRANT_API_KEY`、NAS 模式/来源/路径、备份副本位置，以及可选模型/collection |
+| [错误上报](../docs/operations/DEPLOYMENT.md#错误上报) | 可选的 `KB_SENTRY_DSN` 和 `KB_SENTRY_RELEASE` 仅传入主服务。Compose 根据 DSN 是否为空设置 Worker 的 `KB_SENTRY_RELAY` 开关 |
 | 服务器 private/*-database-url | 受限数据库连接文件，只给需要的角色/进程 |
 | [Codex MCP 示例](mcp/codex.example.toml) | 客户端模板，未改动本机全局配置 |
 | Mac .local/access/ssh_config | 项目 SSH 入口；访问材料定向读取，不完整输出 |

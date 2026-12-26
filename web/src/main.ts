@@ -16,6 +16,7 @@ import './workspace.css'
 import { redirectLegacyAdminSettings } from './adminNavigation'
 import { applyAppearance, watchSystemTheme } from './theme'
 import { installDialogs } from './dialogs'
+import { installErrorReporting } from './errorReporting'
 import { ui } from './api'
 import UiButton from './components/ui/UiButton.vue'
 import UiCheckbox from './components/ui/UiCheckbox.vue'
@@ -36,7 +37,12 @@ watch([() => ui.user?.user_id, () => ui.user?.theme_color, () => ui.user?.theme_
 }, { immediate: true, flush:'sync' })
 const router = createRouter({ history: createWebHistory('/app/'), routes: [{ path: '/:page?', component: App }], scrollBehavior: () => ({ top: 0 }) })
 router.beforeEach(to => { ui.error = ''; ui.message = ''; return redirectLegacyAdminSettings(to) })
-createApp(App).use(router)
+const app = createApp(App).use(router)
+const stopReporting = watch(() => ui.user?.error_reporting === true, (enabled, _, onCleanup) => {
+  if (enabled) onCleanup(installErrorReporting(app))
+}, { immediate: true, flush: 'sync' })
+if (import.meta.hot) import.meta.hot.dispose(stopReporting)
+app
   .component('UiButton', UiButton).component('UiCheckbox', UiCheckbox)
   .component('UiDialog', UiDialog)
   .component('UiLoadState', UiLoadState)

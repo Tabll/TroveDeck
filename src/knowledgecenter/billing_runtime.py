@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from sqlalchemy import delete, select
 
-from . import account_recovery, billing, billing_apple, billing_paddle
+from . import account_recovery, billing, billing_apple, billing_paddle, error_reporting
 from .common import Problem, fields
 from .config import settings
 from .db import transaction
@@ -74,6 +74,7 @@ def process_event():
                 billing.apply_fact(db, fact)
             row.state, row.error_code, row.finished_at = "processed", None, now()
     except Exception as exc:
+        error_reporting.capture(exc, "billing", route="event")
         error = exc.code if isinstance(exc, Problem) else "billing_processing_failed"
     if error:
         with transaction() as db:
@@ -134,8 +135,8 @@ def reconcile_one():
         sub.next_check_at = now() + timedelta(minutes=5)
     try:
         reconcile(identity)
-    except Problem:
-        pass
+    except Problem as error:
+        error_reporting.capture(error, "billing", route="reconcile")
     return True
 
 
@@ -198,7 +199,8 @@ async def loop():
                 await asyncio.to_thread(reconcile_one)
             if counter % 360 == 0:
                 await asyncio.to_thread(cleanup)
-        except Exception:
+        except Exception as error:
+            error_reporting.capture(error, "billing", route="maintenance")
             logging.getLogger(__name__).warning("Billing maintenance failed; durable records remain queued")
         counter += 1
         await asyncio.sleep(5)

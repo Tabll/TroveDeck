@@ -6,6 +6,7 @@ import re
 
 from sqlalchemy import delete, select, text, update
 
+from . import error_reporting
 from .common import Actor, Problem, audit, fields, idempotent
 from .db import transaction
 from .models import (
@@ -194,6 +195,7 @@ def step():
                 with db.begin_nested():
                     advance(db, binding, row)
             except Exception as error:
+                error_reporting.capture(error, "storage", route="migration")
                 db.refresh(row)
                 row.phase, row.state = row.state, "failed"
                 row.error_code = error.code if isinstance(error, Problem) else "storage_unavailable"
@@ -202,6 +204,7 @@ def step():
                 log.warning("storage_migration_wait id=%s code=%s", row.id, row.error_code)
             return True
     except Exception as error:
+        error_reporting.capture(error, "storage", route="migration")
         log.warning("storage_migration_deferred type=%s", type(error).__name__)
 
 

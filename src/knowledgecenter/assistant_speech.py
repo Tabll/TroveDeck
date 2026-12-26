@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import select
 
 from . import assistant_config as catalog
+from . import error_reporting
 from . import speech_metering as meter
 from .assistant_network import pinned_transport, resolve_endpoint
 from .common import Problem, audit
@@ -127,8 +128,8 @@ async def transcribe(connection, request_id, body):
                 settled = True
     except asyncio.CancelledError:
         raise
-    except Exception:
-        pass  # Return durable status, never upstream bodies, audio or credentials.
+    except Exception as error:
+        error_reporting.capture(error, "speech")
     finally:
         if not settled:
             await asyncio.shield(asyncio.to_thread(meter.abort, request_id))

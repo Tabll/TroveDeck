@@ -14,6 +14,7 @@ from pydantic import Field, field_validator
 from qdrant_client import models as qm
 from sqlalchemy import delete, func, select
 
+from . import error_reporting
 from .actions import Input, action
 from .articles import EDITABLE, article_content
 from .common import Actor, Problem, audit, scope_query
@@ -297,6 +298,7 @@ def process_purge(document_id=None):
                 original_path(library, doc, missing_ok=True, db=db)
                 store.delete(library_key(library, doc.source_path))
             except Exception as error:
+                error_reporting.capture(error, "storage", route="purge")
                 doc.purge_error = error.code if isinstance(error, Problem) else "cleanup_unavailable"
                 doc.purge_after_at = now() + timedelta(minutes=1)
                 log.warning("document_purge_wait document=%s code=%s", doc.id, doc.purge_error)
@@ -311,6 +313,7 @@ def process_purge(document_id=None):
             library.scan_generation += 1
             db.delete(doc)
     except Exception as error:
+        error_reporting.capture(error, "storage", route="purge")
         # The HTTP command has already committed its intent; DB outages must not
         # turn successful acceptance into an ambiguous HTTP retry.
         log.warning("document_purge_deferred error_type=%s", type(error).__name__)

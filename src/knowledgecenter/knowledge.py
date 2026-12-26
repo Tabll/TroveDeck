@@ -6,7 +6,7 @@ from qdrant_client import QdrantClient
 from qdrant_client import models as qm
 from sqlalchemy import func, select
 
-from . import document_policy
+from . import document_policy, error_reporting
 from .actions import Empty, Input, Page, action
 from .common import Problem, audit, fields, scope_query
 from .config import settings
@@ -433,8 +433,10 @@ def search(db, actor, data):
     except Problem as error:
         if error.code == "model_mismatch":
             raise
+        error_reporting.capture(error, "search")
         degraded = True
-    except Exception:
+    except Exception as error:
+        error_reporting.capture(error, "search")
         degraded = True
     # Exact text remains useful when model/index service is temporarily unavailable; report the mode honestly.
     exact = db.scalars(

@@ -29,6 +29,7 @@ def create_user(username, password):
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("sentry-test", help="Send one synthetic Sentry error without reading business data")
     user = sub.add_parser("create-user")
     user.add_argument("username")
     for name in ["init-vault", "rotate-vault", "retire-old-machines"]:
@@ -42,7 +43,11 @@ def main():
     recovered_vault = sub.add_parser("recover-vault")
     recovered_vault.add_argument("--recovery-file", required=True)
     args = parser.parse_args()
-    if args.command == "create-user":
+    if args.command == "sentry-test":
+        from .error_reporting import smoke_test
+
+        smoke_test()
+    elif args.command == "create-user":
         create_user(args.username, getpass.getpass("Initial password (not logged): "))
         print("User and default resources created.")
     else:

@@ -74,21 +74,23 @@ def hash_password(password):
         return hasher.hash(password)
 
 
-def rate_limit(key, maximum=10, seconds=900):
+def rate_limit(key, maximum=10, seconds=900, *, buckets=None):
+    # Keep unrelated windows separate so expiry and eviction cannot weaken login protection.
+    buckets = attempts if buckets is None else buckets
     with attempt_lock:
         current = time.monotonic()
-        if len(attempts) >= MAX_ATTEMPT_KEYS:
-            for old_key in list(attempts):
-                if not attempts[old_key] or attempts[old_key][-1] < current - seconds:
-                    attempts.pop(old_key, None)
-            while len(attempts) >= MAX_ATTEMPT_KEYS:
-                attempts.popitem(last=False)
-        bucket = attempts.get(key)
+        if key not in buckets and len(buckets) >= MAX_ATTEMPT_KEYS:
+            for old_key in list(buckets):
+                if not buckets[old_key] or buckets[old_key][-1] < current - seconds:
+                    buckets.pop(old_key, None)
+            while len(buckets) >= MAX_ATTEMPT_KEYS:
+                buckets.popitem(last=False)
+        bucket = buckets.get(key)
         if bucket is None:
             bucket = deque()
-            attempts[key] = bucket
+            buckets[key] = bucket
         else:
-            attempts.move_to_end(key)
+            buckets.move_to_end(key)
         while bucket and bucket[0] < current - seconds:
             bucket.popleft()
         if len(bucket) >= maximum:

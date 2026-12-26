@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 from sqlalchemy import select
 
-from . import embedding, embedding_migrations, embedding_provider
+from . import embedding, embedding_migrations, embedding_provider, error_reporting
 from .actions import Input
 from .common import Problem, fields
 from .config import settings
@@ -27,6 +27,13 @@ def worker_auth(request):
         raise Problem("worker_unavailable", "内部身份未配置", 503) from None
     if not token or not secrets.compare_digest(token, expected):
         raise Problem("forbidden", "内部身份无效", 403)
+
+
+@router.post("/worker-error")
+def worker_error(data: error_reporting.WorkerError, request: Request):
+    worker_auth(request)
+    error_reporting.worker_error(data)
+    return {"ok": True}
 
 
 @router.get("/libraries")

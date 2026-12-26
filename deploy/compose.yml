@@ -32,6 +32,8 @@ services:
       KB_VAULT_MACHINE_KEY_FILE: /run/secrets/vault-machine.json
       KB_TRUSTED_PROXY_CIDRS: ${KB_TRUSTED_PROXY_CIDRS:-172.18.0.0/16,172.17.0.0/16,127.0.0.0/8,::1/128}
       KB_WEB_ROOT: /app/web/dist
+      KB_SENTRY_DSN: ${KB_SENTRY_DSN:-}
+      KB_SENTRY_RELEASE: ${KB_SENTRY_RELEASE:-}
     volumes:
       - type: bind
         source: ${KB_SOURCE_DIRECTORY:-/srv/knowledgecenter/source}
@@ -64,6 +66,7 @@ services:
       <<: *environment
       KB_SERVICE_URL: http://kb-service:8000
       KB_COMPONENT: worker
+      KB_SENTRY_RELAY: ${KB_SENTRY_DSN:+enabled}
     volumes:
       - type: bind
         source: ${KB_SOURCE_DIRECTORY:-/srv/knowledgecenter/source}

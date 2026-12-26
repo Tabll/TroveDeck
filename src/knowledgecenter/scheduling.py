@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, model_validator
 from sqlalchemy import case, func, or_, select
 
-from . import ledger, payroll, todos
+from . import error_reporting, ledger, payroll, todos
 from .actions import Empty, Input, action
 from .common import Actor, Problem, audit, expected, fields
 from .config import settings
@@ -381,6 +381,7 @@ def attempt_run(db, row, run):
             execute_run(db, row, run)
             db.flush()
     except Exception as exc:
+        error_reporting.capture(exc, "scheduler", route="execute")
         run.state = "failed"
         run.error = exc.message if isinstance(exc, Problem) else "执行失败，请核对关联资源后重试"
         run.completed_at = now()
@@ -459,6 +460,7 @@ async def scheduler_loop():
         try:
             await asyncio.to_thread(run_due)
         except Exception as exc:
+            error_reporting.capture(exc, "scheduler", route="tick")
             logging.getLogger("knowledgecenter").error(
                 "scheduler_tick_failed error_type=%s", type(exc).__name__
             )
