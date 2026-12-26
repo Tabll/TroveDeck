@@ -45,6 +45,20 @@ test('maintenance usage shares turn totals without double-counting cached input'
  assert.deepEqual(turnTokenUsage(usage),{total:610,incomplete:false})
 })
 
+test('direct list answer stays visible after a tool with one billed model round',()=>{
+ const run={event_seq:0,blocks:[],state:'running',round_count:1},usage=[]
+ const apply=(seq,kind,payload)=>applyAssistantEvent(run,{seq,kind,payload},usage)
+ apply(1,'delta',{key:'1:tool:0',type:'tool_stream',name:'kb_list_libraries',delta:'{}'})
+ apply(2,'usage',{id:'u1',round:1,complete:true,total_tokens:35})
+ apply(3,'tool',{id:'read',name:'kb_list_libraries',state:'completed',preview:{stream_key:'1:tool:0'}})
+ apply(4,'delta',{key:'2:text',type:'text',delta:'星河资料库'})
+ apply(5,'status',{state:'completed'})
+ const view=turnPresentation(run)
+ assert.deepEqual(view.final.map(b=>b.text),['星河资料库'])
+ assert.deepEqual(view.activity.map(b=>b.kind),['tool'])
+ assert.deepEqual(turnTokenUsage(usage),{total:35,incomplete:false})
+})
+
 test('SSE replay skips duplicates, requires ordered events and replaces streamed tool parameters',()=>{
  const run={event_seq:0,blocks:[],state:'running'},usage=[]
  const apply=(seq,kind,payload)=>applyAssistantEvent(run,{seq,kind,payload},usage)

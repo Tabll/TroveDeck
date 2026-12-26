@@ -33,7 +33,7 @@ def validate_endpoint(value, allow_private=False):
     return value.rstrip("/")
 
 
-async def resolve_endpoint(value, allow_private):
+async def resolve_endpoint(value, allow_private, *, preferred=None):
     validate_endpoint(value, allow_private)
     url = httpx.URL(value)
     try:
@@ -61,10 +61,64 @@ async def resolve_endpoint(value, allow_private):
         for ip in addresses
     ):
         raise Problem("endpoint_rejected", "服务地址不在允许的网络范围内", 422)
+    # DNS rotation may only change the order. Reuse a pin only after checking
+    # every answer, and only while the pin is still in this fresh response.
+    if preferred is not None and any(str(ip) == preferred for ip in addresses):
+        return preferred
     return str(addresses[0])
 
 
-def pinned_transport(library, endpoint, address, *, limit=4 * 1024 * 1024):
+def _transport(library, *, keepalive=False):
+    return library.AsyncHTTPTransport(
+        trust_env=False,
+        retries=0,
+        limits=library.Limits(
+            max_connections=4, max_keepalive_connections=1 if keepalive else 0, keepalive_expiry=10
+        ),
+    )
+
+
+class ModelSession:
+    """One sequential execution, ending even when suspended for approval."""
+
+    def __init__(self):
+        self._key = self._address = self._pool = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self._close()
+
+    async def _close(self):
+        if self._pool is not None:
+            await self._pool.aclose()
+            self._key = self._address = self._pool = None
+
+    async def borrow(self, library, connection):
+        # Only the transport survives a round. Each request gets a new client,
+        # headers and cookie jar. No credentials or responses in the pool key.
+        private = connection["config"].get("allow_private", False)
+        key = (
+            library,
+            connection["id"],
+            connection["version"],
+            connection["protocol"],
+            connection["config"]["model"],
+            private,
+            connection["endpoint"],
+        )
+        address = await resolve_endpoint(
+            connection["endpoint"], private, preferred=self._address if key == self._key else None
+        )
+        if key != self._key or address != self._address:
+            await self._close()
+            self._pool = _transport(library, keepalive=True)
+            self._key, self._address = key, address
+        return address, self._pool
+
+
+def pinned_transport(library, endpoint, address, *, limit=4 * 1024 * 1024, pool=None):
     origin = library.URL(endpoint)
 
     class LimitedStream(library.AsyncByteStream):
@@ -84,11 +138,7 @@ def pinned_transport(library, endpoint, address, *, limit=4 * 1024 * 1024):
 
     class Pinned(library.AsyncBaseTransport):
         def __init__(self):
-            self.inner = library.AsyncHTTPTransport(
-                trust_env=False,
-                retries=0,
-                limits=library.Limits(max_connections=4, max_keepalive_connections=0),
-            )
+            self.inner = pool if pool is not None else _transport(library)
 
         async def handle_async_request(self, request):
             if (request.url.scheme, request.url.host, request.url.port) != (
@@ -112,15 +162,23 @@ def pinned_transport(library, endpoint, address, *, limit=4 * 1024 * 1024):
             return response
 
         async def aclose(self):
-            await self.inner.aclose()
+            if pool is None:
+                await self.inner.aclose()
 
     return Pinned()
 
 
 async def client_for(connection, *, library=httpx):
-    address = await resolve_endpoint(connection["endpoint"], connection["config"].get("allow_private", False))
+    session = connection.get("_model_session")
+    if session is not None:
+        address, pool = await session.borrow(library, connection)
+    else:
+        address = await resolve_endpoint(
+            connection["endpoint"], connection["config"].get("allow_private", False)
+        )
+        pool = None
     return library.AsyncClient(
-        transport=pinned_transport(library, connection["endpoint"], address),
+        transport=pinned_transport(library, connection["endpoint"], address, pool=pool),
         trust_env=False,
         follow_redirects=False,
         timeout=library.Timeout(60, connect=10, write=30, pool=10),

@@ -1,8 +1,11 @@
 """Small protocol adapters. No SDK-hidden retry, no fabricated usage or reasoning."""
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
+
+import httpx
 
 from .assistant_network import client_for
 from .common import Problem
@@ -473,9 +476,10 @@ class ResponseAccumulator:
         }
 
 
-async def sse_json(response):
+async def sse_json(response, *, keepalive=False):
     data = []
-    async for line in response.aiter_lines():
+    lines = response.aiter_lines()
+    async for line in lines:
         if len(line) > 1024 * 1024:
             raise Problem("provider_response_limit", "模型单个事件过大", 502)
         if line == "":
@@ -483,6 +487,17 @@ async def sse_json(response):
                 raw = "\n".join(data)
                 data = []
                 if raw == "[DONE]":
+                    # HTTP/1.1 can return the socket to the pool only at EOF.
+                    # Ignore trailing SSE data and never wait on an open stream.
+                    if keepalive:
+                        try:
+                            async with asyncio.timeout(0.05):
+                                async for _ in lines:
+                                    pass
+                        except (TimeoutError, httpx.TransportError):
+                            # The provider already sent its final event. Closing
+                            # a non-reusable socket must not discard that answer.
+                            pass
                     return
                 yield json.loads(raw)
         elif line.startswith("data:"):
@@ -518,6 +533,6 @@ async def stream_model(connection, history, tools, effort, accumulator):
                 )
             if "text/event-stream" not in response.headers.get("content-type", ""):
                 raise Problem("provider_stream_required", "模型服务未返回 SSE 流，请检查协议", 502)
-            async for event in sse_json(response):
+            async for event in sse_json(response, keepalive="_model_session" in connection):
                 for kind, data in accumulator.feed(event):
                     yield kind, data
