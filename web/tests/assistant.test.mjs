@@ -45,6 +45,27 @@ test('maintenance usage shares turn totals without double-counting cached input'
  assert.deepEqual(turnTokenUsage(usage),{total:610,incomplete:false})
 })
 
+test('a service-planned read is separate from the answer with zero or one model call',()=>{
+ for(const billed of [false,true]){
+  const run={event_seq:0,blocks:[],state:'running',round_count:Number(billed)},usage=[]
+  const events=[
+   ['tool',{id:'read',name:'kb_list_libraries',state:'proposed',preview:{stream_key:'0:tool:0',planned_by:'service'}}],
+   ['tool',{id:'read',name:'kb_list_libraries',state:'completed',preview:{stream_key:'0:tool:0',planned_by:'service'}}],
+   ['delta',{key:'1:text',type:'text',delta:'星河资料库'}],
+  ]
+  if(billed)events.push(['usage',{id:'u1',round:1,complete:true,total_tokens:35}])
+  events.push(['status',{state:'completed'}])
+  for(let replay=0;replay<2;replay++){
+   events.forEach(([kind,payload],i)=>applyAssistantEvent(run,{seq:i+1,kind,payload},usage))
+  }
+  const view=turnPresentation(run)
+  assert.deepEqual(view.final.map(b=>b.text),['星河资料库'])
+  assert.deepEqual(view.activity.map(b=>b.state),['completed'])
+  assert.equal(usage.length,Number(billed))
+  assert.deepEqual(turnTokenUsage(usage),{total:billed?35:null,incomplete:false})
+ }
+})
+
 test('direct list answer stays visible after a tool with one billed model round',()=>{
  const run={event_seq:0,blocks:[],state:'running',round_count:1},usage=[]
  const apply=(seq,kind,payload)=>applyAssistantEvent(run,{seq,kind,payload},usage)

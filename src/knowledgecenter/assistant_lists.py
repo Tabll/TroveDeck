@@ -19,7 +19,7 @@ _FIELDS = {
 
 
 def list_tool(prompt):
-    """A routing hint only. Never use this broader match to return names directly."""
+    """Identify the single catalog that can supply the requested fields."""
     if len(prompt) > 160:
         return None
     text = re.sub(r"\s+", " ", prompt.strip()).casefold()
@@ -49,6 +49,26 @@ def list_tool(prompt):
         ):
             return tool
     return None
+
+
+def prefetch_tool(run, prepared, tools):
+    """Use only a complete, standalone request and an already offered read."""
+    if (
+        run.round_count or len(run.context) != 1 or len(prepared["history"]) != 1
+        or run.images or run.external_ids or "web" in run.modules
+        or run.model.get("probe") or run.model.get("capability_checks")
+        or any(prepared["info"].get(k) for k in (
+            "force_compact", "covered_turns", "memories", "documents", "loaded_modules", "prefetched_list",
+        ))
+    ):
+        return None
+    name = list_tool(run.prompt)
+    # A bare 清单 can also refer to a shopping list or a list of documents.
+    if not name or (name == "todo_list_lists" and "清单" in run.prompt and "待办清单" not in run.prompt):
+        return None
+    return next((
+        t for t in tools if t["name"] == name and t["source"] == "internal" and not t["approval"]
+    ), None)
 
 
 def list_request(prompt, tool, *, standalone):

@@ -17,7 +17,7 @@ from . import assistant_images as images
 from . import assistant_mcp as remote
 from . import assistant_providers as providers
 from .actions import invoke
-from .assistant_lists import list_request, list_text
+from .assistant_lists import list_request, list_text, list_tool, prefetch_tool
 from .assistant_network import ModelSession
 from .assistant_routing import LOAD_TOOLS, load_definitions, tools_for_run
 from .assistant_tools import (
@@ -552,6 +552,19 @@ def save_response(run_id, message, tools, round_number):
         run = checked_run(db, run_id)
         from .assistant_context import assert_fresh
         assert_fresh(db, run)
+        if round_number == 0:
+            # A service-planned read has no provider round or token reservation.
+            from .membership import check_model
+            check_model(db, run.owner_id, run.connection_id)
+            if run.round_count or len(run.context) != 1 or run.context_info.get("prefetched_list"):
+                raise Problem("context_changed", "执行已发生变化，未重复查询列表", 409)
+            if (
+                len(tools) != 1 or tools[0]["source"] != "internal" or tools[0]["approval"]
+                or tools[0]["name"] != list_tool(run.prompt)
+                or len(message["tool_calls"]) != 1 or message["tool_calls"][0]["arguments"] != "{}"
+            ):
+                raise Problem("tool_forbidden", "预读只允许本次请求对应的单个列表", 403)
+            run.context_info = {**run.context_info, "prefetched_list": tools[0]["name"]}
         run.context = [*run.context, message]
         from .assistant_sources import for_run
         sources = for_run(db, run)
@@ -592,6 +605,8 @@ def save_response(run_id, message, tools, round_number):
                 }
             preview["stream_key"] = f"{round_number}:tool:{value.get('index', index)}"
             preview["approval"] = tool["approval"]
+            if round_number == 0:
+                preview["planned_by"] = "service"
             call = AssistantToolCall(
                 id=uid(),
                 run_id=run.id,
@@ -662,7 +677,8 @@ def present_list(run_id, request, empty):
         if (
             not call or call.name != request["name"] or call.source != "internal"
             or call.state != "completed" or call.arguments != {} or call.preview["approval"]
-            or run.round_count != 1 or len(run.context) != 3
+            or run.round_count != (0 if call.preview.get("planned_by") == "service" else 1)
+            or len(run.context) != 3
             or run.context[-1].get("tool_call_id") != call.provider_id
         ):
             return False
@@ -925,7 +941,9 @@ async def execute(run_id):
                         version=run.connection_version,
                         allow_disabled=run.model.get("probe", False),
                     )
-                    tools = tools_for_run(run)
+                    # After a prefetch, the complete call/result pair is already
+                    # in history. Only request an answer, never a duplicate read.
+                    tools = [] if run.context_info.get("prefetched_list") else tools_for_run(run)
                     if "web" in run.modules:
                         from .assistant_web import tools as web_tools
                         selected_web = run.model["web_connection"]
@@ -949,6 +967,18 @@ async def execute(run_id):
                         await asyncio.to_thread(event, run_id, "delta", {"key": "0:text", "type": "text", "delta": message})
                         await asyncio.to_thread(finish_run, run_id, "completed")
                         return
+                    if reader := prefetch_tool(run, prepared, tools):
+                        request = {"name": reader["name"], "id": "call_" + uid().replace("-", ""), "arguments": "{}"}
+                        message = {"role": "assistant", "content": "", "tool_calls": [request], "planned_by": "service"}
+                        await asyncio.to_thread(save_response, run_id, message, [reader], 0)
+                        if not await process_calls(run_id):
+                            return
+                        empty = list_request(run.prompt, reader["name"], standalone=True)
+                        if empty and await asyncio.to_thread(present_list, run_id, request, empty):
+                            break
+                        # Rebuild and budget the real history, including the
+                        # bounded result, before requesting a model answer.
+                        continue
                     history, round_number, usage_id, _ = await asyncio.to_thread(model_history, run_id, prepared)
                     history = providers.timed_history(history, prepared["timestamps"])
                     accumulator = providers.ResponseAccumulator(
@@ -1009,9 +1039,9 @@ async def execute(run_id):
                         empty = list_request(run.prompt, calls[0]["name"], standalone=len(history) == 1)
                         if not empty or not await asyncio.to_thread(present_list, run_id, calls[0], empty):
                             continue
-                    await suggest_memory(run_id, connection)
-                    await asyncio.to_thread(finish_run, run_id, "completed")
-                    return
+                    break
+                await suggest_memory(run_id, connection)
+                await asyncio.to_thread(finish_run, run_id, "completed")
     except asyncio.CancelledError:
         await asyncio.to_thread(
             finish_run, run_id, "canceled", "已停止；已开始的工具可能已经生效，请核对执行记录。"
