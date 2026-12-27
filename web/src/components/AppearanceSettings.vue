@@ -60,7 +60,7 @@ onBeforeUnmount(() => { if (ui.themePreview?.userId === owner) ui.themePreview =
 </script>
 <template>
   <section id="appearance" class="panel appearance-panel" aria-labelledby="appearance-title">
-    <div class="panel-head"><div><h2 id="appearance-title">{{ tr('外观') }}</h2><p class="footnote">{{ tr('选择明暗与配色，让工作台更合心意。') }}</p></div><Palette :size="19" class="muted"/></div>
+    <div class="panel-head"><div><h2 id="appearance-title"><Palette :size="18" aria-hidden="true"/>{{ tr('外观') }}</h2><p class="footnote">{{ tr('选择明暗与配色，让工作台更合心意。') }}</p></div></div>
     <form class="appearance-layout" @submit.prevent="save">
       <div class="theme-preview" :aria-label="tr('主题效果预览')">
         <div class="theme-mini-app" aria-hidden="true"><div class="theme-mini-sidebar"><Palette :size="18"/><span/><span class="selected"/><span/><span/></div><div class="theme-mini-content"><span class="theme-mini-eyebrow">{{ tr('你的工作台') }}</span><h3>{{ tr('灵感，从这里开始。') }}</h3><p>{{ tr('记录、整理，让知识持续生长。') }}</p><div class="theme-mini-search"><Search :size="14"/>{{ tr('查找文档…') }}</div><div class="theme-mini-document"><FileText :size="18"/><div><b>{{ tr('每一个想法，都值得记录') }}</b><small>{{ tr('我的知识空间') }}</small></div></div><span class="theme-mini-button">{{ tr('新建文档') }}</span></div></div>

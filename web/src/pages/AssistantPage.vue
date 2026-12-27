@@ -6,7 +6,6 @@ import { ArrowDown, ArrowRight, BookOpen, Brain, CircleCheck, Layers, Settings2,
 import type { Layout, Mark } from '../assistantAppearance'
 import type { RecentConversation } from '../navigation'
 import AssistantMark from '../components/AssistantMark.vue'
-import AssistantMotionPicker from '../components/AssistantMotionPicker.vue'
 import AssistantToolbar from '../components/AssistantToolbar.vue'
 import { api, query as queryApi, assistantMutation, attempt, ui } from '../api'
 import { activeStates, applyAssistantEvent, type AssistantImage } from '../assistant'
@@ -20,12 +19,9 @@ import AssistantHistory from '../components/AssistantHistory.vue'
 import AssistantMemoryPanel from '../components/AssistantMemoryPanel.vue'
 import AssistantContextPanel from '../components/AssistantContextPanel.vue'
 import AssistantTurn from '../components/AssistantTurn.vue'
-defineProps<{ pinned: boolean }>()
+defineProps<{ pinned: boolean; mark: Mark }>()
 defineEmits<{ sidebar: [] }>()
 const layout = defineModel<Layout>('layout', { required: true })
-const mark = defineModel<Mark>('mark', { required: true })
-const reduced = defineModel<boolean>('reduced', { required: true })
-const motionOpen = ref(false)
 const recent = ref<RecentConversation[]>([])
 const currentId = computed(() => conversation.value?.id)
 const activeId = computed(() => active.value?.conversation_id || globalActive.value?.conversation_id)
@@ -375,19 +371,11 @@ onUnmounted(()=>{window.removeEventListener('resize',resizeResults);disposed=tru
   <div v-if="streamError" class="assistant-stream-notice" role="status">{{streamError}} <UiButton @click="reconnect">{{ tr('重新载入') }}</UiButton></div>
   <div v-if="conversation?.archived" class="assistant-stream-notice">{{ tr('此对话已归档。') }}<UiButton :disabled="busy" @click="restoreCurrent">{{ tr('恢复对话') }}</UiButton></div>
   <div v-else-if="elsewhere" class="assistant-stream-notice">{{ tr('另一个对话正在执行或等待审批。') }}<UiButton @click="selectConversation(elsewhere.conversation_id)">{{ tr('返回当前执行') }}</UiButton></div>
-  <AssistantComposer v-if="!conversation?.archived&&!elsewhere" ref="composer" :mark="mark" @motion="motionOpen = true" @review="scroll(true)" v-model="prompt" v-model:model-id="modelId" v-model:effort="effort" v-model:modules="modules" v-model:externals="externals" v-model:images="images" :models="models" :mcp="mcp" :speech="connections.find(c=>c.kind==='speech')" :context-key="conversation?.id||'new'" :web-available="connections.some(c=>c.kind==='web'&&(c.search_enabled||c.fetch_enabled))" :busy="locked" :active="active" :restricted="narrowSources" @send="send()" @stop="stop"><template #context><AssistantSourceScope v-model="sourceScope" :disabled="locked||!!active"/><div class="assistant-memory-tools"><button type="button" class="assistant-quiet-button" :class="{'is-off':!useMemory||!memorySettings?.enabled}" :disabled="locked||!!active||narrowSources" :aria-pressed="useMemory&&!!memorySettings?.enabled" :title="memorySettings?.enabled?tr('切换本次对话是否使用长期记忆'):tr('管理我的长期记忆')" @click="memorySettings?.enabled?useMemory=!useMemory:openMemory()"><Brain :size="16"/>{{narrowSources?tr('记忆暂停'):useMemory&&memorySettings?.enabled?tr('记忆已开启'):tr('记忆关闭')}}</button><button type="button" class="assistant-quiet-button" :aria-label="tr('管理记忆与使用范围')" @click="openMemory()"><Settings2 :size="14"/></button><button v-if="conversation" type="button" class="assistant-quiet-button" :aria-label="tr('查看上下文与对话重点')" @click="contextOpen=true"><Layers :size="15"/><span>{{contextInfo?.state==='compacting'?tr('正在整理…'):contextInfo?.capacity_verified?tr('上下文 {0}%', Math.min(100,Math.round(100*contextInfo.input_estimate/contextInfo.input_limit))):tr('上下文')}}</span></button></div></template></AssistantComposer>
+  <AssistantComposer v-if="!conversation?.archived&&!elsewhere" ref="composer" @review="scroll(true)" v-model="prompt" v-model:model-id="modelId" v-model:effort="effort" v-model:modules="modules" v-model:externals="externals" v-model:images="images" :models="models" :mcp="mcp" :speech="connections.find(c=>c.kind==='speech')" :context-key="conversation?.id||'new'" :web-available="connections.some(c=>c.kind==='web'&&(c.search_enabled||c.fetch_enabled))" :busy="locked" :active="active" :restricted="narrowSources" @send="send()" @stop="stop"><template #context><AssistantSourceScope v-model="sourceScope" :disabled="locked||!!active"/><div class="assistant-memory-tools"><button type="button" class="assistant-quiet-button" :class="{'is-off':!useMemory||!memorySettings?.enabled}" :disabled="locked||!!active||narrowSources" :aria-pressed="useMemory&&!!memorySettings?.enabled" :title="memorySettings?.enabled?tr('切换本次对话是否使用长期记忆'):tr('管理我的长期记忆')" @click="memorySettings?.enabled?useMemory=!useMemory:openMemory()"><Brain :size="16"/>{{narrowSources?tr('记忆暂停'):useMemory&&memorySettings?.enabled?tr('记忆已开启'):tr('记忆关闭')}}</button><button type="button" class="assistant-quiet-button" :aria-label="tr('管理记忆与使用范围')" @click="openMemory()"><Settings2 :size="14"/></button><button v-if="conversation" type="button" class="assistant-quiet-button" :aria-label="tr('查看上下文与对话重点')" @click="contextOpen=true"><Layers :size="15"/><span>{{contextInfo?.state==='compacting'?tr('正在整理…'):contextInfo?.capacity_verified?tr('上下文 {0}%', Math.min(100,Math.round(100*contextInfo.input_estimate/contextInfo.input_limit))):tr('上下文')}}</span></button></div></template></AssistantComposer>
 
  </div>
  <AssistantArtifactPanel v-if="showResults" ref="artifactPanel" :key="conversation.id" :role="compactResults ? 'dialog' : undefined"
    :aria-modal="compactResults || undefined" :sources="conversationSources" :conversation-id="conversation.id" :revision="resultsRevision" :initial-id="artifactId" @close="resultsOpen=false" @source="sourceId=$event" @changed="refreshResults"/>
- </div>
- <div v-if="motionOpen" class="modal-backdrop compact-backdrop" @click.self="motionOpen = false">
-   <UiDialog class="compact-dialog motion-dialog" :aria-label="tr('思考与工具动效')">
-     <div class="modal-head"><h2>{{ tr('思考与工具动效') }}<small class="motion-disclaimer" :title="tr('不会调用模型或工具')">{{ tr('本地预览') }}</small></h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭动效预览')" @click="motionOpen = false"><X :size="18"/></UiButton></div>
-     <div class="motion-scroll">
-       <AssistantMotionPicker v-model:mark="mark" v-model:reduced="reduced" :layout="layout" @close="motionOpen = false"/>
-     </div>
-   </UiDialog>
  </div>
  <AssistantSourcePanel v-if="sourceId" :source-id="sourceId" @close="sourceId=''"/>
  <div v-if="memoryOpen" class="modal-backdrop" @click.self="memoryOpen=false"><UiDialog class="modal memory-dialog" :aria-label="tr('我的 AI 记忆')"><div class="modal-head"><h2>{{ tr('我的 AI 记忆') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭记忆管理')" @click="memoryOpen=false"><X :size="20"/></UiButton></div><div class="modal-body"><div v-if="memorySettings?.enabled" class="form-stack"><p class="footnote">{{ tr('本对话允许使用哪些资料库的记忆？全局偏好无需勾选。') }}</p><div class="memory-actions"><UiCheckbox v-for="library in libraries" :key="library.id" :disabled="!!active" :model-value="memoryLibraries.includes(library.id)" @update:model-value="memoryLibraries=$event?[...memoryLibraries,library.id]:memoryLibraries.filter(id=>id!==library.id)">{{library.name}}</UiCheckbox></div></div><AssistantMemoryPanel :seed="memorySeed" @changed="memoryChanged"/></div></UiDialog></div>

@@ -24,21 +24,21 @@ before(async () => {
           import { createApp, reactive, h } from 'vue'
           import { createRouter, createMemoryHistory } from 'vue-router'
           import Page from './src/pages/AssistantPage.vue'
+          import App from './src/App.vue'
           import { ui } from './src/api'
           import { installDialogs } from './src/dialogs'
           import { language, registerWebCopy } from './src/i18n.ts'
           import { messages, notices } from './src/locales/english.ts'
           registerWebCopy(messages, notices)
           ${controls.map(n => "import " + n + " from './src/components/ui/" + n + ".vue'").join('\n')}
-          const router = createRouter({ history: createMemoryHistory(), routes: [{path: '/assistant', component: Page}] })
+          const router = createRouter({ history: createMemoryHistory(), routes: [{path: '/:page?', component: Page}] })
           ui.user = { user_id: 'synthetic', admin: false }
-          const state = reactive({ layout: 'flow', mark: 'bloom', reduced: false, pinned: false })
-          const app = createApp({ render() { return h(Page, {
+          const state = reactive({ layout: 'flow', mark: 'bloom', pinned: false })
+          const app = createApp(window.openSettings ? App : { render() { return h(Page, {
             ...state, ref: 'page', 'onUpdate:layout': v => state.layout = v,
-            'onUpdate:mark': v => state.mark = v, 'onUpdate:reduced': v => state.reduced = v,
           }) } })
           for (const [name, component] of Object.entries({ ${controls.join(',')} })) app.component(name, component)
-          window.ready = router.push('/assistant?conversation=one').then(() => {
+          window.ready = router.push(window.openSettings ? '/settings' : '/assistant?conversation=one').then(() => {
             installDialogs()
             const view = app.use(router).mount('#app')
             return { app, view, state, language }
@@ -60,7 +60,7 @@ const tool = state => ({
   key: '1:call', kind: 'tool', name: 'todo_create_list', id: 'call', state, fingerprint: 'current',
   preview: { label: '新建清单', risk: '需要授权', approval: true, stream_key: '1:call' }, arguments: { name: '试用清单' },
 })
-async function mount(t, record, answer) {
+async function mount(t, record, answer, appearance) {
   const errors = [], requests = [], streams = []
   const virtualConsole = new VirtualConsole()
   virtualConsole.on('jsdomError', e => errors.push(e.message)).on('error', e => errors.push(String(e)))
@@ -96,6 +96,10 @@ async function mount(t, record, answer) {
     if (!responses[path]) { errors.push('Unexpected endpoint ' + path); throw Error(path) }
     return { ok: true, json: async () => structuredClone(responses[path]) }
   }
+  if (appearance) {
+    win.openSettings = true
+    win.localStorage.setItem('trovedeck.ui.synthetic', JSON.stringify(appearance))
+  }
   win.eval(script)
   const { app, state, view, language } = await win.ready
   t.after(() => {
@@ -116,7 +120,7 @@ async function mount(t, record, answer) {
     box.value = value
     box.dispatchEvent(new win.Event('input', { bubbles: true }))
   }
-  return { doc, requests, streams, state, language, page: view.$refs.page, button, click, type }
+  return { doc, requests, streams, state, language, storage: win.localStorage, page: view.$refs.page, button, click, type }
 }
 
 test('all three layouts keep approval actions visible and a double click authorizes one exact proposal', async t => {
@@ -181,22 +185,57 @@ test('switching conversations cannot silently reuse or discard an unfinished req
   assert.ok(!requests.some(r => r.path === 'assistant/runs'))
 })
 
-test('the motion gallery never requests a model, a tool or a write and leaves input intact', async t => {
-  const { doc, type, state, click, requests } = await mount(t, run('completed'))
+test('the composer keeps its draft and scope controls without offering motion preferences', async t => {
+  const { doc, type, click, requests } = await mount(t, run('completed'))
   type('保留我的输入')
-  const count = requests.length
-  await click('选择思考动效')
-  for (const name of ['星轨','声波','思考中','调用工具','已完成','减少动态效果']) await click(name)
-  assert.equal(state.mark, 'wave')
-  assert.equal(state.reduced, true)
-  await click('完成')
-  assert.equal(requests.length, count)
-  assert.equal(doc.querySelector('.motion-review'), null)
-  assert.equal(doc.querySelector('textarea').value, '保留我的输入')
+  assert.equal(doc.querySelector('[aria-label="选择思考动效"], .assistant-mark-choice, .motion-choice'), null)
   await click('选择本轮资料范围')
   await click('取消')
   assert.equal(doc.querySelector('textarea').value, '保留我的输入')
   assert.ok(!requests.some(r => r.body))
+})
+
+test('personal settings own language and local motion, and preserve other workspace choices', async t => {
+  const preference = { layout: 'desk', mark: 'orbit', reduced: false, collapsed: false }
+  const fixtures = {
+    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC' },
+    'auth/recovery-email': { available: false },
+    'assistant/attachments': { bytes: 0, limit: 1024, count: 0, drafts: 0, draft_items: [] },
+    'assistant/memories': { allowed: true, settings: {}, usage: { count: 0, bytes: 0 }, limits: { count: 5, bytes: 512 }, items: [] },
+    clients: { items: [] }, audit: { items: [] },
+  }
+  const { doc, click, storage, requests } = await mount(t, null, ({ path }) => fixtures[path], preference)
+  assert.ok(doc.querySelector('.workspace-sidebar a[href$="/settings"]'))
+  assert.equal(doc.querySelector('.workspace-sidebar .language-toggle'), null)
+  assert.ok(doc.querySelector('#recovery-email .notice.warning'))
+  const open = doc.querySelector('.settings-page .motion-choice')
+  assert.match(open.textContent, /星轨/)
+  const count = requests.length
+  open.focus()
+  open.click()
+  await flush()
+  for (const name of ['绽放','声波','思考中','调用工具','已完成','减少动态效果','完成']) await click(name)
+  assert.equal(doc.querySelector('.motion-review'), null)
+  assert.equal(doc.activeElement, open)
+  assert.equal(doc.querySelector('.app-shell').dataset.motion, 'off')
+  assert.deepEqual(JSON.parse(storage.getItem('trovedeck.ui.synthetic')), { ...preference, mark: 'wave', reduced: true })
+  await click('English')
+  assert.match(open.textContent, /Wave/)
+  assert.equal(storage.getItem('trove.interface.language'), 'en')
+  await click('简体中文')
+  assert.match(open.textContent, /声波/)
+  open.click()
+  await flush()
+  doc.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flush()
+  assert.equal(doc.querySelector('.motion-review'), null)
+  assert.equal(requests.length, count, 'preferences must not trigger a model, tool or server request')
+  doc.querySelector('.workspace-sidebar a[href$="/assistant"]').click()
+  await flush()
+  assert.equal(doc.querySelector('.app-shell').dataset.view, 'desk')
+  assert.ok(doc.querySelector('.assistant-welcome .agent-mark.wave'))
+  assert.equal(doc.querySelector('.motion-choice, .language-toggle'), null)
+  assert.ok(!requests.some(request => request.path === 'assistant/runs'))
 })
 
 test('reviewing a proposal in split view survives new results and a list refresh', async t => {

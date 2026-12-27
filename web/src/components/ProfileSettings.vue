@@ -36,7 +36,7 @@ onMounted(load)
 
 <template>
   <section id="profile" class="panel profile-panel" aria-labelledby="profile-title">
-    <div class="panel-head"><div><h2 id="profile-title">{{ tr('个人资料') }}</h2><p class="footnote">{{ tr('让工作台更像你。') }}</p></div><UserRound :size="19" class="muted"/></div>
+    <div class="panel-head"><div><h2 id="profile-title"><UserRound :size="18" aria-hidden="true"/>{{ tr('个人资料') }}</h2><p class="footnote">{{ tr('让工作台更像你。') }}</p></div></div>
     <UiLoadState :state="state" :loading-text="tr('正在读取个人资料…')" @retry="load()">
       <form class="profile-layout" @submit.prevent="save">
         <div class="profile-preview"><span class="eyebrow">{{ tr('你的工作台名片') }}</span><UserAvatar :icon="draft.avatar_icon" :color="draft.avatar_color" size="large"/><strong>{{ profileName(draft) }}</strong><span class="profile-handle">@{{ draft.username || tr('用户名') }}</span><p>{{ tr('一个图标，一点个性。') }}<br>{{ tr('在工作台中，随处认出你。') }}</p><span class="profile-preview-label">{{ dirty ? tr('未保存的预览') : tr('当前个人资料') }}</span></div>

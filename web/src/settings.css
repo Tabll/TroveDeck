@@ -1,0 +1,109 @@
+/* Let the page own the gaps, even when a settings section loads asynchronously. */
+.settings-page {
+  --settings-inset: 24px;
+  --settings-block: 20px;
+  --settings-control: 208px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.settings-page > :is(.panel, .read-feedback, .page-heading) { min-width: 0; margin: 0 }
+.settings-page > .page-heading { gap: 10px }
+.settings-page .settings-links { margin-left: auto; display: flex; gap: 10px }
+.settings-links .button-link { min-height: 38px; padding: 8px 14px; text-decoration: none }
+
+.settings-page > .panel > .panel-head {
+  min-height: 60px;
+  padding: 16px var(--settings-inset);
+  flex-wrap: wrap;
+}
+.settings-page :is(.panel-head, .preference-row) h2 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+.settings-page :is(.panel-head, .preference-row) h2 > svg { flex: none; color: var(--accent) }
+.settings-page > .panel :is(.ui-label, .ui-checkbox-label) { font-size: 13px }
+.settings-page > .panel .footnote { font-size: 12px; line-height: 1.65 }
+.settings-page > .panel .panel-head .footnote, .settings-page .preference-row :where(div) > p {
+  margin: 4px 0 0 27px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.interface-settings { padding-inline: var(--settings-inset) }
+.preference-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--settings-control);
+  align-items: center;
+  gap: 12px 24px;
+  padding-block: var(--settings-block);
+}
+.preference-row + .preference-row { border-top: 1px solid var(--border) }
+.preference-row .motion-choice { min-height: 44px; padding: 7px 12px; gap: 10px; text-align: left }
+.motion-choice .agent-mark { color: var(--accent) }
+.motion-choice > svg { margin-left: auto; color: var(--muted) }
+.motion-choice small { display: block; font-weight: 400; color: var(--muted) }
+
+.settings-page > .panel > .panel-body, .settings-page :is(.profile-fields, .appearance-layout) {
+  padding: var(--settings-block) var(--settings-inset);
+}
+.settings-page .profile-fieldset { gap: var(--settings-block) }
+.settings-page :is(.profile-actions, .appearance-actions) {
+  margin-top: var(--settings-block);
+  padding-top: 16px;
+  flex-wrap: wrap;
+}
+.settings-page .appearance-layout { gap: var(--settings-inset) }
+.settings-page .theme-color-note { margin-bottom: 0 }
+.settings-page .settings-actions { display: flex; justify-content: flex-end }
+.settings-page > .panel > .panel-body.form-stack { grid-template-columns: minmax(0, 1fr); gap: 12px }
+.settings-page > .panel > .panel-body > :is(p, h3) { margin: 0 }
+.settings-page > .panel > .panel-body > .notice {
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 10px 12px;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.settings-page .notice > svg { flex: none; margin-top: 2px }
+.settings-page .memory-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--settings-control);
+  padding-top: 16px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.settings-page > .panel > .empty { border-top: 1px solid var(--border); padding: 28px var(--settings-inset) }
+.settings-page > .panel > .empty > svg { margin-bottom: 10px }
+.settings-page > .panel > .empty > p { line-height: 1.65 }
+.settings-page > .panel > .row { padding-inline: var(--settings-inset) }
+
+@media (max-width: 760px) {
+  .settings-page { --settings-inset: 16px; --settings-block: 16px; gap: 16px }
+  .settings-page > .page-heading { display: grid; grid-template-columns: 1fr auto; gap: 14px 8px }
+  .settings-page .settings-links { grid-column: 1 / -1; grid-row: 2; margin: 0; gap: 8px }
+  .settings-links .button-link { flex: 1; min-height: 44px; padding-inline: 8px }
+  .settings-page > .panel .panel-head .footnote, .settings-page .preference-row :where(div) > p { margin-left: 0 }
+  .settings-page .settings-actions button { flex: 1 }
+  .settings-page :is(.profile-actions, .appearance-actions) > div { flex-wrap: wrap; gap: 8px }
+  .settings-page :is(.profile-actions, .appearance-actions) > div button { flex: 1 0 auto; padding-inline: 8px; gap: 6px }
+}
+@media (max-width: 600px) {
+  .settings-page .preference-row, .settings-page .memory-filter { grid-template-columns: minmax(0, 1fr) }
+  .settings-page .preference-row { gap: 10px }
+  .settings-page .profile-colors button { flex-direction: column }
+}
+@media (max-width: 360px) {
+  .settings-page .page-heading h1 { font-size: 21px }
+  .settings-page .page-heading > button { padding-inline: 9px; gap: 6px }
+  .settings-page .settings-links { flex-wrap: wrap }
+  .settings-page .appearance-actions { gap: 8px }
+  .settings-page .appearance-actions > * { width: 100% }
+  .settings-page .settings-links .button-link { flex-basis: auto }
+}

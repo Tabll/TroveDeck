@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { tr } from '../i18n.ts'
-import LanguageSwitch from './LanguageSwitch.vue'
 import { ChevronLeft, History, LayoutGrid, LogOut, MessageCircle, PanelLeftClose, Search,
   Settings2, ShieldCheck, SquarePen } from '@lucide/vue'
 import { ui } from '../api'
@@ -57,7 +56,6 @@ const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
         </nav>
       </div>
       <div class="side-account">
-        <LanguageSwitch class="side-link"/>
         <RouterLink class="side-link" to="/membership" :class="{ active: page === 'membership' }" @click="$emit('navigate')">
           <ShieldCheck :size="17"/>{{ tr('会员与用量') }} </RouterLink>
         <RouterLink v-if="ui.user.admin" class="side-link" to="/admin" :class="{ active: page === 'admin' }" @click="$emit('navigate')">

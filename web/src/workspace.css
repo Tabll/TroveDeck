@@ -269,7 +269,6 @@ body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-moti
   .vault-status.panel { padding: 16px }
 }
 
-.workspace-sidebar .language-toggle.side-link { width: 100%; justify-content: flex-start; gap: 12px; font-size: 13px; padding-inline: 10px }
 
 @media (max-width: 360px) {
   :lang(en) .bottom-nav a { font-size: 10px; letter-spacing: -.015em }

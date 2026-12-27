@@ -8,8 +8,6 @@
 .user-avatar-small { width: 30px; height: 30px; border-radius: 9px; }
 .user-avatar-large { width: 88px; height: 88px; border-radius: 28px; }
 button.profile-shortcut { padding: 5px; width: 42px; height: 42px; background: transparent; }
-.profile-panel { margin-bottom: 24px; }
-.profile-panel .panel-head .footnote { margin: 7px 0 0; }
 .profile-layout { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 2fr); }
 .profile-preview { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 34px 24px; background: var(--surface-soft); border-right: 1px solid var(--border); border-radius: 0 0 0 var(--radius-panel); min-width: 0; }
 .profile-preview .eyebrow { font-size: 10px; letter-spacing: 1.2px; margin-bottom: 29px; }

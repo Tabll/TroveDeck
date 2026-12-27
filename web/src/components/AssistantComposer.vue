@@ -6,11 +6,9 @@ import { api, ui } from '../api'
 import { effortLabels, moduleLabels, type AssistantImage } from '../assistant'
 import UiPopover from './ui/UiPopover.vue'
 import AssistantEffortSlider from './AssistantEffortSlider.vue'
-import { marks, type Mark } from '../assistantAppearance'
-import AssistantMark from './AssistantMark.vue'
 import AssistantSpeech from './AssistantSpeech.vue'
-const props = defineProps<{mark:Mark; models:any[]; mcp:any[]; busy:boolean; active:any; restricted?:boolean;webAvailable?:boolean;speech?:any;contextKey?:string}>()
-const emit = defineEmits<{send:[]; stop:[]; motion:[]; review:[]}>()
+const props = defineProps<{models:any[]; mcp:any[]; busy:boolean; active:any; restricted?:boolean;webAvailable?:boolean;speech?:any;contextKey?:string}>()
+const emit = defineEmits<{send:[]; stop:[]; review:[]}>()
 const expanded = ref(false)
 const prompt = defineModel<string>({required:true})
 const modelId = defineModel<string>('modelId',{required:true})
@@ -114,9 +112,6 @@ defineExpose({focus,clearImages})
    <div class="assistant-compose-toolbar">
     <input ref="picker" class="screen-reader" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" :aria-label="tr('选择图片文件')" @change="selectedFiles"/>
     <button type="button" class="assistant-quiet-button assistant-add-image" :disabled="busy||!!active" :aria-label="tr('添加图片')" :title="selected?.supports_images?tr('添加图片 · 也可粘贴或拖入'):tr('当前模型未开启图片支持')" @click="selected?.supports_images?picker?.click():error=tr('当前模型未开启图片支持，请先选择支持图片的模型。')"><CirclePlus :size="20"/></button>
-    <button type="button" class="assistant-quiet-button assistant-mark-choice" :aria-label="tr('选择思考动效')" :title="tr('思考与工具动效')" @click="closeMenu(); emit('motion')">
-      <AssistantMark :kind="mark" :size="17"/><span>{{ marks.find(item => item.id === mark)?.name }}</span><ChevronDown :size="13"/>
-    </button>
     <button type="button" class="assistant-quiet-button assistant-more-options" :aria-label="tr('工具、资料与记忆')" :title="tr('工具、资料与记忆')" :aria-expanded="expanded" @click="expanded = !expanded">
       <SlidersHorizontal :size="17"/><span v-if="restricted" class="side-dot"/>
     </button>
