@@ -167,9 +167,9 @@ body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-moti
   min-height: 100dvh; background: var(--surface);
 }
 .app-shell:not(.document-shell,.assistant-shell) .page-content { max-width: 1376px; padding-inline: var(--content-gutter) }
-.app-shell:is([data-page=home],[data-page=secrets],[data-page=search]) .page-content { max-width: calc(800px + 2 * var(--content-gutter)) }
+.app-shell:is([data-page=secrets],[data-page=search]) .page-content { max-width: calc(800px + 2 * var(--content-gutter)) }
 .app-shell[data-page=todos] .page-content { max-width: calc(1040px + 2 * var(--content-gutter)) }
-.app-shell:is([data-page=settings],[data-page=admin],[data-page=membership]) .page-content { max-width: calc(1200px + 2 * var(--content-gutter)) }
+.app-shell:is([data-page=home],[data-page=settings],[data-page=admin],[data-page=membership]) .page-content { max-width: calc(1200px + 2 * var(--content-gutter)) }
 .page-heading h1 { font-size: clamp(24px, 2.3vw, 32px); line-height: 1.38; letter-spacing: -.035em; font-weight: 600; margin: 0 }
 .page-heading { margin-bottom: 26px; animation: workspace-rise .22s var(--out) }
 .page-heading h1, .section-label h2, .panel-head h2 { overflow-wrap: anywhere }
@@ -181,43 +181,9 @@ body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-moti
 }
 .app-shell :is(.chips, .segmented) button:hover:not(:disabled,:focus-visible) { border-color: transparent; color: var(--accent) }
 .app-shell :is(.chips,.segmented) button:focus-visible, .app-shell .side-link:focus-visible { border-color: var(--control-focus) }
-.page-content > .section-label h2, .day-view h2 { font-size: 17px; font-weight: 600; letter-spacing: -.25px }
-.page-content > .section-label a, .day-section .section-label a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; color: var(--muted) }
+.page-content > .section-label h2 { font-size: 17px; font-weight: 600; letter-spacing: -.25px }
+.page-content > .section-label a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; color: var(--muted) }
 .page-content .section-label a:hover { color: var(--accent) }
-.day-owner { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; overflow-wrap: anywhere }
-.day-resume {
-  display: flex; align-items: center; gap: 11px; min-height: 52px; border-radius: 12px; padding: 13px 17px;
-  background: var(--surface-selected); color: var(--accent); font-weight: 500; border: 1px solid transparent;
-  transition: border-color var(--ease), background-color var(--ease);
-}
-.day-resume:hover { border-color: var(--control-hover) }
-.day-resume svg:last-child { margin-left: auto; transition: translate var(--ease) }
-.day-resume:hover svg:last-child { translate: 3px }
-.day-section { margin-top: 28px; border-bottom: 1px solid var(--border) }
-.day-section .section-label { margin: 0 0 10px }
-.day-task, .day-empty, .day-row, .day-overdue, .day-libraries summary {
-  display: flex; min-width: 0; align-items: center; gap: 14px; border-top: 1px solid var(--border);
-  padding: 13px 11px; min-height: 62px; color: var(--text); line-height: 1.55;
-}
-.day-row, .day-task, .day-libraries summary { transition: background-color var(--ease) }
-.day-row:hover, .day-task:hover, .day-libraries summary:hover { background: var(--surface-soft) }
-.day-task, .day-overdue { padding-block: 0; gap: 10px }
-.day-task > .day-row { flex: 1; border: 0; padding-inline: 0 }
-.day-task > .ui-checkbox { margin: 0; gap: 0; padding: 0 5px 0 1px }
-.day-row > span:not(.file-icon) { flex: 1; min-width: 0; overflow-wrap: anywhere }
-.day-row strong { font-size: 15px; font-weight: 550; max-width: 48%; overflow-wrap: anywhere; text-align: right }
-.day-row small, .day-row time { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere }
-.day-row time { margin: 0; max-width: 35%; text-align: right }
-.day-row > svg:last-child { margin-left: auto; color: var(--muted) }
-.day-row .file-icon { width: 35px; height: 35px; border-radius: 10px; background: var(--surface-soft); color: var(--muted) }
-.day-empty { font-size: 13px; color: var(--muted) }
-.day-overdue { min-height: 48px; font-size: 13px; color: var(--warning) }
-.day-overdue svg:last-child { margin-left: auto }
-.day-libraries summary { min-height: 48px; color: var(--muted); font-size: 13px; cursor: pointer; list-style: none }
-.day-libraries summary::-webkit-details-marker { display: none }
-.day-libraries summary svg { margin-left: auto; transition: rotate var(--ease) }
-.day-libraries[open] summary svg { rotate: 90deg }
-.day-libraries[open] .day-row { min-height: 49px; padding-left: 20px; font-size: 13px }
 .task-summary {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin: -6px 0 24px;
   padding-bottom: 20px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px;
@@ -252,10 +218,6 @@ body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-moti
   .app-shell:not(.document-shell,.assistant-shell) .page-content { padding-block: 24px calc(98px + env(safe-area-inset-bottom)) }
   .page-heading { margin-bottom: 20px }
   .page-heading > :is(button, .button-link) { min-height: 44px; padding-inline: 12px }
-  .day-section { margin-top: 21px }
-  .day-section .section-label { margin-bottom: 7px }
-  .day-row, .day-task, .day-empty { padding-inline: 6px; gap: 10px }
-  .day-task > .ui-checkbox { min-width: 32px; min-height: 44px; padding: 0 6px }
   .task-summary { gap: 10px 15px; font-size: 12px; padding-bottom: 15px; margin-bottom: 18px }
   .task-summary span { gap: 5px }
   .task-summary svg { display: none }

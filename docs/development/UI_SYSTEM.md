@@ -13,7 +13,7 @@
 
 ## 主题与交互
 
-色彩集中在 `web/src/tokens.css`，全局规则在 `style.css`，工作台、侧栏和总览在 `workspace.css`。默认采用白色工作区、浅灰导航和松绿强调色。`theme.ts` 根据账户六位 HEX 和明暗模式生成语义变量，`AppearanceSettings` 提供浅色/深色/跟随系统、预设与网页调色、实时预览、保存/还原。`/auth/me` 返回 `theme_color` / `theme_mode` / `theme_version`，`appearance_update` 仅本人网页写入，颜色和模式共用独立版本、CSRF、幂等与审计；schema 0018 增加颜色/版本，0019 增加模式，默认 `#2d624c` / `light` / 1。旧客户端省略模式时保留已保存模式；显式非法值（含 null）拒绝，颜色与模式原子更新。
+色彩集中在 `web/src/tokens.css`，全局规则在 `style.css`，工作台和侧栏在 `workspace.css`，总览面板在 `overview.css`。默认采用白色工作区、浅灰导航和松绿强调色。`theme.ts` 根据账户六位 HEX 和明暗模式生成语义变量，`AppearanceSettings` 提供浅色/深色/跟随系统、预设与网页调色、实时预览、保存/还原。`/auth/me` 返回 `theme_color` / `theme_mode` / `theme_version`，`appearance_update` 仅本人网页写入，颜色和模式共用独立版本、CSRF、幂等与审计；schema 0018 增加颜色/版本，0019 增加模式，默认 `#2d624c` / `light` / 1。旧客户端省略模式时保留已保存模式；显式非法值（含 null）拒绝，颜色与模式原子更新。
 
 预览以用户 ID 隔离，离页清理，退出回到默认。迟到的身份读取不得覆盖同账户较新的颜色或模式。`matchMedia('(prefers-color-scheme: dark)')` 的变化事件实时更新跟随系统模式，显式浅色/深色忽略系统变化；系统信号不写账户、不使用跨账户浏览器存储。各设备登录后读取同一偏好，system 按该设备独立解析。切回浅色必须移除全部深色专用变量；默认浅色移除覆盖，精确保留既有 CSS。
 
@@ -176,6 +176,12 @@ Vue响应式API对象不能直接 structuredClone；编辑器使用JSON配置独
 `App.vue` 的 document-shell 隐藏重复全局顶栏；右侧采用紧凑工具栏、空间导航与独立滚动的 document-canvas。手机使用可关闭导航抽屉，打开时阅读区 inert，底部为既有七项导航预留安全区。全部颜色来自 tokens，边框保持 1px，通过悬停/焦点颜色区分状态。
 
 `DocumentTree`/`DocumentTreeBranch` 分页加载层级，`DocumentReader` 负责面包屑、正文、目录和关联；`DocumentMenu`、设置、上传与历史弹窗复用 UiPopover/UiDialog/UiSelect。`ArticleComposer` 同时支持原模态用法与工作区内联编辑，草稿按空间、模板和上级页面隔离。`DocumentSelectionBar` 的 actions 插槽承载批量检索开关，继续使用版本快照与删除确认组件。Markdown 与 HTML 清洗复用现有安全渲染器，不引入新的 UI 框架。
+
+## 总览组件
+
+`HomePage` 使用 `SettingsLayout` 呈现[总览的五个分类](../product/WEB_APP.md#工作台总览)。各面板使用共用标题、内边距与间距。摘要和待办筛选根据卡片可用宽度换列，长标题保留完整链接名称，超长金额使用纵向布局。窄屏复用分类菜单并保留独立刷新按钮。
+
+`overview.ts` 按分类选择当前可见的读取项。各项独立使用 `useReadState`，切换时复用仍然可见的摘要。待办各筛选互相隔离，提交完成后重新读取当前列表和统计。改变屏幕宽度时保留面板和筛选选择。
 
 ## 会员与用量组件
 

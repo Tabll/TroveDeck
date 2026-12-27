@@ -164,7 +164,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
       <main class="page-content">
         <AssistantPage v-if="inChat" ref="assistant" v-model:layout="appearance.layout"
           :mark="appearance.mark" :pinned="pinned" @sidebar="toggleSidebar"/>
-        <HomePage :key="route.fullPath" v-else-if="page === ''"/>
+        <HomePage v-else-if="page === ''"/>
         <CalendarPage :key="route.fullPath" v-else-if="page === 'calendar'"/>
         <TodosPage :key="route.fullPath" v-else-if="page === 'todos'"/>
         <KnowledgePage v-else-if="page === 'knowledge'" :show-sidebar="!pinned" @sidebar="toggleSidebar"/>

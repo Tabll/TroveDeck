@@ -1,5 +1,5 @@
 /* Avoid moving both columns when switching between short and long sections. */
-html:has(.app-shell:is([data-page=settings],[data-page=admin],[data-page=membership])) { scrollbar-gutter: stable }
+html:has(.app-shell:is([data-page=home],[data-page=settings],[data-page=admin],[data-page=membership])) { scrollbar-gutter: stable }
 .settings-page {
   --settings-inset: 24px;
   --settings-block: 20px;

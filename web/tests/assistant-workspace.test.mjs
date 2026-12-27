@@ -82,6 +82,7 @@ async function mount(t, record, answer, settings) {
     const request = { path, query: url.split('?')[1] || '', method: options.method || 'GET', body: options.body && JSON.parse(options.body), headers: options.headers }
     requests.push(request)
     const custom = await answer?.(request)
+    if (custom?.offline) throw new win.TypeError('Failed to fetch')
     if (custom) return { ok: !custom.error, status: custom.error ? 503 : 200, json: async () => custom }
     const responses = {
       'assistant/connections': { items: [{ id: 'model', kind: 'model', name: '本地示例模型', reasoning_options: ['default'] }] },
@@ -201,6 +202,222 @@ test('the composer keeps its draft and scope controls without offering motion pr
 })
 
 const preference = { layout: 'desk', mark: 'orbit', reduced: false, collapsed: false }
+const overviewParams = request => JSON.parse(new URLSearchParams(request.query).get('params'))
+async function mountOverview(t, { path = '/', width = 1360, reply } = {}) {
+  const stamp = '2026-12-30T08:13:00Z'
+  const task = { id: 'personal', title: '确认行程', priority: 3, status: 'open', assignee_type: 'human', version: 7 }
+  const fixtures = {
+    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC' },
+    'query/todo_summary': { today: 11, overdue: 2, week: 15, completed: 7 },
+    'query/todo_list_items': { total: 11, items: [
+      task, { ...task, id: 'ai', assignee_type: 'ai', title: '整理计划' },
+      { ...task, id: 'active', current_run_id: 'running', title: '进行中' },
+    ] },
+    'query/kb_list_documents': { total: 87, items: [{ id: 'doc', title: '笔记', status: 'ready', updated_at: stamp }] },
+    'query/kb_status': { counts: { ready: 80, queued: 2, processing: 3 }, libraries: [{ id: 'lib', name: '项目', online: false }] },
+    'assistant/conversations': { items: [
+      { id: 'recent', title: '最近的问题', updated_at: stamp }, { id: 'active', title: '继续整理', updated_at: stamp },
+    ], active_run: { state: 'awaiting_approval', conversation_id: 'active' } },
+    'query/finance_summarize': { record_count: 3, totals: [
+      { currency: 'CNY', income: '150.00', expense: '112.35', net: '37.65' },
+      { currency: 'USD', income: '9007199254740993.07', expense: '2.56', net: '9007199254740990.51' },
+    ] },
+  }
+  const view = await mount(t, null, req => reply?.(req) ?? fixtures[req.path], { preference, path, width })
+  const content = view.doc.querySelector('.overview-workspace .settings-content')
+  assert.ok(content)
+  return { ...view, content }
+}
+
+test('overview opens My day, keeps scoped links and loads only newly visible summaries', async t => {
+  const { doc, content, requests, router, language, click } = await mountOverview(t, { path: '/?from=bookmark#unknown' })
+  const active = () => [...doc.querySelectorAll('.settings-nav a[aria-current=page]')].map(a => a.textContent.trim())
+  assert.deepEqual(active(), ['我的一天'])
+  assert.equal(doc.querySelectorAll('.settings-nav a').length, 5)
+  assert.equal(requests.length, 6)
+  assert.ok(!requests.some(r => r.path === 'query/kb_status'))
+  assert.deepEqual(overviewParams(requests.find(r => r.path === 'query/todo_list_items')), { view: 'today', limit: 5 })
+  assert.deepEqual(overviewParams(requests.find(r => r.path === 'query/kb_list_documents')), { limit: 4 })
+  const metric = selector => content.querySelector('.overview-metrics a[href="' + selector + '"] strong')?.textContent
+  assert.equal(metric('/todos?view=today'), '11')
+  assert.equal(metric('/todos?view=overdue'), '2')
+  assert.equal(metric('/knowledge?space=*&view=all'), '87')
+  assert.match(content.querySelector('.overview-resume[href="/assistant?conversation=active"]').textContent, /正在等待你的确认/)
+  assert.ok(content.querySelector('a[href="/knowledge?id=doc"]'))
+  assert.ok(content.querySelector('a[href="/todos?id=personal"]'))
+  assert.match(content.querySelector('.overview-more').textContent, /11/)
+  assert.match(content.textContent, /2 个币种/)
+  async function select(id) {
+    doc.querySelector('.settings-nav a[href$="#' + id + '"]').click()
+    await flush()
+    assert.equal(router.currentRoute.value.fullPath, '/?from=bookmark#' + id)
+  }
+  await select('documents')
+  assert.deepEqual(requests.slice(6).map(r => r.path), ['query/kb_status'])
+  assert.match(content.textContent, /80 份资料已就绪.*5 份资料正在整理/)
+  assert.match(content.querySelector('a[href="/knowledge?space=lib"]').textContent, /等待来源扫描/)
+  assert.ok(!content.querySelector('.overview-resume, .overview-task'))
+  await select('conversations')
+  assert.deepEqual([...content.querySelectorAll('a[href*="conversation="]')].map(a => a.search), ['?conversation=active', '?conversation=recent'])
+  await click('刷新')
+  assert.deepEqual(requests.slice(7).map(r => r.path), ['assistant/conversations', 'assistant/conversations'])
+  router.back()
+  await flush()
+  assert.deepEqual(active(), ['资料动态'])
+  language.value = 'en'
+  await flush()
+  assert.equal(doc.querySelector('.settings-nav').getAttribute('aria-label'), 'Overview categories')
+  assert.deepEqual(active(), ['Library activity'])
+  assert.ok(requests.every(r => r.method === 'GET' && !r.body))
+})
+
+test('overview on a phone preserves query parameters, ledger amounts and month bounds on resize', async t => {
+  const { doc, content, requests, media, router } = await mountOverview(t, { path: '/?from=mobile#tasks', width: 320 })
+  const menu = doc.querySelector('.settings-switcher [role=combobox]')
+  assert.equal(menu.textContent.trim(), '待办进度')
+  assert.ok(!doc.querySelector('.settings-nav'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'query/todo_summary', 'query/todo_list_items'])
+  const press = async key => {
+    menu.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
+    await flush()
+  }
+  menu.focus()
+  await press('Enter')
+  assert.equal(doc.querySelectorAll('[role=option]').length, 5)
+  await press('Escape')
+  assert.equal(doc.activeElement, menu)
+  assert.ok(!doc.querySelector('[role=listbox]'))
+  for (const key of ['Enter', 'End', 'Enter']) await press(key)
+  assert.equal(router.currentRoute.value.fullPath, '/?from=mobile#finance')
+  assert.equal(doc.activeElement, menu)
+  assert.deepEqual(requests.slice(3).map(r => r.path), ['query/finance_summarize'])
+  const { start_date, end_date } = overviewParams(requests.at(-1))
+  const first = new Date(start_date)
+  assert.equal(first.getUTCDate(), 1)
+  first.setUTCMonth(first.getUTCMonth() + 1)
+  assert.equal(first.toISOString().slice(0, 10), end_date)
+  const cards = content.querySelectorAll('.overview-balance')
+  assert.equal(cards.length, 2)
+  assert.match(cards[0].textContent, /¥ 112.35/)
+  assert.match(cards[1].textContent, /USD 9007199254740993\.07/)
+  assert.equal(cards[1].search, '?book=all&from=' + start_date + '&until=' + end_date + '&currency=USD')
+  media.matches = false
+  media.dispatchEvent(new doc.defaultView.Event('change'))
+  await flush()
+  assert.equal(doc.querySelector('.settings-nav [aria-current]').textContent.trim(), '本月收支')
+  assert.equal(content.querySelector('.overview-balance'), cards[0])
+  assert.equal(requests.length, 4)
+})
+
+test('overview isolates failed and empty resources and retries without replacing successful summaries', async t => {
+  let failed = true
+  const { content, requests, click } = await mountOverview(t, { reply: req => {
+    if (req.path === 'query/finance_summarize') return failed ? { error: { message: 'Unavailable' } } : { record_count: 0, totals: [] }
+    if (req.path === 'query/kb_list_documents') return { total: 0, items: [] }
+  } })
+  assert.match(content.querySelector('[role=alert]').textContent, /本月支出.*Unavailable/)
+  assert.match(content.textContent, /确认行程/)
+  assert.match(content.textContent, /还没有资料/)
+  assert.doesNotMatch(content.textContent, /暂无收支/)
+  const link = content.querySelector('a[href^="/finance"]')
+  assert.match(link.search, /book=all&from=\d{4}-\d{2}-01&until=\d{4}-\d{2}-01/)
+  failed = false
+  await click('重新读取')
+  assert.deepEqual(requests.slice(6).map(r => r.path), ['query/finance_summarize'])
+  assert.ok(!content.querySelector('[role=alert]'))
+  assert.match(content.textContent, /暂无收支/)
+  failed = true
+  await click('刷新')
+  assert.match(content.querySelector('[role=alert]').textContent, /保留上次成功读取的结果/)
+  assert.match(content.textContent, /暂无收支/)
+})
+
+test('overview waits for assistant history, retries a disconnected read and skips hidden refreshes', async t => {
+  let offline = true
+  const { doc, content, click, requests } = await mountOverview(t, { path: '/#conversations', reply: req => {
+    if (req.path !== 'assistant/conversations') return
+    if (offline) return { offline: true }
+    return { items: [] }
+  } })
+  assert.match(content.querySelector('[role=alert]').textContent, /最近对话.*网络未连接/)
+  assert.ok(!content.querySelector('.overview-resume'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'assistant/conversations'])
+  offline = false
+  await click('重新读取')
+  assert.equal(content.querySelector('.overview-resume').getAttribute('href'), '/assistant')
+  assert.match(content.textContent, /和助手开始对话/)
+  const win = doc.defaultView
+  let hidden = true
+  Object.defineProperty(doc, 'hidden', { get: () => hidden })
+  doc.dispatchEvent(new win.Event('visibilitychange'))
+  win.dispatchEvent(new win.Event('focus'))
+  await flush()
+  assert.equal(requests.length, 3)
+  hidden = false
+  doc.dispatchEvent(new win.Event('visibilitychange'))
+  win.dispatchEvent(new win.Event('focus'))
+  await flush()
+  assert.deepEqual(requests.slice(3).map(r => r.path), ['assistant/conversations'])
+  assert.ok(requests.every(r => r.method === 'GET'))
+})
+
+test('overview task filters ignore out-of-order results and never offer completion of closed work', async t => {
+  let resolveWeek
+  const { content, requests } = await mountOverview(t, { path: '/#tasks', reply: req => {
+    if (req.path !== 'query/todo_list_items') return
+    const { view } = overviewParams(req)
+    if (view === 'week') return new Promise(resolve => { resolveWeek = resolve })
+    if (view === 'completed') return { total: 1, items: [{ id: 'done', status: 'done', assignee_type: 'human', title: '已确认' }] }
+    if (view === 'overdue') return { total: 0, items: [] }
+  } })
+  async function filter(label) {
+    const target = [...content.querySelectorAll('[aria-pressed]')].find(b => b.textContent.includes(label))
+    target.click()
+    await flush()
+    assert.equal(target.getAttribute('aria-pressed'), 'true')
+  }
+  await filter('未来七天')
+  assert.ok(!content.querySelector('[type=checkbox]'))
+  await filter('已完成')
+  resolveWeek({ total: 0, items: [] })
+  await flush()
+  assert.match(content.textContent, /已确认/)
+  assert.ok(!content.querySelector('[type=checkbox]'))
+  await filter('已逾期')
+  assert.match(content.textContent, /该分类下暂无待办/)
+  assert.ok(requests.every(r => r.method === 'GET'))
+})
+
+test('overview completes only an eligible personal task once and refreshes both affected reads', async t => {
+  let resolveWrite, finishSummary
+  const { doc, requests, content } = await mountOverview(t, { reply: req => {
+    if (req.path === 'commands/todo_set_status') return new Promise(resolve => { resolveWrite = resolve })
+    if (req.path === 'query/todo_summary' && !resolveWrite) return new Promise(resolve => { finishSummary = resolve })
+  } })
+  const win = doc.defaultView
+  win.TextEncoder = TextEncoder
+  Object.defineProperty(win.crypto, 'subtle', { value: { digest: async () => new ArrayBuffer(32) } })
+  assert.equal(content.querySelectorAll('input[type=checkbox]').length, 1)
+  const checkbox = content.querySelector('input[aria-label="完成待办 确认行程"]')
+  checkbox.click()
+  checkbox.click()
+  await flush()
+  assert.ok(checkbox.disabled)
+  const writes = requests.filter(r => r.method !== 'GET')
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].path, 'commands/todo_set_status')
+  assert.ok(writes[0].headers['Idempotency-Key'])
+  assert.deepEqual(writes[0].body, {
+    item_id: 'personal', status: 'done', expected_version: 7, result: '', take_over: false, complete_children: false,
+  })
+  resolveWrite({ ok: true })
+  await flush()
+  finishSummary({ today: 999 })
+  await flush()
+  assert.deepEqual(requests.slice(-2).map(r => r.path), ['query/todo_summary', 'query/todo_list_items'])
+  assert.equal(content.querySelector('.overview-metrics strong').textContent, '11')
+})
+
 async function mountSettings(t, { path = '/settings', width = 1360, failActivity = false } = {}) {
   const fixtures = {
     'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC' },
