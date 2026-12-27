@@ -2668,5 +2668,21 @@
   "定时记账": "Scheduled entry",
   "开始整理你的知识与计划": "Organize your notes and plans",
   "预览工资与时间": "Preview pay and dates",
-  "预览执行时间": "Preview schedule"
+  "预览执行时间": "Preview schedule",
+  "待办进度": "Task progress",
+  "资料动态": "Library activity",
+  "本月收支": "Monthly finances",
+  "暂无收支": "No activity",
+  "总览分类": "Overview categories",
+  "今日待办": "Today’s tasks",
+  "待办筛选": "Filter tasks",
+  "该分类下暂无待办": "No tasks in this view",
+  "查看全部 {0} 项": "View all {0} tasks",
+  "资料库状态": "Library status",
+  "{0} 份资料已就绪": "{0} documents ready",
+  "查看明细": "View details",
+  "{0} 笔已入账记录": "{0} posted entries",
+  "本月暂无收入或支出": "No income or expenses this month",
+  "本月收入": "Monthly income",
+  "本月结余": "Monthly balance"
 }
