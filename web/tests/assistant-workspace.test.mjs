@@ -79,7 +79,7 @@ async function mount(t, record, answer, settings) {
   }
   win.fetch = async (url, options) => {
     const path = url.split('?')[0].replace('/api/v1/', '')
-    const request = { path, body: options.body && JSON.parse(options.body), headers: options.headers }
+    const request = { path, query: url.split('?')[1] || '', method: options.method || 'GET', body: options.body && JSON.parse(options.body), headers: options.headers }
     requests.push(request)
     const custom = await answer?.(request)
     if (custom) return { ok: !custom.error, status: custom.error ? 503 : 200, json: async () => custom }
@@ -220,6 +220,243 @@ async function mountSettings(t, { path = '/settings', width = 1360, failActivity
   }
   return { ...view, select }
 }
+
+async function mountMembership(t, { path = '/membership', width = 1360, admin = false, reply } = {}) {
+  const limits = {
+    token_limit: 8000, cycle_days: 30, web_search_limit: 0, web_fetch_limit: null, asr_seconds_limit: 600,
+    storage_bytes: 1024, assistant_storage_bytes: 1024, library_limit: 2, document_limit: 20, file_bytes: 512,
+    allowed_models: null,
+  }
+  const plan = { id: 'free', kind: 'free', name: '免费套餐', limits }
+  const totals = { confirmed: 0, used: 0, held: 0, unknown: 0 }
+  const fixtures = {
+    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC', admin },
+    membership: {
+      entitlement: { kind: 'free', plan, limits, expired: true, period_end: '2027-01-01T00:00:00Z' },
+      plans: [plan, { ...plan, id: 'pro', kind: 'vip', name: 'Plus' }],
+      tokens: { used: 9000, confirmed: 8900, held: 100, unresolved: 1 },
+      web: { search: totals, fetch: totals }, speech: totals,
+      storage: { bytes: 127, documents: 1, libraries: 1 }, attachments: { bytes: 0, count: 0, drafts: 0 },
+    },
+    billing: { sandbox_enabled: false, products: [], subscriptions: [], orders: [], transactions: [], total: 0 },
+    'membership/usage': { items: [], total: 0 },
+    'membership/web-usage': { items: [], total: 0, totals: { search: totals, fetch: totals } },
+    'membership/speech-usage': { items: [], total: 0, totals },
+  }
+  const view = await mount(t, null, req => reply?.(req) ?? fixtures[req.path], { preference, path, width })
+  t.after(() => assert.ok(view.requests.every(r => r.method === 'GET' && !r.body && !r.path.startsWith('admin/'))))
+  return view
+}
+
+test('membership shares one summary, links to personal records and keeps the selected section in history', async t => {
+  const { doc, requests, router, click, language } = await mountMembership(t, { path: '/membership?source=profile#unknown' })
+  const active = () => [...doc.querySelectorAll('.settings-nav [aria-current=page]')].map(a => a.textContent.trim())
+  const content = doc.querySelector('.settings-content')
+  assert.equal(doc.querySelectorAll('.settings-nav a').length, 6)
+  assert.deepEqual(active(), ['用量概览'])
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'membership'])
+  assert.ok(!content.querySelector('a[href^="/admin"], .billing-panel, .plan-grid, .usage-entry'))
+  assert.match(content.textContent, /VIP 已到期/)
+  assert.match(content.textContent, /等待核对/)
+  assert.equal(content.querySelectorAll('.membership-meter').length, 6)
+  assert.equal(content.querySelectorAll('[role=meter]').length, 4)
+  assert.ok(content.querySelector('[role=meter][aria-valuenow="8000"][aria-valuetext="9,000 / 8,000"]'))
+  const meter = id => content.querySelector('.meter-label a[href$="#' + id + '"]')
+  assert.ok(meter('models') && meter('speech'))
+  assert.match(meter('web').closest('section').textContent, /0 次/)
+  assert.match(content.querySelectorAll('.meter-label a[href$="#web"]')[1].closest('section').textContent, /不限/)
+  doc.querySelector('.settings-nav a[href$="#plans"]').click()
+  await flush()
+  assert.deepEqual(active(), ['可用套餐'])
+  assert.equal(content.querySelectorAll('.plan-card').length, 2)
+  assert.equal(content.querySelectorAll('.plan-card.current').length, 1)
+  assert.ok(!content.querySelector('.member-banner'))
+  assert.equal(requests.length, 2)
+  await click('刷新可用套餐')
+  assert.equal(requests.at(-1).path, 'membership')
+  router.back()
+  await flush()
+  meter('web').click()
+  await flush()
+  assert.equal(router.currentRoute.value.query.source, 'profile')
+  assert.deepEqual(active(), ['联网调用记录'])
+  assert.equal(requests.at(-1).path, 'membership/web-usage')
+  router.back()
+  await flush()
+  assert.deepEqual(active(), ['用量概览'])
+  router.forward()
+  await flush()
+  language.value = 'en'
+  await flush()
+  assert.deepEqual(active(), ['Web activity'])
+  assert.equal(doc.querySelector('.settings-nav').getAttribute('aria-label'), 'Plan and usage categories')
+  assert.equal(requests.filter(r => r.path === 'membership/web-usage').length, 2)
+})
+
+test('mobile membership opens billing directly and keeps the active panel across a breakpoint', async t => {
+  const { doc, requests, router, media, click } = await mountMembership(t, { path: '/membership?from=profile#billing', width: 320, admin: true })
+  const menu = doc.querySelector('.settings-switcher [role=combobox]')
+  assert.equal(menu.textContent.trim(), '订阅与账单')
+  assert.ok(!doc.querySelector('.settings-nav'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'billing'])
+  assert.match(doc.querySelector('.billing-panel').textContent, /真实收款尚未开启/)
+  await click('刷新账单')
+  assert.equal(requests.at(-1).path, 'billing')
+  menu.click()
+  await flush()
+  assert.equal(doc.querySelectorAll('[role=option]').length, 6)
+  for (const key of ['End', 'Enter']) {
+    menu.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
+    await flush()
+  }
+  assert.equal(router.currentRoute.value.fullPath, '/membership?from=profile#speech')
+  assert.equal(requests.at(-1).path, 'membership/speech-usage')
+  assert.ok(!doc.querySelector('.billing-panel'))
+  const panel = doc.querySelector('.web-usage-panel')
+  media.matches = false
+  media.dispatchEvent(new doc.defaultView.Event('change'))
+  await flush()
+  assert.equal(doc.querySelector('.web-usage-panel'), panel)
+  assert.equal(doc.querySelector('.settings-nav [aria-current]').textContent.trim(), '语音识别记录')
+  assert.equal(requests.length, 4)
+  await router.push('/membership#overview')
+  await flush()
+  assert.ok(doc.querySelector('.member-banner a[href="/admin#members"]'))
+})
+
+test('personal usage filters keep their values, submit only the current category and clear to page one', async t => {
+  const { doc, requests, router, click } = await mountMembership(t, { path: '/membership?owner_id=other#web', width: 390 })
+  for (const [hash, endpoint, label, key, value] of [
+    ['web', 'membership/web-usage', '网页抓取', 'operation', 'fetch'],
+    ['speech', 'membership/speech-usage', '已结算', 'state', 'settled'],
+  ]) {
+    if (hash === 'speech') { await router.push('/membership#speech'); await flush() }
+    assert.equal(requests.at(-1).path, endpoint)
+    const toggle = doc.querySelector('.usage-filter-toggle')
+    Object.defineProperty(toggle, 'offsetWidth', { value: 300 })
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+    const form = doc.getElementById(toggle.getAttribute('aria-controls'))
+    toggle.click()
+    await flush()
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+    form.querySelector('[role=combobox]').click()
+    await flush()
+    const option = [...doc.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === label)
+    option.click()
+    await flush()
+    await click('筛选')
+    assert.equal(requests.at(-1).path, endpoint)
+    assert.equal(requests.at(-1).query, 'offset=0&' + key + '=' + value)
+    assert.match(toggle.textContent, /已应用 1 项/)
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+    toggle.click()
+    await flush()
+    assert.equal(form.querySelector('[role=combobox]').textContent.trim(), label)
+    await click('清除')
+    assert.equal(requests.at(-1).query, 'offset=0')
+    assert.ok(!toggle.querySelector('.badge'))
+  }
+  assert.ok(!requests.some(r => r.path === 'membership' || r.query.includes('owner_id')))
+})
+
+test('hidden web filter drafts stay separate from the results until a successful submission', async t => {
+  let fail = true
+  const { doc, requests, click } = await mountMembership(t, { path: '/membership#web', width: 390, reply: req => {
+    if (req.path !== 'membership/web-usage') return
+    if (req.query.includes('operation=search') && fail) {
+      fail = false
+      return { error: { message: 'Unavailable' } }
+    }
+    return { total: 72, items: [{ id: 'call', operation: 'search', state: 'settled', charged_count: 1,
+      created_at: '2026-12-01T00:00:00Z', connection_version: 2, result_count: 3 }],
+      totals: { search: { confirmed: 1, held: 0, unknown: 0 }, fetch: { confirmed: 0, held: 0, unknown: 0 } } }
+  } })
+  const toggle = doc.querySelector('.usage-filter-toggle')
+  Object.defineProperty(toggle, 'offsetWidth', { value: 300 })
+  toggle.click()
+  await flush()
+  doc.querySelector('.web-usage-filters [role=combobox]').click()
+  await flush()
+  const search = [...doc.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === '网页搜索')
+  search.click()
+  await flush()
+  toggle.click()
+  await flush()
+  await click('下一页')
+  assert.equal(requests.at(-1).query, 'offset=50')
+  assert.equal(doc.activeElement, doc.querySelector('.panel-head h2'))
+  toggle.click()
+  await flush()
+  await click('筛选')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  assert.ok(!toggle.querySelector('.badge'))
+  assert.match(doc.querySelector('.pagination').textContent, /51–72/)
+  assert.match(doc.querySelector('[role=alert]').textContent, /Unavailable/)
+  doc.querySelector('.usage-filter-actions button').focus()
+  await click('筛选')
+  assert.equal(doc.activeElement, toggle)
+  assert.match(toggle.textContent, /已应用 1 项/)
+  assert.match(doc.querySelector('.pagination').textContent, /1–50/)
+  await click('下一页')
+  assert.equal(requests.at(-1).query, 'offset=50&operation=search')
+})
+
+test('an account switch clears the previous member’s history before a new read completes', async t => {
+  const pending = Promise.withResolvers()
+  let first = true
+  const { doc, requests, ui } = await mountMembership(t, { path: '/membership#models', reply: req => {
+    if (req.path !== 'membership/usage') return
+    if (!first) return pending.promise
+    first = false
+    return { total: 1, items: [{ id: 'demo', model: 'Example model', state: 'settled', charged_tokens: 10,
+      source: 'assistant', created_at: '2026-12-01T00:00:00Z' }] }
+  } })
+  assert.match(doc.querySelector('.usage-entry').textContent, /Example model/)
+  ui.user = { user_id: 'second', username: 'second', timezone: 'UTC', admin: false }
+  await flush()
+  assert.ok(!doc.querySelector('.usage-entry'))
+  assert.ok(doc.querySelector('.model-usage-panel [aria-busy=true]'))
+  pending.resolve({ items: [], total: 0 })
+  await flush()
+  assert.match(doc.querySelector('.settings-content').textContent, /还没有模型用量记录/)
+  assert.equal(requests.filter(r => r.path === 'membership/usage').length, 2)
+})
+
+test('leaving a pending membership section isolates a delayed failure from the new section', async t => {
+  const pending = Promise.withResolvers()
+  const { doc, requests, router } = await mountMembership(t, { path: '/membership#billing',
+    reply: req => req.path === 'billing' ? pending.promise : undefined })
+  assert.ok(doc.querySelector('.billing-panel [aria-busy=true]'))
+  await router.push('/membership#models')
+  await flush()
+  pending.resolve({ error: { message: 'Unavailable' } })
+  await flush()
+  assert.match(doc.querySelector('.settings-content').textContent, /还没有模型用量记录/)
+  assert.ok(!doc.querySelector('.billing-panel, .read-error'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'billing', 'membership/usage'])
+})
+
+test('model history retries the failed page without relabeling the last successful results', async t => {
+  let fail = true
+  const { doc, click, requests } = await mountMembership(t, { path: '/membership#models', reply: req => {
+    if (req.path !== 'membership/usage') return
+    const next = req.query === 'offset=50'
+    if (next && fail) { fail = false; return { error: { message: 'Unavailable' } } }
+    return { total: 51, items: [{ id: 'demo', source: 'assistant', model: next ? 'Last' : 'First',
+      state: 'settled', created_at: '2026-11-01T00:00:00Z', charged_tokens: 42, usage: { input_tokens: 31 } }] }
+  } })
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'membership/usage'])
+  await click('下一页')
+  assert.match(doc.querySelector('[role=alert]').textContent, /Unavailable/)
+  assert.match(doc.querySelector('.usage-entry').textContent, /First/)
+  assert.match(doc.querySelector('.pagination').textContent, /1–50/)
+  await click('重新读取')
+  assert.match(doc.querySelector('.usage-entry').textContent, /Last/)
+  assert.match(doc.querySelector('.pagination').textContent, /51–51/)
+  assert.equal(doc.querySelector('.pagination button:last-child').disabled, true)
+  await click('上一页')
+  assert.deepEqual(requests.slice(1).map(r => r.query), ['offset=0', 'offset=50', 'offset=50', 'offset=0'])
+})
 
 async function mountAdmin(t, { path = '/admin', width = 1360, admin = true } = {}) {
   const fixtures = {

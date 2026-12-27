@@ -1,5 +1,5 @@
 /* Avoid moving both columns when switching between short and long sections. */
-html:has(.app-shell:is([data-page=settings],[data-page=admin])) { scrollbar-gutter: stable }
+html:has(.app-shell:is([data-page=settings],[data-page=admin],[data-page=membership])) { scrollbar-gutter: stable }
 .settings-page {
   --settings-inset: 24px;
   --settings-block: 20px;
@@ -203,7 +203,8 @@ html:has(.app-shell:is([data-page=settings],[data-page=admin])) { scrollbar-gutt
   .settings-switcher > .icon-button { width: 46px; min-height: 46px; flex: none }
   .settings-switcher > svg { position: absolute; z-index: 1; left: 14px; color: var(--accent); pointer-events: none }
   .settings-switcher .ui-select { flex: 1; min-width: 0 }
-  .settings-switcher .ui-select-trigger { min-height: 46px; padding-left: 42px; font-weight: 600; font-size: 14px }
+  .settings-switcher .ui-select-trigger { min-height: 46px; padding-block: 3px; padding-left: 42px; font-weight: 600; font-size: 14px }
+  .settings-switcher .ui-select-trigger > span { white-space: normal; line-height: 1.35 }
   .settings-content :is(input, button, a, [tabindex]) { scroll-margin-top: 74px }
   .settings-content > .panel .panel-head .footnote, .settings-page .preference-row :where(div) > p { margin-left: 0 }
   .settings-page .settings-actions button { flex: 1 }

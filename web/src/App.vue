@@ -171,7 +171,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
         <FinancePage :key="route.fullPath" v-else-if="page === 'finance'"/>
         <SecretsPage :key="route.fullPath" v-else-if="page === 'secrets'"/>
         <SearchPage v-else-if="page === 'search'" :key="route.fullPath"/>
-        <MembershipPage v-else-if="page === 'membership'"/>
+        <MembershipPage v-else-if="page === 'membership'" :key="'membership-' + ui.user.user_id"/>
         <AdminPage v-else-if="page === 'admin'"/>
         <SettingsPage v-else :key="ui.user.user_id" :layout="appearance.layout" v-model:mark="appearance.mark" v-model:reduced="appearance.reduced" @logout="logout()"/>
       </main>
