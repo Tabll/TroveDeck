@@ -115,7 +115,7 @@ Vue响应式API对象不能直接 structuredClone；编辑器使用JSON配置独
 
 ## 个人资料组件
 
-`SettingsPage` 和 `AdminPage` 共用 `SettingsLayout`。各自根据路由片段选择当前分类，分别提供桌面与手机的操作入口。桌面链接和手机 `UiSelect` 共用分类定义。桌面链接保留正常的链接行为，使用 `aria-current` 标记当前项。宽度不超过 767 px 时改用吸顶选择器，窄屏与宽屏互换时沿用当前分类。选择器的菜单通过 `listClass` 单独控制高度，短屏可滚动。
+`SettingsPage`、`AdminPage` 和 `MembershipPage` 共用 `SettingsLayout`。各页根据路由片段选择当前分类，按需提供桌面与手机的操作入口。桌面链接和手机 `UiSelect` 共用分类定义。桌面链接保留正常的链接行为，使用 `aria-current` 标记当前项。宽度不超过 767 px 时改用吸顶选择器，窄屏与宽屏互换时沿用当前分类。选择器的菜单通过 `listClass` 单独控制高度，短屏可滚动。
 
 只挂载当前内容。时区草稿由设置页持有，`KeepAlive` 只保留个人资料和外观，外观失活时清除全局预览。设置页按账户隔离。涉及密码、令牌和邮箱的表单随所属分类卸载。最近操作和客户端单独读取和重试，读取失败只在对应面板显示。
 
@@ -176,6 +176,12 @@ Vue响应式API对象不能直接 structuredClone；编辑器使用JSON配置独
 `App.vue` 的 document-shell 隐藏重复全局顶栏；右侧采用紧凑工具栏、空间导航与独立滚动的 document-canvas。手机使用可关闭导航抽屉，打开时阅读区 inert，底部为既有七项导航预留安全区。全部颜色来自 tokens，边框保持 1px，通过悬停/焦点颜色区分状态。
 
 `DocumentTree`/`DocumentTreeBranch` 分页加载层级，`DocumentReader` 负责面包屑、正文、目录和关联；`DocumentMenu`、设置、上传与历史弹窗复用 UiPopover/UiDialog/UiSelect。`ArticleComposer` 同时支持原模态用法与工作区内联编辑，草稿按空间、模板和上级页面隔离。`DocumentSelectionBar` 的 actions 插槽承载批量检索开关，继续使用版本快照与删除确认组件。Markdown 与 HTML 清洗复用现有安全渲染器，不引入新的 UI 框架。
+
+## 会员与用量组件
+
+`MembershipPage` 将[六个分类](../product/WEB_APP.md#会员与用量分区)交给 `SettingsLayout`，由插槽中的当前分类决定挂载内容。`MembershipSummary` 在概览和套餐间复用权益数据。`MemberUsage` 在个人概览中提供记录链接，管理后台的用户详情保留只读展示。只有正数上限绘制进度条，用量超额时保留真实数字。
+
+`usageHistory.ts` 让三类调用记录共用读取状态和分页逻辑，最新请求成功后才提交数据、页码和已应用条件。刷新与翻页沿用已应用条件，重试沿用失败的请求参数。`UsageFilters` 根据面板可用宽度切换布局，窄屏个人记录默认收起，提交成功后回到筛选按钮，失败时保留输入。后台的筛选表单始终展开。
 
 ## 系统设置的后台分区
 

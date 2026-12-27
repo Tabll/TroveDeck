@@ -1,0 +1,171 @@
+.membership-workspace .settings-content > :is(.notice, .footnote) {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.membership-workspace .settings-content > .notice { align-items: flex-start; justify-content: flex-start }
+.membership-workspace .member-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: var(--settings-block) var(--settings-inset);
+}
+.member-emblem {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: var(--surface-selected);
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+.member-benefits { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere }
+.member-benefits .eyebrow { font-size: 12px; letter-spacing: 0; margin: 0 }
+.member-benefits h2 { margin: 4px 0; font-size: 21px; line-height: 1.4 }
+.member-benefits p, .member-banner > .muted { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted) }
+.member-banner > .button-link { text-decoration: none }
+
+/* A shared cycle heading applies to the four metered services. Space is shown separately below. */
+.membership-workspace .membership-meters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  gap: 1px;
+  background: var(--border);
+}
+.membership-workspace .membership-meter {
+  padding: var(--settings-block) var(--settings-inset);
+  border: 0;
+  border-radius: 0;
+}
+.membership-workspace .membership-meter:last-child:nth-child(odd) { grid-column: 1 / -1 }
+.membership-workspace .meter-label {
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 24px;
+  color: var(--text-secondary);
+}
+.membership-workspace .meter-label > svg { flex: none; color: var(--accent) }
+.membership-workspace .meter-label a {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin-block: -6px;
+  text-decoration: none;
+  color: inherit;
+  border-radius: 4px;
+}
+.membership-workspace .meter-label a svg { flex: none; color: var(--muted) }
+.membership-workspace .meter-label a:hover, .membership-workspace .meter-label a:hover svg { color: var(--accent) }
+.membership-workspace .meter-label a:focus-visible { outline: 2px solid var(--control-focus); outline-offset: 2px }
+.membership-workspace .meter-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 10px 0;
+  font-size: 24px;
+  letter-spacing: -.03em;
+}
+.membership-workspace .meter-value.over-limit { color: var(--warning) }
+.membership-workspace .meter-value small { font-size: 14px }
+.membership-workspace .membership-meter p { line-height: 1.6; margin: 10px 0 0; font-size: 12px }
+.membership-workspace .membership-meter > small { display: block; margin-top: 4px }
+
+/* Use the available content width even when both workspace and section navigation are visible. */
+.membership-workspace .plan-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(246px, 100%), 1fr));
+  gap: 16px;
+}
+.membership-workspace .plan-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.membership-workspace .plan-card.current { border-color: var(--accent) }
+.membership-workspace .plan-kind { width: 100%; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; min-height: 24px }
+.membership-workspace .plan-kind .eyebrow { margin: 0; font-size: 11px }
+.membership-workspace .plan-kind .badge { background: var(--surface-selected); color: var(--accent); font-size: 12px }
+.membership-workspace .plan-card h3 { font-size: 18px; margin-top: 8px; line-height: 1.5; max-width: 100% }
+.membership-workspace .plan-card > p { margin: 0 0 16px; font-size: 13px; max-width: 100% }
+.membership-workspace .plan-primary { margin-top: auto; font-size: 22px; max-width: 100%; line-height: 1.5 }
+.membership-workspace .plan-card ul { width: 100%; border-top: 1px solid var(--border); padding-top: 14px; margin: 12px 0 0; gap: 10px; font-size: 13px; line-height: 1.55 }
+
+.membership-workspace .settings-content > .panel > .panel-head { flex-wrap: nowrap }
+.membership-workspace .panel-head > h2 { min-width: 0 }
+.membership-workspace .panel-head h2[tabindex] { scroll-margin-top: 24px }
+.membership-workspace .panel-head .icon-button { flex: none }
+.membership-workspace .usage-entry {
+  padding: var(--settings-block) var(--settings-inset);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.membership-workspace .usage-entry .row-meta { font-size: 12px; margin: 4px 0 }
+.membership-workspace .usage-entry-total { max-width: 42%; text-align: right; overflow-wrap: anywhere }
+.membership-workspace .usage-entry-total .badge { white-space: normal; font-size: 11px }
+.membership-workspace .usage-entry summary { color: var(--accent); font-weight: 500; width: fit-content }
+.membership-workspace .web-usage-panel > p.footnote { padding-top: 0; margin: 0 }
+.membership-workspace .web-usage-summary { gap: 8px 24px; line-height: 1.65 }
+.membership-workspace .web-usage-summary span { color: var(--muted) }
+.membership-workspace .web-usage-summary strong + span { margin-inline-start: .25em }
+.membership-workspace .web-usage-panel > .empty { margin: 0; font-size: 13px }
+.membership-workspace .settings-content > .panel > .empty { border-top: 0 }
+.membership-workspace .model-usage-panel .empty h3 { font-size: 15px; margin: 0 0 6px }
+@container settings-panel (min-width: 580px) and (max-width: 850px) {
+  .membership-workspace .usage-filter-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    grid-column: 1 / -1;
+  }
+  .membership-workspace .usage-filter-actions button { min-width: 88px }
+}
+@container settings-panel (max-width: 579px) {
+  .membership-workspace .usage-filter-toggle {
+    display: flex;
+    margin: 12px var(--settings-inset);
+    width: calc(100% - 2 * var(--settings-inset));
+    min-height: 44px;
+    justify-content: flex-start;
+    padding-inline: 12px;
+  }
+  .membership-workspace .usage-filter-toggle svg:last-child { margin-left: auto }
+  .membership-workspace .usage-filter-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+  .membership-workspace .usage-filter-toggle .badge { font-size: 11px; background: var(--surface-selected); color: var(--accent) }
+  .membership-workspace .usage-filter-toggle[aria-expanded=false] + .web-usage-filters { display: none }
+  .membership-workspace .settings-content > .panel > .web-usage-filters { padding-top: 0 }
+}
+@container settings-panel (max-width: 495px) {
+  .membership-workspace .membership-meters { grid-template-columns: minmax(0, 1fr) }
+  .member-benefits { flex-basis: calc(100% - 64px) }
+  .member-banner > .button-link { width: 100% }
+  .member-banner > .muted { font-size: 12px }
+  .membership-workspace .meter-value { font-size: 22px }
+}
+@container settings-panel (max-width: 405px) {
+  .membership-workspace .usage-entry { flex-direction: column; gap: 8px }
+  .membership-workspace .usage-entry-total {
+    width: 100%;
+    max-width: 100%;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    text-align: left;
+  }
+  .membership-workspace .usage-entry-total .badge { text-align: left }
+}
+@media (max-width: 767px) {
+  .membership-workspace .panel-head h2[tabindex] { scroll-margin-top: 86px }
+  .membership-workspace .meter-label a { min-height: 44px; margin-block: -10px }
+  .membership-workspace .panel-head .icon-button { min-width: 44px; min-height: 44px }
+  .membership-workspace .usage-entry summary { min-height: 44px; line-height: 44px; margin-block: -10px }
+  .membership-workspace .plan-card > p { min-height: 0 }
+  .membership-workspace .member-banner { gap: 12px }
+}
