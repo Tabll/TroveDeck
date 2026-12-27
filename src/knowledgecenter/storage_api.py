@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 from sqlalchemy import select
 
+from . import backup_health
 from . import backup_jobs as backups
 from . import storage_config as config
 from . import storage_migrations as migrations
@@ -51,6 +52,12 @@ class BackupConfig(Version):
 class BackupRequest(Version):
     kind: Literal["full", "sync"]
     confirmed: Literal[True]
+
+
+@router.get("/backup/health")
+def backup_status(request: Request):
+    identity(request)
+    return backup_health.check()
 
 
 @router.get("")

@@ -18,6 +18,26 @@ export function migrationProgress(item: Migration): number {
   return Math.min(100, Math.floor((item.copied_files + item.verified_files) / (2 * item.total_files) * 100))
 }
 export const migrationActive = (item: Migration) => !['completed', 'cancelled'].includes(item.state)
+export type BackupHealth = {
+  monitoring: boolean; alerts: string[]; retention_running: boolean
+  last_database_at: string | null; last_full_at: string | null; last_heartbeat_at: string | null
+  last_full_gap: { start: string; end: string; hours: number } | null
+  retention: { at: string; nas_enabled: boolean; server_removed: number; nas_removed: number;
+    server_protected: number; nas_protected: number; unmanaged: number } | null
+}
+const backupAlerts: Record<string, string> = translatedLabels({
+  database_overdue: '超过 2 小时没有成功的数据库备份，请检查定时器和备份位置。',
+  full_overdue: '超过 26 小时没有成功的完整备份，请检查任务记录并安排完整备份。',
+  timer_stale: '超过 5 分钟未收到备份定时器心跳，请检查宿主机。',
+  queue_stalled: '备份已等待超过 10 分钟，请检查宿主作业。',
+  job_stalled: '备份已运行超过 30 分钟，请检查服务与挂载。',
+  database_failed: '数据库备份失败或中断，请检查最近的任务记录。',
+  full_failed: '完整备份失败或中断，请核实原因后重试。',
+  sync_failed: '上次同步未完成，请检查目标位置后重新同步。',
+  clock_skew: '备份时间晚于当前时间，请校准宿主机时钟。',
+  retention_failed: '自动清理未完成，请核对挂载、文件摘要和升级保护记录。',
+})
+export const backupAlertLabel = (code: string) => backupAlerts[code] || tr('备份监测暂不可用，请检查服务。')
 export const backupLabels: Record<string, string> = translatedLabels({ queued: '等待执行', running: '正在处理', success: '已完成', failed: '需要处理', interrupted: '执行中断', cancelled: '已取消' })
 export const backupActive = (item: { state: string }) => ['queued', 'running'].includes(item.state)
 export const backupKind = (kind: string) => ({ full: tr('完整备份'), database: tr('数据库备份'), sync: tr('同步副本') }[kind] || kind)

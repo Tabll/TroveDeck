@@ -48,9 +48,14 @@ async function load(quiet = false) {
   } catch { if (quiet) stale.value = true }
   finally { loading = false }
 }
+let lastIdleRefresh = Date.now()
 async function poll() {
   if (disposed) return
-  if ((active.value || data.value.backup?.jobs.some(backupActive)) && !editing.value && !confirmation.value) await load(true)
+  const activeJob = active.value || data.value.backup?.jobs.some(backupActive)
+  if ((activeJob || Date.now() - lastIdleRefresh >= 60000) && !editing.value && !confirmation.value && !busy.value) {
+    await load(true)
+    lastIdleRefresh = Date.now()
+  }
   if (!disposed) timer = setTimeout(poll, 3000)
 }
 function edit(item?: any) {

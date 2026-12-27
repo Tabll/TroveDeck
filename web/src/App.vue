@@ -7,6 +7,7 @@ import { navigation as nav } from './navigation'
 import { appearanceFrom, readAppearance, saveAppearance } from './assistantAppearance'
 import { defaultThemeColor, resolvedThemeMode, themeTokens } from './theme'
 import WorkspaceSidebar from './components/WorkspaceSidebar.vue'
+import BackupAlert from './components/BackupAlert.vue'
 import WorkspaceTheme from './components/WorkspaceTheme.vue'
 import AssistantMark from './components/AssistantMark.vue'
 import { api, attempt, dateText, ui } from './api'
@@ -158,6 +159,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
           </UiButton>
         </div>
       </header>
+      <BackupAlert v-if="ui.user.admin && typeof ui.user.backup_alert === 'boolean'" :initial="ui.user.backup_alert"/>
       <div v-if="!ui.online" role="status" class="notice warning">{{ tr('当前离线，新的修改尚未保存。') }}</div>
       <div v-if="ui.error" role="alert" class="notice error"><span>{{ ui.error }}</span><UiButton class="icon-button" :aria-label="tr('关闭错误提示')" @click="ui.error = ''"><X :size="18"/></UiButton></div>
       <div v-if="ui.message" role="status" class="notice success"><span>{{ ui.message }}</span><UiButton class="icon-button" :aria-label="tr('关闭提示')" @click="ui.message = ''"><X :size="18"/></UiButton></div>

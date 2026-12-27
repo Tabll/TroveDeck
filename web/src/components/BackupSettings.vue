@@ -3,6 +3,7 @@ import { tr } from '../i18n.ts'
 import { computed, ref } from 'vue'
 import { Archive, FolderSync, Settings2, ShieldCheck } from '@lucide/vue'
 import { attempt, dateText, ui } from '../api'
+import BackupHealth from './BackupHealth.vue'
 import { backupLabels, backupKind, backupActive, storageBytes } from '../storage'
 
 const props = defineProps<{ data: any; connections: any[]; disabled: boolean; mutate: (path: string, body: any, method?: string) => Promise<any>; refresh: () => Promise<void> }>()
@@ -64,6 +65,7 @@ async function cancel(job: any) {
       <UiButton :disabled="locked || !!active || current.mode === 'local'" @click="request('sync')"><FolderSync :size="16"/>{{ tr('同步现有副本') }}</UiButton>
       <small class="muted">{{ tr('每小时数据库备份 · 每日完整备份') }}</small>
     </div>
+    <BackupHealth v-if="data.health" :health="data.health" :mode="current.mode"/>
     <div v-if="latest" class="backup-result" :class="{ 'has-error': ['failed', 'interrupted'].includes(latest.state) }" aria-live="polite">
       <div class="storage-section-heading"><h3>{{ backupKind(latest.kind) }} · {{ backupLabels[latest.state] }}</h3><UiButton v-if="latest.state === 'queued'" :disabled="locked" @click="cancel(latest)">{{ tr('取消排队') }}</UiButton></div>
       <p class="footnote">{{ name(latest.destination) }} · {{ dateText(latest.finished_at || latest.started_at || latest.created_at) }}</p>

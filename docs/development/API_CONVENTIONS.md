@@ -13,7 +13,11 @@
 | `/mcp` | 官方 MCP SDK 的 Streamable HTTP，每个客户端使用独立 Bearer Token |
 | `/internal/` | Worker 专用身份；反向代理拒绝外部访问 |
 | `/healthz` | 进程存活与版本 |
+| `/healthz/backup` | 生产备份监测缓存正常返回 `200` 和 `ok`，有告警、无监测或超过 150 秒未检查返回 `503` 和 `unavailable`。响应只有 `status`，不影响进程存活与就绪 |
+| `/api/v1/storage/backup/health` | 仅管理员网页会话可读取当前目标的成功时间、心跳、告警码、近期完整包间隔和轮换汇总。与 `GET /api/v1/storage` 的 `backup.health` 同口径 |
 | `/readyz` | 数据库可连接；不代表 NAS、模型或全链路验收通过 |
+
+生产环境的管理员 `GET /api/v1/auth/me` 额外返回 `backup_alert` 布尔值，其他用户不返回该字段。备份清理和升级保护不提供网页写接口或 MCP 工具。详见[备份告警](../operations/BACKUP_RECOVERY.md#中断告警)。
 
 身份、拥有者与允许范围由服务端决定，再与请求过滤条件取交集。库、账本、清单及凭据引用分别授权；按 ID、关联、下载、统计和工具发现都检查范围。客户端传入的身份字段不能决定审计操作者。
 

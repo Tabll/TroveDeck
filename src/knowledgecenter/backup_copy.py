@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 from pathlib import Path
 from uuid import uuid4
 
@@ -23,9 +24,16 @@ def publish_checkpoints(local: Path, remote: Path, identity: str) -> dict:
     for source in sorted(local.glob('*.kcb')):
         if not CHECKPOINT_NAME.fullmatch(source.name) or source.is_symlink() or not source.is_file():
             raise OSError('unexpected_checkpoint_file')
+        if source.lstat().st_nlink != 1:
+            raise OSError('unexpected_checkpoint_link')
+        with source.open('rb') as stream:
+            if stream.read(4) != b'KCB1':
+                raise OSError('invalid_checkpoint_header')
         target = remote / source.name
         checksum = digest(source)
-        if target.is_symlink():
+        if target.is_symlink() or (target.exists() and (
+            not stat.S_ISREG(target.lstat().st_mode) or target.lstat().st_nlink != 1
+        )):
             raise OSError('unsafe_backup_target')
         if target.exists():
             if digest(target) != checksum:
@@ -48,5 +56,5 @@ def publish_checkpoints(local: Path, remote: Path, identity: str) -> dict:
         finally:
             temporary.unlink(missing_ok=True)
     require_nas_mount(remote, identity)
-    # No remote deletion: retain existing NAS checkpoints until its policy is explicitly configured.
+    # Publication never deletes. The locked host runs opted-in retention after the job commits.
     return {'status': 'success', 'copied': copied, 'verified': verified}

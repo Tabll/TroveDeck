@@ -1,7 +1,10 @@
 """Admin requests are data, never host commands. Only the locked host job claims them."""
 
-from sqlalchemy import select
+from datetime import timedelta
 
+from sqlalchemy import func, select
+
+from . import backup_health
 from .common import Problem, audit, expected, fields, idempotent
 from .config import settings
 from .db import transaction
@@ -63,8 +66,10 @@ def snapshot(row):
 def status():
     with transaction() as db:
         fence(db, exclusive=True)
+        row = current(db)
         return {
-            "current": descriptor(current(db)),
+            "current": descriptor(row),
+            "health": backup_health.summary(db, row, now()),
             "nas_available": nas_available(),
             "jobs": [
                 public(job)
@@ -83,7 +88,7 @@ def configure(actor, mode, connection_id, version, key):
         def execute():
             row = current(db)
             expected(row, version)
-            if active(db):
+            if active(db) or backup_health.rotating():
                 raise Problem("backup_busy", "请等待备份完成，或取消排队任务后修改位置", 409)
             if mode == "nas" and not nas_available():
                 raise Problem("backup_nas_unavailable", "此服务器尚未配置 NAS 备份挂载", 409)
@@ -116,7 +121,7 @@ def enqueue(actor, kind, version, key):
         def execute():
             row = current(db)
             expected(row, version)
-            if active(db):
+            if active(db) or backup_health.rotating():
                 raise Problem("backup_busy", "已有备份任务，请等待完成", 409)
             if kind == "sync" and row.mode == "local":
                 raise Problem("backup_target_invalid", "请先选择 NAS 或对象存储，再同步副本", 409)
@@ -151,6 +156,24 @@ def cancel(actor, job_id, version, key):
         return idempotent(db, actor, "backup_cancel", {"id": job_id, "version": version}, key, execute)
 
 
+def full_due(db, stamp):
+    # The minute timer can miss the entire daily UTC slot during a host outage.
+    # Catch up once, without retrying a failed or interrupted attempt in this slot.
+    slot = stamp.replace(hour=19, minute=0, second=0, microsecond=0)
+    if stamp < slot:
+        slot -= timedelta(days=1)
+    previous = db.scalar(
+        select(BackupJob.id)
+        .where(
+            BackupJob.kind == "full",
+            BackupJob.state != "cancelled",
+            func.coalesce(BackupJob.started_at, BackupJob.created_at) >= slot,
+        )
+        .limit(1)
+    )
+    return previous is None
+
+
 def claim(*, scheduled=False, full=False, initial_full=False):
     """Host ONLY, under backup.lock. Acquiring that lock proves old work has exited."""
     if settings().environment == "restore":
@@ -172,16 +195,19 @@ def claim(*, scheduled=False, full=False, initial_full=False):
                 .where(
                     BackupJob.kind != "sync",
                     BackupJob.state != "cancelled",
-                    BackupJob.created_at >= stamp.replace(minute=0, second=0, microsecond=0),
+                    func.coalesce(BackupJob.started_at, BackupJob.created_at)
+                    >= stamp.replace(minute=0, second=0, microsecond=0),
                 )
                 .limit(1)
             )
-            if scheduled and hourly:
+            due = scheduled and full_due(db, stamp)
+            if scheduled and hourly and not due:
                 return None
             row = current(db)
             # Record even an untested target as a failed attempt; do not retry every minute.
             job = BackupJob(
-                kind="full" if full or initial_full or (scheduled and stamp.hour == 19) else "database",
+                kind="full" if full or due or (initial_full and not scheduled) else "database",
+                created_at=stamp,
                 destination=descriptor(row),
             )
             db.add(job)

@@ -25,6 +25,7 @@ from . import (  # noqa: F401
     assistant_runtime,
     assistant_speech,
     auth,
+    backup_health,
     document_blocks,
     document_paragraphs,
     document_templates,
@@ -85,10 +86,15 @@ async def runtime(app):
         )
         storage_task = asyncio.create_task(storage_migrations.loop()) if settings().environment not in {"test", "restore"} else None
         speech_cleanup = asyncio.create_task(assistant_speech.cleanup_loop()) if settings().environment not in {"test", "restore"} else None
+        backup_task = asyncio.create_task(backup_health.loop()) if settings().environment == "production" else None
         billing_task = asyncio.create_task(billing_runtime.loop()) if settings().environment not in {"test", "restore"} else None
         try:
             yield
         finally:
+            if backup_task:
+                backup_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await backup_task
             if billing_task:
                 billing_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -252,6 +258,15 @@ def health():
     return {"status": "ok", "version": "0.1.0"}
 
 
+@app.get("/healthz/backup")
+def backup_probe():
+    ok = backup_health.healthy()
+    return JSONResponse(
+        {"status": "ok" if ok else "unavailable"},
+        status_code=200 if ok else 503,
+    )
+
+
 @app.get("/readyz")
 def ready():
     with transaction() as db:
@@ -307,6 +322,8 @@ def me(request: Request):
             **appearance_fields(user),
             "timezone": user.timezone,
             "admin": user.is_admin,
+            **({"backup_alert": not backup_health.healthy()}
+               if user.is_admin and settings().environment == "production" else {}),
             "storage_mode": settings().storage_mode,
             "error_reporting": error_reporting.enabled(),
         }

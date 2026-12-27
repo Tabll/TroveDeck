@@ -49,7 +49,7 @@ sudo systemctl status knowledgecenter-nas.service --no-pager
 
 - 小时 SQL 包与每日完整包先在服务器本地完成 KCB1 加密，再写入 NAS `.partial` 文件，经 `fsync` 与 SHA-256 读回校验后原子改名。
 - 目标已存在同名同摘要文件时安全跳过；摘要不一致则报错并保留双方文件。
-- 宿主机默认保留 48 份小时包与 14 份完整包；NAS 同局域网副本不等于异地灾难备份，仍建议定期补充异地或离线副本。
+- 宿主机保留最近 24 份数据库包和 3 份完整包，并保护升级前检查点。NAS 的日、周轮换需[预演并启用](BACKUP_RECOVERY.md#启用-nas-清理)。同局域网副本仍需补充异地或离线备份。
 - 从 NAS 拉取完整包并在本机隔离恢复的流程见 [备份恢复](BACKUP_RECOVERY.md)。
 
 ## 切换与对象存储迁移

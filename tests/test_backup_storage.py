@@ -217,7 +217,7 @@ def test_automatic_backup_only_copies_new_package_and_never_prunes_unverified_hi
     conn = connect(client)
     destination = configure(client, conn["id"])
     monkeypatch.setattr(settings(), "backup_root", tmp_path)
-    for i in range(15):
+    for i in range(4):
         (tmp_path / f"full-20261022T000000Z-{i:08x}.kcb").write_bytes(b"KCB1synthetic" + bytes([i]))
     files = sorted(tmp_path.glob("*.kcb"))
     request_job(client)
@@ -233,4 +233,4 @@ def test_automatic_backup_only_copies_new_package_and_never_prunes_unverified_hi
     cloud[0][store.prefix + files[0].name] = b"corrupt"
     with pytest.raises(Problem):
         backup_runner.prune_plan(job["id"])
-    assert len(list(tmp_path.glob("*.kcb"))) == 15
+    assert len(list(tmp_path.glob("*.kcb"))) == 4

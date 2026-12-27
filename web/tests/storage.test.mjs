@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { migrationProgress, migrationActive } from '../src/storage.ts'
+import { migrationProgress, migrationActive, backupAlertLabel } from '../src/storage.ts'
+
+test('backup alerts distinguish lost timer, data loss window and interrupted cleanup without reflecting input', () => {
+  assert.match(backupAlertLabel('timer_stale'), /5 分钟/)
+  assert.match(backupAlertLabel('full_overdue'), /26 小时/)
+  assert.match(backupAlertLabel('database_overdue'), /2 小时/)
+  assert.match(backupAlertLabel('full_failed'), /中断/)
+  assert.match(backupAlertLabel('retention_failed'), /清理/)
+  assert.doesNotMatch(backupAlertLabel('untrusted-value'), /untrusted-value/)
+})
 
 test('migration progress separates copying, verification and final switch verification', () => {
   const item = { state: 'copying', phase: 'copying', total_files: 10, copied_files: 5, verified_files: 0 }

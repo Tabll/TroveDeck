@@ -3,13 +3,17 @@
 import argparse
 import json
 
+from sqlalchemy import select, text
+
 from . import backup_jobs
 from .backup_copy import CHECKPOINT_NAME, digest
 from .backup_objects import publish_checkpoints, publish_file, remote_digest
+from .backup_retention import LOCAL_LIMITS
 from .common import Problem
 from .config import settings
 from .db import transaction
-from .models import BackupJob, StorageConnection
+from .models import BackupDestination, BackupJob, StorageConnection
+from .storage import LOCK
 from .storage_config import connection_store
 
 
@@ -83,7 +87,7 @@ def prune_plan(job_id):
         target = job.destination
     store = connection_store(target["connection_id"], target["namespace"])
     removable, retained = [], 0
-    for kind, keep in [("database", 48), ("full", 14)]:
+    for kind, keep in LOCAL_LIMITS.items():
         for path in sorted(settings().backup_root.glob(kind + "-*.kcb"), reverse=True)[keep:]:
             if not CHECKPOINT_NAME.fullmatch(path.name) or path.is_symlink() or not path.is_file():
                 raise Problem("backup_invalid_file", "备份保留目录中存在无效文件", 409)
@@ -98,9 +102,40 @@ def prune_plan(job_id):
     return {"removable": removable, "retained_unverified": retained}
 
 
+def inventory():
+    """Local host bridge for an explicitly approved NAS enrollment under backup.lock."""
+    if settings().environment == "restore":
+        raise Problem("restore_fenced", "恢复环境不能清理生产备份", 409)
+    with transaction() as db:
+        # Wait out configuration transactions that started before the host marker.
+        db.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": LOCK})
+        current = db.get(BackupDestination, "checkpoints")
+        if not current or current.mode != "nas" or backup_jobs.active(db):
+            raise Problem("backup_busy", "需要当前 NAS 目标且无待执行或运行中任务", 409)
+        jobs = {}
+        for kind, checkpoint, size in db.execute(
+            select(
+                BackupJob.kind, BackupJob.result["checkpoint_id"].astext, BackupJob.result["bytes"].astext
+            ).where(
+                BackupJob.state == "success",
+                BackupJob.kind.in_(("database", "full")),
+                BackupJob.destination["mode"].astext == "nas",
+                BackupJob.destination["namespace"].astext == current.namespace,
+                BackupJob.destination["version"].astext == str(current.version),
+            )
+        ):
+            name = f"{kind}-{checkpoint}.kcb"
+            if not CHECKPOINT_NAME.fullmatch(name) or not size or not size.isdecimal() or name in jobs:
+                raise Problem("backup_invalid_file", "任务清单无法核验", 409)
+            jobs[name] = int(size)
+        return {"destination": backup_jobs.descriptor(current), "jobs": jobs}
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["claim", "publish", "finish", "verify", "prune-plan"])
+    parser.add_argument(
+        "command", choices=["claim", "publish", "finish", "verify", "prune-plan", "inventory"]
+    )
     parser.add_argument("--job-id")
     parser.add_argument("--checkpoint")
     parser.add_argument("--scheduled", action="store_true")
@@ -116,6 +151,8 @@ def main():
             }
         elif args.command == "publish":
             result = publish(args.job_id, args.checkpoint)
+        elif args.command == "inventory":
+            result = inventory()
         elif args.command == "verify":
             result = verify(args.job_id)
         elif args.command == "prune-plan":

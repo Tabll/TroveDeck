@@ -24,6 +24,7 @@ STAGING = stage_dir()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--migrate-from", choices=["0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"])
 parser.add_argument("--migrate-to", choices=["0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029"])
+parser.add_argument("--protect-checkpoint", action="store_true", help="Require and pin a verified pre-update full backup even without a schema change")
 args = parser.parse_args()
 if bool(args.migrate_from) != bool(args.migrate_to):
     raise SystemExit("Both explicit migration revisions are required")
@@ -84,14 +85,13 @@ def schema_revision():
 
 before_schema = schema_revision()
 checkpoint = None
-if args.migrate_to:
-    if before_schema != args.migrate_from:
+if args.migrate_to or args.protect_checkpoint:
+    if args.migrate_from and before_schema != args.migrate_from:
         raise RuntimeError("Unexpected schema; inspect state instead of replaying an unknown update")
     current_report = root / "reports/backup-verification.json"
     checkpoint = json.loads((current_report if before_schema >= "0015" else root / "reports/nas-backup-verification.json").read_text())
-    if checkpoint.get("status") != "success" or dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(
-        checkpoint["completed_at"]
-    ) > dt.timedelta(hours=1):
+    age = dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(checkpoint["completed_at"])
+    if checkpoint.get("status") != "success" or not dt.timedelta(0) <= age <= dt.timedelta(hours=1):
         raise RuntimeError("A verified complete checkpoint from the last hour is required")
     if before_schema >= "0015":
         # Re-read the configured destination using the installed runtime. No secrets
@@ -135,6 +135,13 @@ rollback = root / "private" / ("application-before-" + stamp + ".tar.gz")
 with tarfile.open(rollback, "x:gz") as archive:
     archive.add(root / "app", arcname="app")
 rollback.chmod(0o600)
+if checkpoint:
+    receipt = root / "private" / ("application-before-" + stamp + ".checkpoint")
+    with receipt.open("x") as output:
+        os.fchmod(output.fileno(), 0o600)
+        json.dump({key: checkpoint[key] for key in ("filename", "sha256")}, output)
+        output.flush()
+        os.fsync(output.fileno())
 for name, image_id in old.items():
     previous = name.split(":", 1)[0] + ":rollback-" + stamp
     subprocess.run(["docker", "tag", image_id, previous], check=True)

@@ -44,6 +44,12 @@
 .backup-result { margin-top:18px; padding:16px 20px; background:var(--surface-soft); border:1px solid var(--border); border-radius:var(--radius-control) }
 .backup-result .storage-section-heading { margin:0 0 8px }
 .backup-result .footnote { margin:6px 0 0 }
+.backup-health h3 { margin:0; font-size:15px }
+.backup-health .has-alert { color:var(--danger) }
+.backup-health ul { padding-inline-start:18px; font-size:14px; line-height:1.65 }
+.backup-health dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); gap:12px; margin:14px 0 }
+.backup-health dt { color:var(--muted); font-size:13px }
+.backup-health dd { margin:4px 0 0; font-variant-numeric:tabular-nums; font-size:14px; overflow-wrap:anywhere }
 .backup-result .inline-error small { display:block; overflow-wrap:anywhere; margin-top:6px }
 @media(max-width:600px) {
  .backup-configure { margin-left:0 }

@@ -160,6 +160,15 @@ def _send(component, kind, frames, *, operation="", status=None, request_id=None
     return _client.capture_event(event)
 
 
+def backup_alert(code: str):
+    if code in {
+        "database_overdue", "full_overdue", "timer_stale", "clock_skew", "queue_stalled",
+        "job_stalled", "database_failed", "full_failed", "sync_failed", "retention_failed",
+        "monitor_unavailable",
+    }:
+        _send("service", "BackupAlert", [], operation=code, key=("backup", code))
+
+
 def capture(error: Exception, component: str, *, route="", request_id=None):
     """Do not stringify exceptions or inspect values, causes, source code or request data."""
     if not _client:
