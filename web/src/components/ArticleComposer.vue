@@ -8,7 +8,7 @@ import { ARTICLE_MAX_BYTES, sanitizeArticle } from '../richArticle'
 import { DraftSession, draftData, draftFingerprint, type DraftBody, type DraftRecord } from '../articleDrafts'
 import { allowDraftCache, cacheDraft, localDrafts, registerDraftEditor, removeLocalDraft, removeUnchangedDraft } from '../articleDraftCache'
 import DocumentLinkPicker from './DocumentLinkPicker.vue'
-import { linkText, type InternalLink } from '../documentBlocks'
+import { fitsEditorBody, linkText, type InternalLink } from '../documentBlocks'
 import RichArticleEditor from './RichArticleEditor.vue'
 import UiDialog from './ui/UiDialog.vue'
 import { documentTemplates } from '../documentWorkspace'
@@ -115,7 +115,7 @@ async function save(){
   saving.value=true;error.value=''
   try{
     if(!draft.title.trim()||!draft.body.trim())throw Error(tr('请填写文章标题和正文。'))
-    if(new TextEncoder().encode(draft.body).length>ARTICLE_MAX_BYTES)throw Error(tr('含图片的文章最大 20 MiB，请拆分后发布。'))
+    if(!fitsEditorBody(draft.body,draft.format,ARTICLE_MAX_BYTES))throw Error(tr('含图片的文章最大 20 MiB，请拆分后发布。'))
     if(session.record.version===0&&!session.dirty)session.record.synced=''
     await session.flush()
     if(session.dirty||['closed','conflict'].includes(session.status))throw Error(session.error||tr('草稿尚未同步，确认保存后才能发布。'))

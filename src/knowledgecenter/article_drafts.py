@@ -7,7 +7,7 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
 from .actions import Input, Page, action
-from .article_content import ARTICLE_MAX_BYTES
+from .article_content import ARTICLE_MAX_BYTES, EDITOR_MAX_BYTES, fits_editor_size
 from .articles import EDITABLE, ArticleCreate, ArticleUpdate, save_article
 from .common import Problem, audit, fields
 from .document_policy import human_only
@@ -37,7 +37,7 @@ class DraftSave(DraftChange):
     document_id: str | None = None
     parent_id: str | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=300)
-    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=ARTICLE_MAX_BYTES)
+    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=EDITOR_MAX_BYTES)
     source_url: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=2000)
     format: Literal["html", "markdown", "text"] = "html"
     search_enabled: bool = True
@@ -140,7 +140,7 @@ def save_draft(db, actor, data):
         from .document_workspace import validate_parent
         validate_parent(db, actor, data.library_id, data.parent_id)
     size = len(data.body.encode()) + len(data.title.encode()) + len(data.source_url.encode())
-    if size > ARTICLE_MAX_BYTES:
+    if size > ARTICLE_MAX_BYTES and (data.format != "html" or not fits_editor_size(data.body, size)):
         raise Problem("draft_too_large", "含图片的草稿最大 20 MiB，请拆分后保存", 413)
     count, used = db.execute(select(func.count(), func.coalesce(func.sum(ArticleDraft.byte_size), 0)).where(
         ArticleDraft.owner_id == actor.user_id, ArticleDraft.state == "active")).one()

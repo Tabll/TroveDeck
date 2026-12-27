@@ -9,7 +9,7 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
 from .actions import Input, action
-from .article_content import ARTICLE_MAX_BYTES, pack_article, source_url, unpack_article
+from .article_content import ARTICLE_MAX_BYTES, EDITOR_MAX_BYTES, pack_article, source_url, unpack_article
 from .common import Problem, audit
 from .document_policy import machine_reader
 from .knowledge import (
@@ -35,7 +35,7 @@ class ArticleRead(Input):
 class ArticleBody(Input):
     title: str = Field(min_length=1, max_length=300)
     source_url: str = Field(default="", max_length=2000)
-    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(max_length=ARTICLE_MAX_BYTES)
+    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(max_length=EDITOR_MAX_BYTES)
     format: Literal["html", "markdown", "text"] = "html"
 
 

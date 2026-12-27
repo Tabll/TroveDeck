@@ -26,6 +26,21 @@ const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const internal = new RegExp('^/app/knowledge\\?id=('+uuid+')(?:&block=('+uuid+')(&embed=1)?)?$')
 export const validBlockId = (id:unknown): id is string => typeof id==='string' && new RegExp('^'+uuid+'$').test(id)
 
+// Transport metadata is stripped before publication. The service verifies
+// actual markup, counts all bytes against quota, and checks the packed original.
+export function fitsEditorBody(body:string,format:string,limit:number) {
+  const bytes=new TextEncoder().encode(body).length
+  if (bytes<=limit) return true
+  const markerBytes=' data-kc-block=""'.length+36
+  if (format!=='html'||bytes>limit+10000*markerBytes) return false
+  const ids=new Set<string>()
+  for (const match of body.matchAll(new RegExp(' data-kc-block="('+uuid+')"','g'))) {
+    ids.add(match[1])
+    if(bytes-ids.size*markerBytes<=limit)return true
+  }
+  return false
+}
+
 export function parsePageLink(href:string) {
   const found=internal.exec(href)
   return found ? {id:found[1]!,block:found[2],embedded:!!found[3]} : null

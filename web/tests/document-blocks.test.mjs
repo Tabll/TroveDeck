@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<!DOCTYPE html><body/>',{url:'http://localhost/app/knowledge'})
 for (const key of ['window','document','Element','HTMLElement','Node','NodeFilter','DOMParser','MutationObserver','getComputedStyle']) globalThis[key] = dom.window[key]
-const { pageLink, parsePageLink, linkText, paragraphInput, paragraphDecision } = await import('../src/documentBlocks.ts')
+const { fitsEditorBody, pageLink, parsePageLink, linkText, paragraphInput, paragraphDecision } = await import('../src/documentBlocks.ts')
 const { sanitizeArticle, clipboardArticle } = await import('../src/richArticle.ts')
 const id = crypto.randomUUID(), block = crypto.randomUUID(), href = pageLink(id,block,true)
 
@@ -50,4 +50,15 @@ test('approval requires explicitly selected changes, and a stale proposal can st
   for(const selected of [[],[2],[-1],[0,0],[0.5]])assert.throws(()=>paragraphDecision(a,selected))
   for(const patch of [{conflict:'changed'},{source_unavailable:true},{kind:'draft'},{state:'accepted'}])assert.throws(()=>paragraphDecision({...a,...patch},[0]))
   assert.deepEqual(paragraphDecision({...a,conflict:'changed'},[],true),{fingerprint:'proof',expected_version:2,operation:'reject',confirmed:false})
+})
+
+test('editor budgets count Unicode bytes and only credit distinct block markers in HTML',()=>{
+  const original='<p>正文</p>', size=new TextEncoder().encode(original).length
+  const marked=original.replace('<p>','<p data-kc-block="'+block+'">')
+  assert.equal(fitsEditorBody(marked,'html',size),true)
+  assert.equal(fitsEditorBody(marked,'text',size),false)
+  assert.equal(fitsEditorBody(marked,'html',size-1),false)
+  assert.equal(fitsEditorBody(marked.repeat(2),'html',size*2),false)
+  assert.equal(fitsEditorBody(marked+marked.replace(block,id),'html',size*2),true)
+  assert.equal(fitsEditorBody(marked.replace(block,'invalid'),'html',size),false)
 })

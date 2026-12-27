@@ -12,9 +12,12 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 from .common import Problem
+from .document_block_content import BLOCK_ATTRIBUTE, LEAVES, MAX_BLOCKS, UUID_PATTERN, internal_link
 from .parsers import check_secret, decode
 
 ARTICLE_MAX_BYTES = 20 * 1024 * 1024
+BLOCK_MARKER_BYTES = len(f' {BLOCK_ATTRIBUTE}=""') + 36
+EDITOR_MAX_BYTES = ARTICLE_MAX_BYTES + MAX_BLOCKS * BLOCK_MARKER_BYTES
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 IMAGE_MAX_COUNT = 24
 IMAGE_MAX_PIXELS = 20_000_000
@@ -119,15 +122,13 @@ def validate_image_url(value: str) -> str:
 
 
 def attribute_filter(tag: str, attribute: str, value: str) -> str | None:
-    if attribute == "data-kc-block":
-        from .document_block_content import UUID_PATTERN
+    if attribute == BLOCK_ATTRIBUTE:
         return value if re.fullmatch(UUID_PATTERN, value) else None
     if attribute in {"width", "height", "colspan", "rowspan", "start"}:
         return value if re.fullmatch("[0-9]{1,4}", value) and 0 < int(value) <= 4096 else None
     if attribute == "colwidth":
         return value if re.fullmatch(r"\d{1,4}(,\d{1,4}){0,30}", value) else None
     if attribute == "href":
-        from .document_block_content import internal_link
         if internal_link(value):
             return value
         try:
@@ -140,11 +141,30 @@ def attribute_filter(tag: str, attribute: str, value: str) -> str | None:
     return value
 
 
+def fits_editor_size(value, size, *, soup=None):
+    """Only canonical block attributes get transport headroom. Stored drafts pay for all bytes."""
+    if size <= ARTICLE_MAX_BYTES:
+        return True
+    if size > EDITOR_MAX_BYTES or BLOCK_ATTRIBUTE not in value:
+        return False
+    if soup is None:
+        soup = BeautifulSoup(value, "html.parser")
+    ids = set()
+    for node in soup.find_all(LEAVES | {"table"}, attrs={BLOCK_ATTRIBUTE: True}, limit=MAX_BLOCKS):
+        key = node[BLOCK_ATTRIBUTE]
+        if re.fullmatch(UUID_PATTERN, key):
+            ids.add(key)
+    return size - len(ids) * BLOCK_MARKER_BYTES <= ARTICLE_MAX_BYTES
+
+
 def clean_html(value: str, *, strict_images: bool = True, keep_blocks: bool = False) -> str:
-    if len(value.encode()) > ARTICLE_MAX_BYTES:
+    size = len(value.encode())
+    if size > EDITOR_MAX_BYTES or (size > ARTICLE_MAX_BYTES and BLOCK_ATTRIBUTE not in value):
         raise Problem("article_too_large", "含图片的文章最大 20 MiB，请拆分后保存", 413)
     # Inspect images before the sanitizer removes their unsupported sources.
     soup = BeautifulSoup(value, "html.parser")
+    if not fits_editor_size(value, size, soup=soup):
+        raise Problem("article_too_large", "含图片的文章最大 20 MiB，请拆分后保存", 413)
     pictures = soup.find_all("img")
     if len(pictures) > IMAGE_MAX_COUNT:
         raise Problem("too_many_images", "每篇文章最多 24 张图片")

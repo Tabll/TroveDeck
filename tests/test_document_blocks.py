@@ -570,3 +570,62 @@ def test_scanned_articles_keep_stable_anchors_and_verify_reused_revisions(client
     evidence = client.get("/api/v1/assistant/sources/" + captured["source_id"]).json()
     assert evidence["text"] == "七天内处理" and evidence["historical"]
     assert client.post("/api/v1/query/kb_read_blocks", json=base(first)).status_code == 409
+
+
+def test_block_structure_limits_are_inclusive_and_count_unicode():
+    from knowledgecenter.document_block_content import MAX_BLOCKS, MAX_EDIT, MAX_LINKS
+
+    body = "\n".join(str(i) for i in range(MAX_BLOCKS))
+    assert len(Parsed(body, "text").blocks) == MAX_BLOCKS
+    link = f'<a href="/app/knowledge?id={uuid4()}">参考</a>'
+    assert len(Parsed(f"<p>{link * MAX_LINKS}</p>", "html").blocks[0].links) == MAX_LINKS
+    for value, fmt in [(body + "\nmore", "text"), (f"<p>{link * (MAX_LINKS + 1)}</p>", "html")]:
+        with pytest.raises(Problem) as error:
+            Parsed(value, fmt)
+        assert error.value.code == "block_limit" and error.value.status == 413
+    for size in (MAX_EDIT, MAX_EDIT + 1):
+        block = Parsed("🙋" * size, "text").blocks[0]
+        assert block.editable == (size == MAX_EDIT)
+        assert block.exported("doc", 0)["truncated"] == (size > MAX_EDIT)
+
+
+def test_editor_metadata_has_bounded_headroom_but_is_charged_to_drafts(
+    call, read, library, user, monkeypatch
+):
+    from knowledgecenter import article_content, article_drafts
+
+    # The transport must accept the 20 MiB original plus server-generated IDs.
+    # Exercise the same transition on a smaller byte budget in the database.
+    for module in (article_content, article_drafts):
+        monkeypatch.setattr(module, "ARTICLE_MAX_BYTES", 2048)
+    doc = make(call, library, "".join(f"<p>Line {n}</p>" for n in range(40)))
+    before = blocks(read, doc, limit=100)
+    body = read("kb_read_article", {"document_id": doc["id"], "with_blocks": True})["body"]
+    assert len(body.encode()) > 2048
+    identity = {"draft_id": str(uuid4()), "account_id": user}
+    payload = {
+        **identity,
+        "title": doc["title"],
+        "library_id": library,
+        "document_id": doc["id"],
+        "base_hash": doc["content_hash"],
+        "base_version": doc["lifecycle_version"],
+        "format": "html",
+        "expected_version": 0,
+        "body": body.replace("Line 0<", "Edit 0<"),
+    }
+    # Neither visible content nor copies of a single ID may bypass the limit.
+    marker = f'data-kc-block="{before[0]["block_id"]}"'
+    for oversized in (body + "x" * 2048, marker * 50, f"<p {marker}>a</p>" * 50):
+        assert call("article_save_draft", {**payload, "body": oversized}, ok=False).status_code == 413
+    result = call("article_save_draft", payload).json()
+    assert result["byte_size"] == len(payload["body"].encode()) + len(doc["title"].encode())
+    published = call("kb_publish_draft", {**identity, "expected_version": result["version"]}).json()[
+        "document"
+    ]
+    actual = read("kb_read_article", {"document_id": published["id"]})["body"]
+    assert "data-kc-block" not in actual and "Edit 0" in actual
+    assert [b["block_id"] for b in blocks(read, published, limit=100)] == [b["block_id"] for b in before]
+    with pytest.raises(Problem) as error:
+        article_content.pack_article("Title", "", f"<p {marker}>" + "a" * 2028 + "</p>")
+    assert error.value.code == "article_too_large"
