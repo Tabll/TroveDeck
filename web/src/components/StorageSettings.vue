@@ -105,7 +105,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); form.access_key = form
 <template>
   <UiLoadState :state="readState" :loading-text="tr('正在读取存储配置…')" @retry="load()">
     <section id="storage-config" class="panel storage-settings">
-      <div class="panel-head"><div><h2>{{ tr('存储空间') }}</h2><p class="footnote">{{ tr('分别管理原件与加密备份，保留可核对的副本。') }}</p></div><UiButton class="icon-button" :aria-label="tr('刷新存储配置')" :disabled="busy" @click="load()"><RefreshCw :size="17"/></UiButton></div>
+      <div class="panel-head"><div><h2><HardDrive :size="18" aria-hidden="true"/>{{ tr('存储空间') }}</h2><p class="footnote">{{ tr('分别管理原件与加密备份，保留可核对的副本。') }}</p></div><UiButton class="icon-button" :aria-label="tr('刷新存储配置')" :disabled="busy" @click="load()"><RefreshCw :size="17"/></UiButton></div>
       <div class="panel-body">
         <p v-if="stale" class="inline-error" role="status">{{ tr('暂时无法刷新迁移进度，下面保留上次读取的状态。连接恢复后会自动更新。') }}</p>
         <div class="storage-current"><span class="storage-icon"><Cloud v-if="data.current.connection_id" :size="24"/><HardDrive v-else :size="24"/></span><div><small class="muted">{{ tr('当前原件存储') }}</small><h3>{{ currentName }}</h3><p class="footnote">{{ tr('文章、图片与历史版本使用同一个存储位置。') }}</p></div><span class="badge">{{ active ? tr('迁移中 · 写入暂停') : tr('使用中') }}</span></div>

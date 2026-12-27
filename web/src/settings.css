@@ -1,5 +1,5 @@
 /* Avoid moving both columns when switching between short and long sections. */
-html:has(.app-shell[data-page=settings]) { scrollbar-gutter: stable }
+html:has(.app-shell:is([data-page=settings],[data-page=admin])) { scrollbar-gutter: stable }
 .settings-page {
   --settings-inset: 24px;
   --settings-block: 20px;
@@ -202,6 +202,7 @@ html:has(.app-shell[data-page=settings]) { scrollbar-gutter: stable }
   .ui-select-list.settings-options { max-height: clamp(144px, 100dvh - 228px - env(safe-area-inset-bottom, 0px), 420px) }
   .settings-switcher > .icon-button { width: 46px; min-height: 46px; flex: none }
   .settings-switcher > svg { position: absolute; z-index: 1; left: 14px; color: var(--accent); pointer-events: none }
+  .settings-switcher .ui-select { flex: 1; min-width: 0 }
   .settings-switcher .ui-select-trigger { min-height: 46px; padding-left: 42px; font-weight: 600; font-size: 14px }
   .settings-content :is(input, button, a, [tabindex]) { scroll-margin-top: 74px }
   .settings-content > .panel .panel-head .footnote, .settings-page .preference-row :where(div) > p { margin-left: 0 }

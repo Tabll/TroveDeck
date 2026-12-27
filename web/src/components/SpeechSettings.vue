@@ -36,9 +36,10 @@ async function test() {
   busy.value = false
 }
 onMounted(load)
+defineExpose({ reload: load, busy, state })
 </script>
 <template>
- <div class="admin-section-heading web-tools-heading"><div><h2>{{ tr('语音识别') }}</h2><p>{{ tr('录音或音频文件转为文字，适用于所有聊天模型。') }}</p></div><UiButton :disabled="busy" :aria-label="tr('刷新语音配置')" @click="load"><RefreshCw :size="17"/>{{ tr('刷新') }}</UiButton></div>
+ <div class="admin-section-heading web-tools-heading"><div><h2>{{ tr('语音识别') }}</h2><p>{{ tr('录音或音频文件转为文字，适用于所有聊天模型。') }}</p></div><UiButton :disabled="busy || state.pending" :aria-label="tr('刷新语音配置')" @click="load"><RefreshCw :size="17"/>{{ tr('刷新') }}</UiButton></div>
  <UiLoadState :state="state" @retry="load"><section class="panel">
   <div class="panel-head"><h2><Mic :size="19"/> DeepSeek ASR</h2><span class="badge">{{item?.enabled?tr('已启用'):tr('未启用')}}</span></div>
   <form @submit.prevent="save"><div class="panel-body form-grid">
