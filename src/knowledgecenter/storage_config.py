@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import Field, model_validator
 from sqlalchemy import select
 
+from . import backup_health
 from .actions import Input
 from .assistant_network import validate_endpoint
 from .common import Problem, audit, expected, fields, idempotent
@@ -104,7 +105,10 @@ def save(actor, data, key, connection_id=None):
         fence(public_db, exclusive=True)
         active = list(public_db.scalars(select(StorageBinding)))
         active += list(public_db.scalars(select(BackupDestination)))
-        if connection_id and public_db.scalar(select(BackupJob).where(
+        rotating = connection_id and any(
+            isinstance(row, BackupDestination) and row.connection_id == connection_id for row in active
+        ) and backup_health.rotating()
+        if rotating or connection_id and public_db.scalar(select(BackupJob).where(
             BackupJob.state.in_(["queued", "running"]),
             BackupJob.destination["connection_id"].astext == connection_id,
         ).limit(1)):

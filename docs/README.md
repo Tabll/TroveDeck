@@ -31,6 +31,7 @@
 
 ## 历史记录与验收证据
 
+- [2026-12-27 备份轮换与中断监测](development/BACKUP_RETENTION_QA.md)记录故障注入、跨周保留、管理员界面和合成恢复演练。
 - [2026-12-27 文档复用与 AI 修改第二阶段](development/DOCUMENT_BLOCKS_QA.md)记录相邻迁移、恢复、四端联调和权限边界。[复现步骤](../tools/qa/blocks/README.md)只使用合成资料。
 - [2026-12-27 文档检索第一阶段](development/DOCUMENT_RETRIEVAL_QA.md)记录切分和排序对照、原生与网页测试、MCP、模型降级及旧索引重建。[复现步骤](../tools/qa/retrieval/README.md)只使用合成资料。
 - 其他版本按[里程碑记录](development/PROGRESS.md)查找。当前开放验证项见 [TODO](../TODO.md)。

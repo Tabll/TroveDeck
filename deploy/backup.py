@@ -17,7 +17,8 @@ from uuid import uuid4
 
 # The host uses the same dependency-free storage checks as the application.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from knowledgecenter.backup_copy import publish_checkpoints
+from knowledgecenter import backup_retention
+from knowledgecenter.backup_copy import CHECKPOINT_NAME, publish_checkpoints
 
 ROOT = Path("/srv/knowledgecenter")
 BACKUPS = ROOT / "backups"
@@ -52,10 +53,23 @@ def qdrant_container_image():
 
 
 def record_status(status):
-    temporary = BACKUPS / "status.next"
-    temporary.write_text(json.dumps(status))
-    temporary.chmod(0o644)
-    temporary.replace(BACKUPS / "status.json")
+    backup_retention.write_json(BACKUPS / "status.json", status, 0o644)
+
+
+def heartbeat():
+    backup_retention.write_json(
+        BACKUPS / "heartbeat.json", {"at": dt.datetime.now(dt.UTC).isoformat()}, 0o644
+    )
+
+
+def retain(target, mode, storage, cloud_verified):
+    try:
+        summary = backup_retention.rotate(ROOT, target.name, mode, storage, cloud_verified)
+    except Exception:
+        backup_retention.report(ROOT, "failed")
+        print("backup_retention_failed", file=sys.stderr)
+        raise SystemExit(1) from None
+    backup_retention.report(ROOT, "success", **summary)
 
 
 def resume_services():
@@ -148,9 +162,12 @@ def main():
         cleanup_helpers()
         timestamp = dt.datetime.now(dt.UTC)
         arguments = [flag for flag in ["--full", "--scheduled"] if flag in sys.argv]
-        if not any(BACKUPS.glob("full-*.kcb")):
+        if not any(CHECKPOINT_NAME.fullmatch(p.name) and not p.is_symlink() and p.is_file()
+                   for p in BACKUPS.glob("full-*.kcb")):
             arguments.append("--initial-full")
         job = runner("claim", *arguments)["job"]
+        if "--scheduled" in arguments:
+            heartbeat()
         if not job:
             return
         full = job["kind"] == "full"
@@ -162,6 +179,7 @@ def main():
         pending = target.with_suffix(".partial")
         stopped = False
         nas = False
+        completed = False
         try:
             storage = storage_configuration()
             nas = destination["mode"] == "nas"
@@ -337,18 +355,18 @@ def main():
             status["copy"] = publish(destination, storage, job["id"], target.name)
             if nas:
                 status["nas_copy"] = status["copy"]
-            plan = runner("prune-plan", "--job-id", job["id"]) if destination["mode"] == "object" else None
-            if plan:
-                status["retained_unverified"] = plan["retained_unverified"]
-            # Keep 48 hourly and 14 full checkpoints. Prune only after a successful new backup.
-            for category, keep in [("database", 48), ("full", 14)]:
-                files = sorted(BACKUPS.glob(category + "-*.kcb"), reverse=True)
-                for file in files[keep:]:
-                    if plan is None or file.name in plan["removable"]:
-                        file.unlink()
+            plan = None
+            if destination["mode"] == "object":
+                try:
+                    plan = runner("prune-plan", "--job-id", job["id"])
+                    status["retained_unverified"] = plan["retained_unverified"]
+                except RunnerFailure:
+                    # The new upload was verified. A failed old-object GET only blocks rotation.
+                    pass
             status["completed_at"] = dt.datetime.now(dt.UTC).isoformat()
             record_status(status)
             print(json.dumps(status))
+            completed = True
         except Exception as error:
             pending.unlink(missing_ok=True)
             record_status(
@@ -387,7 +405,21 @@ def main():
                         print("Backup maintenance failed to resume project services.", file=sys.stderr)
                         raise SystemExit(1) from None
             finally:
-                runner("finish", "--job-id", job["id"])
+                try:
+                    # Fence destination changes before finish releases the active job.
+                    if completed:
+                        backup_retention.report(ROOT, "running")
+                finally:
+                    try:
+                        runner("finish", "--job-id", job["id"])
+                    except Exception:
+                        if completed:
+                            backup_retention.report(ROOT, "failed")
+                        raise
+        # Reached only after a committed success. Sync returns inside the try.
+        retain(target, destination["mode"], storage, plan["removable"] if plan else None)
+        if "--scheduled" in arguments:
+            heartbeat()
 
 
 if __name__ == "__main__":

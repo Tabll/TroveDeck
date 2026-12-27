@@ -675,9 +675,9 @@ test('model history retries the failed page without relabeling the last successf
   assert.deepEqual(requests.slice(1).map(r => r.query), ['offset=0', 'offset=50', 'offset=50', 'offset=0'])
 })
 
-async function mountAdmin(t, { path = '/admin', width = 1360, admin = true } = {}) {
+async function mountAdmin(t, { path = '/admin', width = 1360, admin = true, health } = {}) {
   const fixtures = {
-    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC', admin },
+    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC', admin, backup_alert: health && !!health.alerts.length },
     'admin/membership': {
       users: [], total: 0, plans: [], stats: { users: 0, vip: 0, disabled: 0, unresolved: 0 },
       settings: { registration_enabled: false, daily_registration_limit: 10 },
@@ -687,11 +687,36 @@ async function mountAdmin(t, { path = '/admin', width = 1360, admin = true } = {
     'admin/speech/usage': { items: [], total: 0, totals: { confirmed: 0, held: 0, unknown: 0 } },
     'admin/web-tools/usage': { items: [], total: 0, totals: { search: {}, fetch: {} } },
     embedding: { current: { name: 'Local', model: 'demo', dimensions: 1024 }, profiles: [], migrations: [] },
-    storage: { current: { version: 1 }, connections: [], migrations: [] },
+    storage: { current: { version: 1 }, connections: [], migrations: [], backup: health && { current: { mode: 'nas' }, jobs: [], health } },
+    'storage/backup/health': health,
     'system/status': { source_available: true },
   }
   return mount(t, null, req => fixtures[req.path], { preference, path, width })
 }
+
+test('admin backup alert opens status on mobile, shows recovery history and vanishes on demotion', async t => {
+  const end = '2026-08-15T19:00:00Z'
+  const health = {
+    monitoring: true, alerts: ['full_overdue', 'timer_stale'], last_database_at: end, last_full_at: end,
+    last_full_gap: { hours: 696, start: '2026-07-17T19:00:00Z', end },
+    retention: { at: end, nas_enabled: true, server_removed: 2, nas_removed: 5, server_protected: 1, nas_protected: 3 },
+  }
+  const { doc, requests, router, ui } = await mountAdmin(t, { width: 320, health })
+  const alert = doc.querySelector('[role=alert].warning')
+  assert.match(alert.textContent, /备份需要处理/)
+  alert.querySelector('a').click()
+  await flush()
+  assert.equal(router.currentRoute.value.hash, '#storage-config')
+  const panel = doc.querySelector('.backup-health')
+  assert.match(panel.textContent, /26 小时/)
+  assert.match(panel.textContent, /5 分钟/)
+  assert.match(panel.textContent, /696 小时/)
+  assert.match(panel.textContent, /NAS 上有 3 份/)
+  assert.ok(requests.every(r => r.method === 'GET'))
+  ui.user.admin = false
+  await flush()
+  assert.ok(!doc.querySelector('.backup-health, [role=alert].warning'))
+})
 
 test('admin links keep the query, highlight only one section and preserve browser history', async t => {
   const { doc, requests, router } = await mountAdmin(t, { path: '/admin?source=bookmark#members' })
