@@ -168,7 +168,8 @@ body:has(.app-shell[data-motion=off]) .ui-popover, body:has(.app-shell[data-moti
 }
 .app-shell:not(.document-shell,.assistant-shell) .page-content { max-width: 1376px; padding-inline: var(--content-gutter) }
 .app-shell:is([data-page=home],[data-page=secrets],[data-page=search]) .page-content { max-width: calc(800px + 2 * var(--content-gutter)) }
-.app-shell:is([data-page=todos],[data-page=settings],[data-page=membership]) .page-content { max-width: calc(1040px + 2 * var(--content-gutter)) }
+.app-shell:is([data-page=todos],[data-page=membership]) .page-content { max-width: calc(1040px + 2 * var(--content-gutter)) }
+.app-shell[data-page=settings] .page-content { max-width: calc(1200px + 2 * var(--content-gutter)) }
 .page-heading h1 { font-size: clamp(24px, 2.3vw, 32px); line-height: 1.38; letter-spacing: -.035em; font-weight: 600; margin: 0 }
 .page-heading { margin-bottom: 26px; animation: workspace-rise .22s var(--out) }
 .page-heading h1, .section-label h2, .panel-head h2 { overflow-wrap: anywhere }
