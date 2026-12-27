@@ -25,6 +25,7 @@ struct KnowledgeView: View {
     @State private var showEditor = false
     @State private var showDrafts = false
     @State private var showTrash = false
+    @State private var tool: PageTool?
     @State private var importing = false
     @State private var pendingTrash: JSONValue?
     @State private var newLibraryName = ""
@@ -122,12 +123,17 @@ struct KnowledgeView: View {
                     Menu {
                         Button(tr("新建文章"), systemImage: "square.and.pencil") { showEditor = true }
                         Button(tr("草稿箱"), systemImage: "tray.full") { showDrafts = true }
+                        if !workspace.isDemo {
+                            Button(tr("空间模板"), systemImage: "doc.on.doc") { tool = .templates(library, nil) }
+                            Button(tr("修改建议"), systemImage: "text.badge.checkmark") { tool = .inbox }
+                        }
                         Button(tr("上传资料"), systemImage: "arrow.up.doc") { importing = true }
                         Button(tr("新建资料库"), systemImage: "folder.badge.plus") { showNewLibrary = true }
                     } label: { Image(systemName: "plus") }.accessibilityLabel(tr("添加资料"))
                 }
             }
             .sheet(isPresented: $showEditor) { ArticleEditor() }
+            .sheet(item: $tool) { PageToolSheet(tool: $0) }
             .sheet(isPresented: $showDrafts) { ArticleDraftsView() }
             .sheet(isPresented: $showTrash) { TrashView() }
             .confirmationDialog(tr("移入回收站？"), isPresented: Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } }), titleVisibility: .visible) {
@@ -218,6 +224,9 @@ struct DocumentRow: View {
 struct DocumentView: View {
     @Environment(Workspace.self) private var workspace
     let document: JSONValue
+    var initialBlock: String? = nil
+    @State private var tool: PageTool?
+    @State private var link: PageReference?
     @State private var content: JSONValue?
     @State private var excerpt: DocumentEvidence?
     @State private var showCurrent = false
@@ -250,12 +259,25 @@ struct DocumentView: View {
                 }
                 if loading { ProgressView().frame(maxWidth: .infinity).padding(40) }
                 else if let content {
+                    if !pinned && !workspace.isDemo && content["body"] != .null {
+                        if let initialBlock { PageExcerpt(doc: content, block: initialBlock) }
+                        HStack(alignment: .top, spacing: 12) {
+                            pageActions(content)
+                        }.buttonStyle(.bordered).controlSize(.large).fixedSize(horizontal: false, vertical: true)
+                    }
                     Divider()
                     if content["format"].string == "html" {
-                        MobileContentView(bodyText: content["body"].string, onHeight: { contentHeight = $0 })
+                        MobileContentView(bodyText: content["body"].string, onReference: { if !workspace.isDemo { link = $0 } }, onHeight: { contentHeight = $0 })
                             .frame(height: contentHeight)
                     } else if let body = content["body"].string.nonempty {
                         MarkdownView(text: body)
+                            .environment(\.openURL, OpenURLAction { url in
+                                if let reference = PageReference(url.relativeString), !workspace.isDemo {
+                                    link = reference
+                                    return .handled
+                                }
+                                return ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded
+                            })
                     } else if !content["items"].array.isEmpty {
                         if !pinned, let first = content["items"].array.first, let warning = DocumentEvidence.freshness(first).nonempty {
                             Text(warning).foregroundStyle(KC.warning)
@@ -273,6 +295,9 @@ struct DocumentView: View {
                         EmptyState(symbol: "doc.text.magnifyingglass", title: tr("内容暂不可用"), message: tr("请下拉刷新；资料可能仍在导入中。"))
                     }
                 }
+                if !workspace.isDemo && !pinned && !loading {
+                    PageRelations(document: document.id)
+                }
             }.padding(24).frame(maxWidth: 760, alignment: .leading)
         }.frame(maxWidth: .infinity).background(KC.card)
             .navigationBarTitleDisplayMode(.inline)
@@ -281,6 +306,15 @@ struct DocumentView: View {
             } } }
             .task(id: showCurrent) { await load() }.refreshable { await load() }
             .sheet(isPresented: $showEditor, onDismiss: { Task { await load() } }) { ArticleEditor(existing: content) }
+            .sheet(item: $tool, onDismiss: { Task { await load() } }) { PageToolSheet(tool: $0) }
+            .navigationDestination(item: $link) { PageDestination(reference: $0) }
+    }
+
+    @ViewBuilder private func pageActions(_ article: JSONValue) -> some View {
+        Button(article["search_enabled"].bool ? tr("段落与 AI") : tr("段落链接"), systemImage: "text.viewfinder") { tool = .paragraphs(article, initialBlock) }
+            .accessibilityIdentifier("article.blocks")
+        Button(tr("保存为模板"), systemImage: "doc.on.doc") { tool = .templates(article["library_id"].string, article) }
+            .accessibilityIdentifier("article.saveTemplate")
     }
 
     private func load() async {
@@ -301,6 +335,7 @@ struct DocumentView: View {
             }
             let suffix = URL(fileURLWithPath: sourcePath).pathExtension.lowercased()
             let article = ["md", "txt", "html", "htm"].contains(suffix) || workspace.isDemo
+            if article && !fixed && !workspace.isDemo { payload["with_blocks"] = true }
             let value: JSONValue
             do {
                 value = try await workspace.query(article ? "kb_read_article" : "kb_read_document", payload)
@@ -356,6 +391,10 @@ struct ArticleEditor: View {
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
     @State private var imageData: String?
+    @State private var links = false
+    @State private var insertion: PageLinkInsertion?
+    @State private var plainSelection: TextSelection?
+    @State private var linkRange: NSRange?
     private enum Field { case title, body }
     @FocusState private var focusedField: Field?
     var body: some View {
@@ -381,12 +420,12 @@ struct ArticleEditor: View {
                         }.font(.subheadline).padding(.horizontal, 20)
                         Divider()
                         if draft.format == "html" {
-                            MobileContentView(bodyText: draft.value["body"].string, mode: "edit", draft: draft, imageData: imageData,
+                            MobileContentView(bodyText: draft.value["body"].string, mode: "edit", draft: draft, imageData: imageData, insertion: insertion,
                                 onChange: { html, pending in draft.pendingImages = pending; draft.change("body", .string(html)) },
                                 onImage: { showPhotos = true })
                                 .padding(.horizontal, 18)
                         } else {
-                            TextEditor(text: binding(draft, "body")).font(.body).focused($focusedField, equals: .body)
+                            TextEditor(text: binding(draft, "body"), selection: $plainSelection).font(.body).focused($focusedField, equals: .body)
                                 .padding(.horizontal, 14).accessibilityIdentifier("article.body")
                         }
                     }.padding(.top, 12).disabled(draft.publishing)
@@ -398,10 +437,37 @@ struct ArticleEditor: View {
                     Button(tr("保存并返回"), systemImage: "chevron.down") { close() }.labelStyle(.iconOnly)
                         .disabled(draft?.publishing == true).accessibilityIdentifier("article.close")
                 }
+                if !workspace.isDemo {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(tr("插入站内链接"), systemImage: "link") {
+                            linkRange = nil
+                            if let draft, draft.format != "html", case .selection(let range)? = plainSelection?.indices {
+                                linkRange = NSRange(range, in: draft.value["body"].string)
+                            }
+                            hideKeyboard()
+                            links = true
+                        }
+                            .labelStyle(.iconOnly).disabled(draft == nil || draft?.publishing == true)
+                            .accessibilityIdentifier("article.link")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(tr("发布")) { hideKeyboard(); confirmPublish = true }.fontWeight(.semibold)
                         .disabled(draft == nil || draft?.publishing == true || draft?.value["title"].string.trimmingCharacters(in: .whitespaces).isEmpty == true || draft?.value["body"].string.isEmpty == true || (draft?.pendingImages ?? 0) > 0)
                         .accessibilityIdentifier("article.save")
+                }
+            }
+            .sheet(isPresented: $links) {
+                if let draft {
+                    PageLinkPicker(library: draft.value["library_id"].string) { item in
+                        guard draft.valid && !draft.publishing else { return }
+                        if draft.format == "html" { insertion = item }
+                        else {
+                            let result = item.inserting(in: draft.value["body"].string, format: draft.format, selection: linkRange)
+                            draft.change("body", .string(result.body))
+                            plainSelection = TextSelection(insertionPoint: String.Index(utf16Offset: result.caret, in: result.body))
+                        }
+                    }
                 }
             }
             .modifier(EditorKeyboardControl(id: "article", editing: focusedField != nil))
@@ -455,13 +521,7 @@ struct ArticleDraftsView: View {
                 if !remote.isEmpty { Section(tr("服务器私人草稿")) {
                     ForEach(remote) { item in
                         Button { Task { await workspace.perform {
-                            var value = try await workspace.query("article_read_draft", ["draft_id": .string(item.id), "account_id": workspace.user?["user_id"] ?? .null])
-                            value["draft_id"] = .string(item.id); value["account_id"] = workspace.user?["user_id"] ?? .null
-                            value["expected_version"] = value["version"]
-                            // Save accepts only its write schema, not metadata from the read endpoint.
-                            let keys = ["draft_id", "account_id", "library_id", "document_id", "parent_id", "title", "body", "format", "source_url", "search_enabled", "base_hash", "base_version", "expected_version"]
-                            var clean: JSONValue = [:]; for key in keys { clean[key] = value[key] }
-                            selected = ["editor": clean]
+                            selected = try await workspace.openPrivateDraft(item.id)
                         } } } label: { Label(item["title"].string.nonempty ?? tr("未命名草稿"), systemImage: "cloud") }
                     }
                 } }

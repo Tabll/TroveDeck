@@ -4,39 +4,48 @@ import SwiftUI
 struct KnowledgeCenterApp: App {
     @State private var workspace = Workspace()
     @State private var purchases = StorePurchases()
+    var body: some Scene {
+        // SwiftUI can evaluate the lazy scene builder off the main executor.
+        // Capture only the root view. Observe account, language and phase in its body.
+        let root = WorkspaceWindow(workspace: workspace, purchases: purchases)
+        WindowGroup { @Sendable in root }
+    }
+}
+
+private struct WorkspaceWindow: View {
+    let workspace: Workspace
+    let purchases: StorePurchases
     @Environment(\.scenePhase) private var phase
     private var appearance: String { workspace.user?["theme_mode"].string ?? "system" }
-    var body: some Scene {
-        WindowGroup {
-            Group {
-                if workspace.isRestoring { ProgressView().tint(KC.accent).task { await workspace.restore() } }
-                else if workspace.user != nil { RootView() }
-                else { LoginView() }
-            }
-            .environment(\.locale, Locale(identifier: LanguagePreference.shared.current.rawValue))
-            .tint(workspace.accent)
-            .environment(\.timeZone, TimeZone(identifier: workspace.timezone) ?? .current)
-            .environment(\.openURL, OpenURLAction { url in
-                guard ["https", "http"].contains(url.scheme ?? ""), url.user == nil, url.password == nil else { return .discarded }
-                return .systemAction
-            })
-            .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
-            .overlay {
-                if phase != .active {
-                    ZStack { KC.canvas.ignoresSafeArea(); VStack(spacing: 18) { Emblem(size: 64); Text("TroveDeck").font(.headline) } }
-                        .accessibilityLabel(tr("内容已隐藏"))
-                }
-            }
-            .onChange(of: phase) { _, next in
-                if next == .active { workspace.foregrounded() } else if next == .background { workspace.background() }
-            }
-            .alert(tr("操作未完成"), isPresented: Binding(get: { workspace.error != nil }, set: { if !$0 { workspace.error = nil } })) {
-                Button(tr("知道了"), role: .cancel) { workspace.error = nil }
-            } message: { Text(workspace.error ?? "") }
-            .environment(workspace)
-            .environment(purchases)
-            .task(id: workspace.accountScope) { await purchases.observe(workspace) }
+    var body: some View {
+        Group {
+            if workspace.isRestoring { ProgressView().tint(KC.accent).task { await workspace.restore() } }
+            else if workspace.user != nil { RootView() }
+            else { LoginView() }
         }
+        .environment(\.locale, Locale(identifier: LanguagePreference.shared.current.rawValue))
+        .tint(workspace.accent)
+        .environment(\.timeZone, TimeZone(identifier: workspace.timezone) ?? .current)
+        .environment(\.openURL, OpenURLAction { url in
+            guard ["https", "http"].contains(url.scheme ?? ""), url.user == nil, url.password == nil else { return .discarded }
+            return .systemAction
+        })
+        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        .overlay {
+            if phase != .active {
+                ZStack { KC.canvas.ignoresSafeArea(); VStack(spacing: 18) { Emblem(size: 64); Text("TroveDeck").font(.headline) } }
+                    .accessibilityLabel(tr("内容已隐藏"))
+            }
+        }
+        .onChange(of: phase) { _, next in
+            if next == .active { workspace.foregrounded() } else if next == .background { workspace.background() }
+        }
+        .alert(tr("操作未完成"), isPresented: Binding(get: { workspace.error != nil }, set: { if !$0 { workspace.error = nil } })) {
+            Button(tr("知道了"), role: .cancel) { workspace.error = nil }
+        } message: { Text(workspace.error ?? "") }
+        .environment(workspace)
+        .environment(purchases)
+        .task(id: workspace.accountScope) { await purchases.observe(workspace) }
     }
 }
 
@@ -98,7 +107,7 @@ struct LoginView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Button { showServer.toggle() } label: { Label(tr("服务器连接"), systemImage: "server.rack").font(.footnote) }.foregroundStyle(.secondary)
                         if showServer {
-                            TextField("https://kb.example.com", text: $server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote).padding(14).background(KC.card, in: .rect(cornerRadius: 14))
+                            TextField("https://kb.example.com", text: $server).accessibilityIdentifier("login.server").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote).padding(14).background(KC.card, in: .rect(cornerRadius: 14))
                         }
                         Text(tr("登录会话由 iOS 钥匙串安全保管。密码不会保存在设备中。")).font(.caption).foregroundStyle(.tertiary).lineSpacing(4)
                     }

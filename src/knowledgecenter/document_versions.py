@@ -43,21 +43,52 @@ def latest(db, document_id):
     return db.scalar(select(DocumentVersion).where(DocumentVersion.document_id == document_id).order_by(DocumentVersion.created_at.desc(), DocumentVersion.id.desc()).limit(1))
 
 
-def snapshot(db, doc, raw, actor=None, *, kind="edit", restored_from=None):
+def snapshot(db, doc, raw, actor=None, *, kind="edit", restored_from=None, block_plan=None):
     """Caller holds library lock; archive is durable before a history row is committed."""
     checksum = hashlib.sha256(raw).hexdigest()
     if checksum != doc.content_hash:
         raise Problem("source_changed", "版本内容与记录不一致，未发布", 409)
     library = db.get(Library, doc.library_id)
     archive(db, library, raw, checksum)
+    return record_archived(db, doc, raw, latest(db, doc.id), actor, kind, restored_from, block_plan)
+
+
+def scan_publication(db, doc, raw):
+    """Record an externally supplied article only after verifying the immutable bytes."""
+    from .articles import EDITABLE
+    if doc.byte_size > ARTICLE_MAX_BYTES or PurePosixPath(doc.source_path).suffix.lower() not in EDITABLE:
+        return
     previous = latest(db, doc.id)
+    if previous and previous.content_hash == doc.content_hash and previous.block_map is not None:
+        return
+    if raw is None:
+        # A repeated hash can reuse a parser revision, including A -> B -> A.
+        # Verify both the current path and the archive before publishing the new event.
+        library = db.get(Library, doc.library_id)
+        raw = read_original(db, library, doc.source_path, checksum=doc.content_hash, limit=ARTICLE_MAX_BYTES)
+        read_original(db, library, doc.source_path, checksum=doc.content_hash, revision=True, limit=ARTICLE_MAX_BYTES)
+    record_archived(db, doc, raw, previous, None, "scan")
+
+
+def record_archived(db, doc, raw, previous, actor, kind, restored_from=None, block_plan=None):
+    from .document_blocks import index_publication
+    checksum = doc.content_hash
     if kind != "restore" and previous and previous.content_hash == checksum and previous.title == doc.title:
-        return previous
+        if previous.block_map is None:
+            # First touch of a legacy snapshot: use bytes already verified above.
+            # No second read from the archive after a successful storage write.
+            index_publication(db, doc, raw, previous, None, None, bootstrap=True)
+        changed_ids = block_plan and previous.block_map and any(
+            hint and hint != old[0] for (hint, _), old in zip(block_plan, previous.block_map["rows"])
+        )
+        if not changed_ids:
+            return previous
     row = DocumentVersion(document_id=doc.id, content_hash=checksum, title=doc.title,
         byte_size=len(raw), kind=kind, restored_from=restored_from,
         actor_id=actor.id if actor else None, created_at=now())
     db.add(row)
     db.flush()
+    index_publication(db, doc, raw, row, previous, block_plan)
     return row
 
 

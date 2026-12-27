@@ -315,9 +315,52 @@ class DocumentVersion(Base):
     title: Mapped[str] = mapped_column(String(300))
     byte_size: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(24))
+    block_map: Mapped[dict | None] = mapped_column(JSONB, deferred=True)
     restored_from: Mapped[str | None] = mapped_column(String(80))
     actor_id: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class DocumentLink(Base):
+    """Current outgoing links. Missing targets stay broken, even after a purge."""
+
+    __tablename__ = "document_links"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    block_id: Mapped[str] = mapped_column(String(36))
+    target_id: Mapped[str] = mapped_column(String(36), index=True)
+    target_block_id: Mapped[str | None] = mapped_column(String(36))
+    embedded: Mapped[bool] = mapped_column(Boolean)
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class PageTemplate(Base):
+    """A versioned, user-created snapshot. No dependency on the original staying online."""
+
+    __tablename__ = "page_templates"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    library_id: Mapped[str] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[str] = mapped_column(String(36))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(100))
+    format: Mapped[str] = mapped_column(String(16))
+    body: Mapped[str] = mapped_column(Text, deferred=True)
+    variables: Mapped[list] = mapped_column(JSONB)
+    byte_size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TemplateUse(Base):
+    """Immutable inputs for a template instance, independent of later changes to the draft."""
+
+    __tablename__ = "template_uses"
+    draft_id: Mapped[str] = mapped_column(ForeignKey("article_drafts.id", ondelete="CASCADE"), primary_key=True)
+    template_id: Mapped[str] = mapped_column(String(36), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    properties: Mapped[dict] = mapped_column(JSONB)
 
 
 class ArticleDraft(Base):
@@ -336,6 +379,7 @@ class ArticleDraft(Base):
     search_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     base_hash: Mapped[str | None] = mapped_column(String(64))
     base_version: Mapped[int | None] = mapped_column(Integer)
+    block_plan: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     state: Mapped[str] = mapped_column(String(16), default="active", index=True)
     byte_size: Mapped[int] = mapped_column(Integer, default=0)
@@ -653,7 +697,7 @@ class AssistantRun(Base):
     event_seq: Mapped[int] = mapped_column(Integer, default=0)
     round_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(String(500))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -674,9 +718,11 @@ class AssistantSource(Base):
 
 class AssistantArtifact(Base):
     __tablename__ = "assistant_artifacts"
+    __table_args__ = (CheckConstraint("run_id IS NOT NULL OR kind = 'paragraphs'", name="ck_artifact_origin"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    run_id: Mapped[str] = mapped_column(ForeignKey("assistant_runs.id"), index=True)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("assistant_runs.id"), index=True)
+    target_document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(300))
     payload: Mapped[dict] = mapped_column(JSONB)

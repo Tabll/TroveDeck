@@ -11,16 +11,17 @@ from sqlalchemy.orm import load_only
 from . import document_policy
 from .assistant_tools import RESULT_LIMIT
 from .common import Actor, Problem, fields
+from .document_versions import latest
 from .knowledge import document_get
 from .models import AssistantRun, AssistantSource, Chunk, DocumentVersion, Library, Revision, now, uid
 from .retrieval import version_state
 
 MARKER = re.compile(r"\[\[source:([a-f0-9-]{36})\]\]")
-READS = {"kb_search", "kb_read_document", "kb_read_chunk", "kb_read_article"}
+READS = {"kb_read_blocks", "kb_search", "kb_read_document", "kb_read_chunk", "kb_read_article"}
 
 
 def reference_actor(owner_id, scope=None):
-    return Actor(owner_id, "assistant-source", kind="assistant", scopes={"kb:read": ["*"]}, document_scope=scope)
+    return Actor(owner_id, "assistant-source", kind="assistant", scopes={"kb:read": ["*"], "kb:structure": ["*"]}, document_scope=scope)
 
 
 def article_text(article):
@@ -52,8 +53,21 @@ def capture(db, run, name, result):
             item["body"], item["body_format"] = text, "text"
             item.update(version_state(doc, item.get("revision"), item["content_hash"]))
             item["body_notice"] = "供模型理解的文字，最长 12000 字符；format 是原文件格式。HTML 排版与内嵌图片没有完整传入，不可声称已无损保留，请在修改预览中明确核对。"
+            # A publication and a parser revision have distinct identities.
+            # In particular restoring identical bytes is a new publication.
+            version = latest(db, doc.id) if not item.get("revision") else None
+            version_id = version.id if version and version.content_hash == item["content_hash"] else None
             reference = {"kind": "article", "content_hash": item["content_hash"], "revision": item.get("revision"),
+                "version_id": version_id, "lifecycle_version": doc.lifecycle_version,
                 "location": {"section": "文章正文", "character_start": 0, "character_end": len(text)}, "length": len(text)}
+        elif name == "kb_read_blocks":
+            text = item["text"]
+            if not text:
+                continue
+            reference = {"kind": "block", "block_id": item["block_id"], "version_id": result["version_id"],
+                "content_hash": result["content_hash"], "lifecycle_version": result["lifecycle_version"],
+                "location": {"section": "段落 " + str(item["position"] + 1), "position": item["position"]},
+                "length": len(text)}
         else:
             chunk = db.get(Chunk, item.get("chunk_id"))
             if not chunk or chunk.document_id != doc.id or chunk.revision != item.get("revision"):
@@ -76,7 +90,9 @@ def capture(db, run, name, result):
                 if index == 0:
                     raise Problem("source_too_large", "单条证据超过助手工具预算，请缩小范围或查看原文", 422)
                 result["items"] = items[:index]
-                if name == "kb_read_document":
+                if name == "kb_read_blocks":
+                    result["next_offset"] = result["offset"] + index
+                elif name == "kb_read_document":
                     result["next_cursor"] = chunk.position
                     result["source_notice"] = "本页按完整证据截断，请用同一修订和 next_cursor 继续读取。"
                 else:
@@ -88,7 +104,9 @@ def capture(db, run, name, result):
         if count == 64 and index + 1 < len(items):
             result["items"] = items[:index + 1]
             result["source_notice"] = "本轮引用已达上限，请开始下一轮读取。"
-            if name == "kb_read_document":
+            if name == "kb_read_blocks":
+                result["next_offset"] = result["offset"] + index + 1
+            elif name == "kb_read_document":
                 result["next_cursor"] = chunk.position + 1
             break
     if sources:
@@ -149,7 +167,15 @@ def require_sources(db, run, ids):
     return rows
 
 
-def public_source(db, row, actor):
+def publication_id(ref):
+    # Legacy sources with no exact publication keep the original digest or
+    # parser revision. Never guess an event by picking the newest matching hash.
+    if ref.get("version_id"):
+        return ref["version_id"]
+    return "parsed:" + ref["revision"] if ref.get("revision") else None
+
+
+def public_source(db, row, actor, publications=None):
     if row.reference.get("kind") == "web":
         if row.owner_id != actor.user_id:
             return {"id": row.id, "available": False, "title": "来源已不可访问"}
@@ -162,9 +188,19 @@ def public_source(db, row, actor):
     except Problem:
         return {"id": row.id, "available": False, "title": "来源已不可访问"}
     ref = row.reference
+    state = version_state(doc, ref.get("revision"), ref.get("content_hash"))
+    if ref.get("version_id") and doc.lifecycle_version != ref.get("lifecycle_version"):
+        if publications is None:
+            publications = {}
+        if doc.id not in publications:
+            event = latest(db, doc.id)
+            publications[doc.id] = event.id if event else None
+        if publications[doc.id] != ref["version_id"]:
+            state["historical"] = True
     return {"id": row.id, "document_id": doc.id, "title": ref["title"], "available": True,
         "revision": ref.get("revision"), "content_hash": ref.get("content_hash"), "location": ref["location"],
-        "chunk_id": ref.get("chunk_id"), **version_state(doc, ref.get("revision"), ref.get("content_hash")),
+        "block_id": ref.get("block_id"), "version_id": publication_id(ref),
+        "chunk_id": ref.get("chunk_id"), **state,
         "recorded_at": row.created_at.isoformat() if row.created_at else None}
 
 
@@ -176,7 +212,8 @@ def for_run(db, run):
         return []
     allowed = ancestry(db, run)
     actor = reference_actor(run.owner_id, run.source_scope)
-    return [public_source(db, row, actor) for row in rows if row.run_id in allowed]
+    publications = {}
+    return [public_source(db, row, actor, publications) for row in rows if row.run_id in allowed]
 
 
 def read_source(db, actor, source_id):
@@ -218,12 +255,30 @@ def read_source(db, actor, source_id):
             raise Problem("source_unavailable", "引用的历史原件已不可用", 404)
         format = EDITABLE.get(PurePosixPath(doc.source_path).suffix.lower())
         article = unpack_article(raw, ref["title"]) if format == "html" else {"format": format, "body": decode(raw)}
-        text = article_text(article)[:ref["length"]]
+        if ref["kind"] == "block":
+            from .document_block_content import Parsed
+            from .document_blocks import fold_map
+            parsed = Parsed(article["body"], format)
+            version_row = db.get(DocumentVersion, ref["version_id"]) if ref.get("version_id") else None
+            if ref.get("version_id") and (
+                not version_row or version_row.document_id != doc.id or version_row.content_hash != ref["content_hash"]
+            ):
+                raise Problem("source_changed", "原文版本不匹配", 409)
+            if version_row:
+                fold_map(doc.id, ref["content_hash"], parsed, version_row)
+                block = next((b for b in parsed.blocks if b.id == ref["block_id"]), None)
+            else:
+                # An external file may have been selected before its first publication.
+                # The verified original hash, position and excerpt digest fix that read.
+                pos = ref["location"]["position"]
+                block = parsed.blocks[pos] if 0 <= pos < len(parsed.blocks) else None
+            if not block:
+                raise Problem("source_unavailable", "此版本未找到引用的段落", 404)
+            text = block.text[:ref["length"]]
+        else:
+            text = article_text(article)[:ref["length"]]
         context = [{"text": text, "location": ref["location"], "selected": True}]
     if hashlib.sha256(text.encode()).hexdigest() != ref["text_hash"]:
         raise Problem("source_changed", "来源校验未通过，不能作为已核对引用显示", 409)
-    version = db.scalar(select(DocumentVersion.id).where(DocumentVersion.document_id == doc.id,
-        DocumentVersion.content_hash == ref.get("content_hash")).order_by(DocumentVersion.created_at.desc()).limit(1))
     return {**public_source(db, row, read_actor), "text": text, "context": context,
-        "version_id": version or ("parsed:" + ref["revision"] if ref.get("revision") else None),
         "document": fields(doc, "id", "library_id", "title", "content_hash", "lifecycle_version")}

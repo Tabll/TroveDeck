@@ -398,6 +398,10 @@ def test_nonempty_0025_migration_preserves_sources_secrets_and_role_boundary(cli
     with transaction() as db:
         password_before = db.get(User, user).password_hash
         source_before = db.get(AssistantSource, source_id).reference
+        # Model the pre-0029 fixture. No caller could have retained a stable ID
+        # for this synthetic pre-0025 article. Keep the real downgrade guard.
+        db.execute(text("UPDATE document_versions SET block_map = NULL WHERE document_id = :id"),
+                   {"id": document["id"]})
     with transaction(vault=True) as db:
         cipher_before = db.get(AssistantConnection, model["id"]).ciphertext
     config = Config("alembic.ini")

@@ -29,6 +29,7 @@ EDITABLE = {".html": "html", ".htm": "html", ".md": "markdown", ".txt": "text"}
 class ArticleRead(Input):
     document_id: str
     revision: str | None = None
+    with_blocks: bool = False
 
 
 class ArticleBody(Input):
@@ -73,7 +74,7 @@ def encode_article(data):
     return result
 
 
-def save_article(db, actor, data, document=None):
+def save_article(db, actor, data, document=None, *, block_plan=None):
     from .document_versions import snapshot
 
     store = current(db, write=True)
@@ -93,6 +94,11 @@ def save_article(db, actor, data, document=None):
         from .document_workspace import validate_parent
         validate_parent(db, actor, library_id, data.parent_id)
     raw = encode_article(data)
+    if document and data.format == "html" and "data-kc-block" in data.body:
+        from .article_content import clean_html
+        from .document_block_content import Parsed
+        annotated = Parsed(clean_html(data.body, keep_blocks=True), "html")
+        block_plan = [(b.hint, b.signature) for b in annotated.blocks]
     checksum = hashlib.sha256(raw).hexdigest()
     name = document.source_path if document else filename(data.title, data.format)
     writable_path(db, library.id, name)
@@ -123,7 +129,7 @@ def save_article(db, actor, data, document=None):
         doc.title = data.title
         if document:
             doc.lifecycle_version += 1
-        snapshot(db, doc, raw, actor, kind="edit" if document else "created")
+        snapshot(db, doc, raw, actor, kind="edit" if document else "created", block_plan=block_plan)
         audit(db, actor, "kb.article_update" if document else "kb.article_create", doc.id, bytes=len(raw))
         return document_info(doc)
     except OSError:
@@ -148,6 +154,15 @@ def read_article(db, actor, data):
     if machine and doc.status == "quarantined":
         raise Problem("quarantined_sensitive", "当前原件已隔离，无法提供给助手", 403)
     article = article_content(db, library, doc, data.revision, for_retrieval=machine)
+    if data.with_blocks and not machine and not data.revision and article["format"] == "html":
+        from .document_blocks import parse_current
+        try:
+            parsed, _ = parse_current(db, doc, article)
+        except Problem as error:
+            if error.code != "block_limit":
+                raise
+        else:
+            article["body"] = parsed.render()
     if machine:
         # The assistant can verify a new original before the background parser sees it.
         # Screen the actual immutable version returned, including metadata and image alt text.

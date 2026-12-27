@@ -18,12 +18,14 @@ MAX_TOOLS = 100
 # read path including the tools needed to resolve IDs before reading details.
 _READS = {
     "knowledge": (
-        r"知识库|知识空间|文档|资料|文章|笔记|文件|原文|检索|回收站|\b(?:knowledge|documents?|articles?|notes?|files?|libraries|library)\b",
+        r"段落|模板|反链|paragraph|backlink|template|知识库|知识空间|文档|资料|文章|笔记|文件|原文|检索|回收站|\b(?:knowledge|documents?|articles?|notes?|files?|libraries|library)\b",
         {
             "kb_search",
             "kb_list_libraries",
             "kb_list_documents",
             "kb_read_article",
+            "kb_read_blocks",
+            "kb_document_links",
             "kb_read_document",
             "kb_read_chunk",
         },
@@ -52,7 +54,7 @@ _READS = {
     ),
 }
 _FULL = re.compile(
-    r"创建|新建|新增|添加|建一个|加一个|写一篇|生成|保存|修改|编辑|更新|移入|删除|恢复|清空|撤销|"
+    r"润色|改写|重写|polish|rewrite|创建|新建|新增|添加|建一个|加一个|写一篇|生成|保存|修改|编辑|更新|移入|删除|恢复|清空|撤销|"
     r"(?<!未)(?<!已)完成|标记|设置|调整|"
     r"记账|记一笔|入账|转账|工资|薪资|社保|公积金|回收站|草稿|提案|"
     r"\b(?:create|add|save|edit|update|delete|restore|complete|mark|schedule|draft|propose|salary|transfer)\b"

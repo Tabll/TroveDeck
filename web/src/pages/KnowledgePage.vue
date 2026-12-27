@@ -4,6 +4,10 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, BookOpen, ChevronRight, FilePenLine, FileText, FolderOpen, LayoutTemplate, Menu, NotebookPen, Users, PanelLeftOpen, Plus, RefreshCw, Search, SearchCheck, SearchX, Settings2, Star, Trash2, Upload, X } from '@lucide/vue'
 import DocumentTree from '../components/DocumentTree.vue'
+import DocumentParagraphs from '../components/DocumentParagraphs.vue'
+import SpaceTemplates from '../components/SpaceTemplates.vue'
+import type { DraftTarget } from '../documentBlocks'
+import '../documentBlocks.css'
 import DocumentReader from '../components/DocumentReader.vue'
 import DocumentSearchPanel from '../components/DocumentSearchPanel.vue'
 import { checkDocumentPage, checkedEvidence, originalUnavailable, searchOptions, searchRoute, type EvidencePage } from '../documentSearch'
@@ -38,6 +42,20 @@ const fileInput=ref<HTMLInputElement|null>(null),replacementInput=ref<HTMLInputE
 const {choices,ids:choiceIds,clear:clearChoices,toggle:toggleChoice,selectPage,reconcile}=useDocumentSelection()
 const selectable=computed(()=>documents.value.filter(canSelectDocument)), trashView=computed(()=>view.value==='trash')
 const space=computed(()=>libraries.value.find(item=>item.id===library.value)),spaceTitle=computed(()=>space.value?.name||tr('全部空间'))
+const templatesFor=ref<DocumentItem>(), templatesOpen=ref(false)
+const paragraphsFor=ref<DocumentItem>(), paragraphsOpen=ref(false)
+function templates(doc?:DocumentItem){mobileNav.value=false;templatesFor.value=doc;templatesOpen.value=true}
+function paragraphs(doc?:DocumentItem){mobileNav.value=false;paragraphsFor.value=doc;paragraphsOpen.value=true}
+async function newDraft(target:DraftTarget){
+  templatesOpen.value=false;paragraphsOpen.value=false
+  await composer.value?.preserve()
+  recoverDraft(target)
+}
+function locateBlock(block:string){
+  const id=paragraphsFor.value?.id
+  paragraphsOpen.value=false
+  if(id)void router.push({path:'/knowledge',query:{id,block}})
+}
 const hasReader=computed(()=>!!route.query.id&&!composing.value)
 const viewTitle=computed(()=>({overview:spaceTitle.value,all:tr('全部文档'),favorites:tr('我的收藏'),trash:tr('回收站'),search:tr('全文搜索')})[view.value])
 const navItems = computed(() => [{id:'overview',name:tr('空间概览'),icon:FolderOpen},{id:'all',name:tr('全部文档'),icon:BookOpen},{id:'favorites',name:tr('我的收藏'),icon:Star},{id:'trash',name:tr('回收站'),icon:Trash2}] as const)
@@ -99,7 +117,7 @@ async function readDocument(id:string,revision?:string,quiet=false){
     const data=await query(inTrash?'kb_read_trashed_document':'kb_read_document',{document_id:id,revision:revision||null})
     checkDocumentPage(data,id,revision)
     const [rich,nav]=await Promise.all([
-      !inTrash&&/\.(html?|md|txt)$/i.test(data.source_path)?query('kb_read_article',{document_id:id,revision:revision||null}).catch(e=>{
+      !inTrash&&/\.(html?|md|txt)$/i.test(data.source_path)?query('kb_read_article',{document_id:id,revision:revision||null,with_blocks:!revision}).catch(e=>{
         if(!pinned||!originalUnavailable(e))throw e
         data.article_notice=tr('原件暂不可读，以下是同一修订的解析文字。')
         return null
@@ -166,6 +184,8 @@ async function action(name:string,doc:DocumentItem){
     await router.push({path:'/knowledge',query:{space:doc.library_id,view:'search',ancestor:doc.id}})
     return
   }
+  if(name==='paragraphs')return paragraphs(doc)
+  if(name==='template')return templates(doc)
   if(name==='edit')return compose(doc)
   if(name==='child')return compose(undefined,'blank',doc.id)
   if(name==='settings'){settingsDocument.value=doc;return}
@@ -187,7 +207,7 @@ async function replaceOriginal(event:Event){const file=(event.target as HTMLInpu
 function editSpace(mode:'new'|'edit'){spaceDialog.value=mode;spaceName.value=mode==='edit'?space.value?.name||'':'';spaceDescription.value=mode==='edit'?space.value?.description||'':''}
 async function saveSpace(){busy.value=true;await attempt(async()=>{const data=await command(spaceDialog.value==='edit'?'kb_update_library':'kb_create_library',{name:spaceName.value,description:spaceDescription.value,...(spaceDialog.value==='edit'?{library_id:library.value,expected_version:space.value.version}:{})});library.value=data.id;spaceDialog.value=null;view.value='overview';await navigate();await load();treeRevision.value++});busy.value=false}
 watch(()=>route.fullPath,()=>{if(initialized)void applyRoute()})
-onMounted(async()=>{initialized=true;await applyRoute();timer=window.setInterval(()=>{if(document.hidden||busy.value||composing.value||settingsDocument.value||deletion.value||policy.value||spaceDialog.value||uploads.value.length||readState.pending)return;if(hasReader.value&&selected.value&&['queued','processing'].includes(selected.value.status))void readDocument(selected.value.id,route.query.revision?String(route.query.revision):undefined,true);else if(!hasReader.value&&view.value!=='search')void load(true)},15000)})
+onMounted(async()=>{initialized=true;await applyRoute();timer=window.setInterval(()=>{if(document.hidden||templatesOpen.value||paragraphsOpen.value||busy.value||composing.value||settingsDocument.value||deletion.value||policy.value||spaceDialog.value||uploads.value.length||readState.pending)return;if(hasReader.value&&selected.value&&['queued','processing'].includes(selected.value.status))void readDocument(selected.value.id,route.query.revision?String(route.query.revision):undefined,true);else if(!hasReader.value&&view.value!=='search')void load(true)},15000)})
 onUnmounted(()=>{clearInterval(timer);routeGeneration++})
 defineProps<{showSidebar?: boolean}>()
 defineEmits<{sidebar: []}>()
@@ -195,18 +215,20 @@ defineEmits<{sidebar: []}>()
 
 <template>
   <section class="document-workspace">
+    <SpaceTemplates v-if="templatesOpen" :library-id="templatesFor?.library_id||library" :doc="templatesFor" @close="templatesOpen=false" @draft="newDraft" @open="templatesOpen=false;open($event)"/>
+    <DocumentParagraphs v-if="paragraphsOpen" :doc="paragraphsFor" :focus="paragraphsFor?String(route.query.block||''):''" :inbox="!paragraphsFor" @close="paragraphsOpen=false" @draft="newDraft" @locate="locateBlock"/>
     <header class="document-workspace-bar"><div class="document-workspace-name"><UiButton v-if="showSidebar" class="icon-button document-rail-button" :aria-label="tr('展开工作台侧栏')" @click="$emit('sidebar')"><PanelLeftOpen :size="18"/></UiButton><UiButton class="icon-button document-mobile-nav" :aria-label="tr('切换空间导航')" :aria-expanded="mobileNav" @click="mobileNav=!mobileNav"><Menu :size="19"/></UiButton><BookOpen :size="19"/><strong>{{ tr('文档') }}</strong><ChevronRight :size="14"/><span>{{spaceTitle}}</span></div><div class="inline-actions"><UiButton class="icon-button" :aria-label="tr('全文搜索')" @click="changeView('search')"><Search :size="18"/></UiButton><UiButton class="document-upload" :aria-label="tr('上传')" :disabled="busy||!space" @click="fileInput?.click()"><Upload :size="15"/><span>{{ tr('上传') }}</span></UiButton><UiButton class="primary" :aria-label="tr('新建文档')" :disabled="busy||!space" @click="compose()"><Plus :size="17"/><span>{{ tr('新建文档') }}</span></UiButton></div></header>
     <div class="document-workspace-body">
       <button v-if="mobileNav" class="document-nav-scrim" data-dialog-close :aria-label="tr('关闭空间导航')" @click="mobileNav=false"/>
       <aside @keydown.esc.stop="mobileNav=false" class="document-space-nav" :class="{'is-open':mobileNav}">
         <div class="document-space-picker"><UiSelect v-model="library" :aria-label="tr('文档空间')" :disabled="busy" :options="[{value:'*',label:tr('全部空间')},...libraries.map(item=>({value:item.id,label:item.name}))]" @change="changeSpace"/><UiButton class="icon-button" :aria-label="tr('新建空间')" @click="editSpace('new')"><Plus :size="16"/></UiButton></div>
-        <nav class="document-space-views" :aria-label="tr('文档视图')"><UiButton v-for="item in navItems" :key="item.id" :class="{'is-active':view===item.id&&!hasReader&&!composing}" :aria-current="view===item.id&&!hasReader&&!composing?'page':undefined" @click="changeView(item.id)"><component :is="item.icon" :size="17"/><span>{{item.name}}</span><small v-if="item.id==='favorites'&&summary?.favorites">{{summary.favorites}}</small></UiButton><UiButton @click="showDrafts"><FilePenLine :size="17"/><span>{{ tr('草稿箱') }}</span></UiButton></nav>
+        <nav class="document-space-views" :aria-label="tr('文档视图')"><UiButton v-for="item in navItems" :key="item.id" :class="{'is-active':view===item.id&&!hasReader&&!composing}" :aria-current="view===item.id&&!hasReader&&!composing?'page':undefined" @click="changeView(item.id)"><component :is="item.icon" :size="17"/><span>{{item.name}}</span><small v-if="item.id==='favorites'&&summary?.favorites">{{summary.favorites}}</small></UiButton><UiButton v-if="space" @click="templates()"><LayoutTemplate :size="17"/><span>{{tr('空间模板')}}</span></UiButton><UiButton @click="paragraphs()"><NotebookPen :size="17"/><span>{{tr('修改建议')}}</span></UiButton><UiButton @click="showDrafts"><FilePenLine :size="17"/><span>{{ tr('草稿箱') }}</span></UiButton></nav>
         <DocumentTree :library="library" :selected="selected?.id" :revision="treeRevision" :ancestors="ancestors" @open="open" @create="compose(undefined,'blank',$event?.id||null)"/>
         <div v-if="space" class="document-space-footer"><UiButton class="text-button" @click="editSpace('edit')"><Settings2 :size="16"/>{{ tr('空间设置') }}</UiButton></div>
       </aside>
       <div ref="canvas" :inert="mobileNav" class="document-canvas" :class="{'is-editing':composing}">
         <ArticleComposer ref="composer" v-if="composerMounted" :draft-id="draftId" :local-key="localKey" :open="composing" embedded :libraries="libraries" :initial-library="library" :document-id="editing" :initial-parent="composeParent" :initial-template="template" @close="composing=false" @saved="saved"/>
-        <UiLoadState v-if="hasReader" :state="contentState" :loading-text="tr('正在打开文档…')" @retry="readDocument(String(route.query.id),route.query.revision?String(route.query.revision):undefined)"><DocumentReader v-if="selected" :document="selected" :evidence="evidence" :article="article" :chunks="chunks" :cursor="cursor" :ancestors="ancestors" :children="children" :children-total="childrenTotal" :library-name="view==='search'?tr('返回搜索结果'):spaceTitle"  :busy="busy" :related-version="relatedVersion" @open="open" @home="home" @action="action" @more="more" @label="selectLabel"/></UiLoadState>
+        <UiLoadState v-if="hasReader" :state="contentState" :loading-text="tr('正在打开文档…')" @retry="readDocument(String(route.query.id),route.query.revision?String(route.query.revision):undefined)"><DocumentReader v-if="selected" :document="selected" :focus="String(route.query.block||'')" :evidence="evidence" :article="article" :chunks="chunks" :cursor="cursor" :ancestors="ancestors" :children="children" :children-total="childrenTotal" :library-name="view==='search'?tr('返回搜索结果'):spaceTitle"  :busy="busy" :related-version="relatedVersion" @open="open" @home="home" @action="action" @more="more" @label="selectLabel"/></UiLoadState>
         <div v-else-if="!composing" class="document-space-content">
           <div class="document-space-heading"><div><p class="document-eyebrow">{{view==='overview'?tr('你的知识空间'):tr('空间文档')}}</p><h1>{{viewTitle}}</h1><p v-if="view==='overview' && space?.description">{{ space.description }}</p><p v-else-if="view==='trash'">{{ tr('文档可随时恢复。彻底删除前需要再次确认。') }}</p><p v-else-if="view==='search'">{{ tr('综合搜索会查找相关段落。按原词找不调用模型，仅标题也能查找仅阅读文档。') }}</p></div><UiButton class="icon-button" :aria-label="tr('刷新文档')" :disabled="busy||readState.pending" @click="refresh"><RefreshCw :size="17"/></UiButton></div>
           <template v-if="view==='overview'"><div class="document-template-grid"><UiButton v-for="item in documentTemplates" :key="item.id" :disabled="!space" @click="compose(undefined,item.id)"><span class="document-template-icon"><Plus v-if="item.id==='blank'" :size="20"/><Users v-else-if="item.id==='meeting'" :size="20"/><NotebookPen v-else-if="item.id==='note'" :size="20"/><LayoutTemplate v-else :size="20"/></span><strong>{{item.name}}</strong><small>{{item.description}}</small><ArrowUpRight :size="15"/></UiButton></div><div v-if="summary" class="document-space-stats"><span><b>{{summary.total}}</b> {{ tr('份文档') }}</span><span><b>{{summary.favorites}}</b> {{ tr('份收藏') }}</span><span><b>{{summary.searchable}}</b> {{ tr('份参与检索') }}</span></div></template>

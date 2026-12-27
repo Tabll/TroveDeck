@@ -126,7 +126,10 @@ struct AssistantActivity {
         default:
             if let label = step["preview"]["label"].string.nonempty { return toolLabel(label, name: step["name"].string) }
             let name = step["name"].string
-            return ["kb_search": tr("搜索知识库"), "kb_read_article": tr("阅读文章"), "kb_read_document": tr("阅读资料"),
+            return ["kb_read_blocks": tr("文档段落"), "kb_document_links": tr("双向链接"),
+                    "kb_list_templates": tr("空间模板"), "kb_preview_template": tr("预览文字"),
+                    "assistant_propose_paragraphs": tr("逐段修改"),
+                    "kb_search": tr("搜索知识库"), "kb_read_article": tr("阅读文章"), "kb_read_document": tr("阅读资料"),
                     "todo_list_items": tr("查看待办"), "calendar_events": tr("查看日程"), "finance_list_books": tr("查看账本"),
                     "finance_list_transactions": tr("查看交易"), "finance_statistics": tr("查询账本统计"),
                     "web_search": tr("搜索网页"), "web_fetch": tr("读取网页")][name] ?? name.nonempty ?? tr("工具调用")

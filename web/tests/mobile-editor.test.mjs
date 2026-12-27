@@ -58,3 +58,52 @@ test('reading tables scroll independently and rendered content cannot introduce 
   assert.equal(document.querySelector('.table-scroll').getAttribute('aria-label'), 'Table, scroll horizontally')
   assert.equal(document.querySelector('.table-scroll td').textContent, '登录 {0}')
 })
+
+test('native editor preserves published block IDs and inserts only typed internal links', () => {
+  const block=crypto.randomUUID(), href='/app/knowledge?id='+crypto.randomUUID()+'&block='+block+'&embed=1'
+  window.kc.configure({mode:'edit',documentKey:'blocks',body:'<p data-kc-block="'+block+'">正文</p>',dark:false})
+  window.kc.insertLink({href,label:'试验 "<script>"'})
+  const node=document.querySelector('.tiptap p')
+  assert.equal(node.getAttribute('data-kc-block'),block)
+  assert.equal(node.querySelector('a').getAttribute('href'),href)
+  assert.equal(node.querySelector('a').textContent,'试验 "<script>"')
+  assert.equal(node.querySelector('script'),null)
+  const snapshot=window.kc.snapshot()
+  window.kc.insertLink({href:'https://example.org/',label:'外部'})
+  window.kc.insertLink({href:'javascript:alert(1)',label:'不可信'})
+  assert.equal(window.kc.snapshot(),snapshot)
+  assert.ok(JSON.parse(snapshot).html.includes('data-kc-block="'+block+'"'))
+  window.kc.configure({mode:'html',documentKey:'linkreader',body:JSON.parse(snapshot).html,dark:false})
+  document.querySelector('#content a').click()
+  assert.deepEqual(messages.at(-1),{type:'link',href,source:''})
+})
+
+test('splitting a native paragraph and pasting a copy preserve only published identities', async () => {
+  // jsdom has no layout engine. ProseMirror requests the caret rect after Enter.
+  dom.window.Range.prototype.getClientRects = () => []
+  dom.window.Range.prototype.getBoundingClientRect = () => new dom.window.DOMRect()
+  const paragraph = crypto.randomUUID(), table = crypto.randomUUID(), cell = crypto.randomUUID()
+  const body = '<p data-kc-block="' + paragraph + '">开头结尾</p>'
+    + '<table data-kc-block="' + table + '"><tbody><tr><td><p data-kc-block="' + cell + '">原表</p></td></tr></tbody></table>'
+  window.kc.configure({mode:'edit', documentKey:'split-and-paste', body, dark:false})
+  const view = document.querySelector('.tiptap')
+  view.focus()
+  document.getSelection().collapse(view.querySelector('p').firstChild, 2)
+  document.dispatchEvent(new Event('selectionchange'))
+  await new Promise(resolve => setTimeout(resolve, 30))
+  view.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', keyCode:13, bubbles:true, cancelable:true}))
+  const parts = view.querySelectorAll(':scope > p')
+  assert.equal(parts[0].textContent, '开头')
+  assert.equal(parts[0].getAttribute('data-kc-block'), paragraph)
+  assert.equal(parts[1].textContent, '结尾')
+  assert.equal(parts[1].hasAttribute('data-kc-block'), false)
+  const copy = '<p data-kc-block="' + paragraph + '">副本</p>'
+  const event = new Event('paste', {bubbles:true, cancelable:true})
+  Object.defineProperty(event, 'clipboardData', {value:{getData:kind => kind === 'text/html' ? copy : '副本'}})
+  view.dispatchEvent(event)
+  const html = JSON.parse(window.kc.snapshot()).html
+  assert.ok(html.includes('副本'))
+  const rendered = new DOMParser().parseFromString(html, 'text/html')
+  assert.deepEqual([...rendered.querySelectorAll('[data-kc-block]')].map(node=>node.getAttribute('data-kc-block')), [paragraph, table, cell])
+  assert.equal(rendered.querySelector('td p').textContent, '原表')
+})

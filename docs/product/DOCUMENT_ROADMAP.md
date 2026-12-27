@@ -19,7 +19,13 @@
 
 当前代码先完成服务端范围筛选、原词与向量检索、标题独立导航、结构化切分、版本状态、固定片段和相邻原文。Web、iOS、Android、内置助手和标准 MCP 共用授权与证据规则。见[技术方案](../architecture/DOCUMENT_RETRIEVAL.md)、[操作说明](USER_GUIDE.md#查文档与核对原文)与[验证报告](../development/DOCUMENT_RETRIEVAL_QA.md)。
 
-已建立索引的实例保留现有切分，选择同一模型重建后才会使用新结构。组合检索结果交给助手、跟随编辑的稳定块链接和多人评审属于后续工作。下表及最后的售后场景保留调研时的起点和目标，现状以 [CONTEXT](../development/CONTEXT.md) 为准。
+已建立索引的实例保留现有切分，选择同一模型重建后才会使用新结构。
+
+## 第二阶段落点
+
+当前可以在已发布的文章里定位和复制内容块，跨页查看反链、插入同步引用，使用版本化模板和变量创建私人草稿，按初始属性查询发布页面。Web、iOS、Android 支持选段问答，逐项采纳内置助手和获准 MCP 客户端的文字修改。在人工发布前，既有原文与其他草稿保持独立。规则和实现见[技术方案](../architecture/DOCUMENT_BLOCKS.md)、[使用指南](USER_GUIDE.md#引用和复用已发布内容)和[验证记录](../development/DOCUMENT_BLOCKS_QA.md)。
+
+下表及最后的售后场景保留调研时的起点和目标。下列目标中涉及的团队权限、讨论和审批仍属后续阶段。现状见 [CONTEXT](../development/CONTEXT.md)，未完成项见 [TODO](../../TODO.md)。
 
 ## 能力对照
 

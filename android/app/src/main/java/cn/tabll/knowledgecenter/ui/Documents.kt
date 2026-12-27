@@ -20,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -33,6 +35,8 @@ import kotlinx.serialization.json.JsonPrimitive
 @Composable
 fun DocumentsScreen(w: Workspace) {
     val d = w.documents
+    var tool by remember(w.accountScope) { mutableStateOf<PageTool?>(null) }
+    tool?.let { DocumentToolDialog(w, it) { tool = null } }
     val listState = rememberLazyListState()
     var titleOffset by remember(w.accountScope, d.search) { mutableIntStateOf(0) }
     val results = rememberDocumentResults(w, titleOffset)
@@ -82,14 +86,17 @@ fun DocumentsScreen(w: Workspace) {
     if (d.article != null) {
         val value = d.article!!
         val evidence = d.evidence
+        val reader = rememberLazyListState()
+        LaunchedEffect(value.id, d.anchor) { reader.scrollToItem(0) }
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = reader,
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { d.closeArticle() }) {
+                    TextButton(onClick = { d.back() }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
                         Text(tr("文档"))
                     }
@@ -136,9 +143,19 @@ fun DocumentsScreen(w: Workspace) {
                     value.str("format") in listOf("html", "markdown", "text")
             )
                 item {
-                    OutlinedButton(onClick = { d.edit(value) }) {
-                        Icon(Icons.Outlined.EditNote, null)
-                        Text(tr("编辑文章"))
+                    d.anchor?.let { PageExcerpt(w, value, it) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { d.edit(value) }, modifier = Modifier.weight(1f)) {
+                            Text(tr("编辑文章"))
+                        }
+                        Button(
+                            onClick = { tool = PageTool.Blocks(value, d.anchor) },
+                            modifier = Modifier.weight(1f).testTag("article.blocks"),
+                        ) { Text(if (value.bool("search_enabled")) tr("段落与 AI") else tr("段落链接")) }
+                    }
+                    TextButton(onClick = { tool = PageTool.Templates(value.str("library_id"), value) }) {
+                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+                        Text(tr("保存为模板"))
                     }
                 }
             item {
@@ -152,12 +169,15 @@ fun DocumentsScreen(w: Workspace) {
                         value.str("body"),
                         value.str("format").ifBlank { "text" },
                         onLink = { href, _ ->
-                            if (href.startsWith("https://") || href.startsWith("http://"))
+                            val reference = PageReference.parse(href)
+                            if (reference != null) d.follow(reference)
+                            else if (href.startsWith("https://") || href.startsWith("http://"))
                                 openBrowser(context, href)
                         },
                     )
                 }
             }
+            if (evidence == null) item { PageRelations(w, value.id) }
             if (
                 value["preview_cursor"] != null &&
                     value["preview_cursor"] != kotlinx.serialization.json.JsonNull
@@ -215,6 +235,18 @@ fun DocumentsScreen(w: Workspace) {
                         }
                     ) {
                         Icon(Icons.Outlined.UploadFile, tr("上传资料"))
+                    }
+                }
+            }
+            if (!d.trash) item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = { tool = PageTool.Templates(d.library) }) {
+                        Icon(Icons.Outlined.Dashboard, null, Modifier.size(18.dp))
+                        Text(tr("空间模板"))
+                    }
+                    TextButton(onClick = { tool = PageTool.Inbox() }) {
+                        Icon(Icons.Outlined.RateReview, null, Modifier.size(18.dp))
+                        Text(tr("修改建议"))
                     }
                 }
             }
@@ -436,6 +468,25 @@ fun DocumentEditor(w: Workspace) {
     var pendingImages by remember { mutableIntStateOf(0) }
     var image by remember { mutableStateOf<String?>(null) }
     var ticket by remember { mutableStateOf("") }
+    var links by remember(d.editorKey) { mutableStateOf(false) }
+    var insertion by remember(d.editorKey) { mutableStateOf<PageLinkInsertion?>(null) }
+    var plain by remember(d.editorKey) {
+        val body = if (value.str("format") == "html") "" else value.str("body")
+        mutableStateOf(TextFieldValue(body, TextRange(body.length)))
+    }
+    if (links) {
+        PageLinkPicker(w, value.str("library_id"), { links = false }) { choice ->
+            if (value.str("format") == "html") insertion = choice
+            else {
+                val (body, caret) = choice.insert(
+                    plain.text, value.str("format"), plain.selection.min, plain.selection.max,
+                )
+                plain = TextFieldValue(body, TextRange(caret))
+                d.change("body" to body)
+            }
+            links = false
+        }
+    }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null && ticket == d.editorKey)
@@ -456,6 +507,9 @@ fun DocumentEditor(w: Workspace) {
                 }
             },
             actions = {
+                IconButton(onClick = { links = true }, enabled = !d.saving, modifier = Modifier.testTag("article.link")) {
+                    Icon(Icons.Outlined.Link, tr("插入站内链接"))
+                }
                 TextButton(
                     onClick = { confirm = true },
                     enabled =
@@ -510,6 +564,7 @@ fun DocumentEditor(w: Workspace) {
                     Modifier.weight(1f).padding(horizontal = 20.dp),
                     disabled = d.saving,
                     imageData = image,
+                    insertion = insertion,
                     onChanged = { html, count ->
                         pendingImages = count
                         if (html != d.editor?.str("body")) d.change("body" to html)
@@ -527,8 +582,11 @@ fun DocumentEditor(w: Workspace) {
             }
         else
             OutlinedTextField(
-                value.str("body"),
-                { d.change("body" to it) },
+                plain,
+                {
+                    if (it.text != plain.text) d.change("body" to it.text)
+                    plain = it
+                },
                 label = {
                     Text(if (value.str("format") == "markdown") tr("Markdown 正文") else tr("正文"))
                 },

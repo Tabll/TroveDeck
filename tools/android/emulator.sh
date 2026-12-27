@@ -4,6 +4,12 @@ cd "$(dirname "$0")/../.."
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 export ANDROID_AVD_HOME="$PWD/.local/android/avd"
 export ANDROID_USER_HOME="$PWD/.local/android/user"
+set --
+if [[ "${KC_BLOCKS_QA:-}" == 1 ]]; then
+  export ANDROID_AVD_HOME="$PWD/.local/workspace-p2-qa/device/avd"
+  export ANDROID_USER_HOME="$PWD/.local/workspace-p2-qa/device/user"
+  set -- -no-window
+fi
 name=KnowledgeCenter_API_36_1
 avd="$ANDROID_AVD_HOME/$name.avd"
 image=system-images/android-36.1/google_apis_playstore/arm64-v8a
@@ -44,4 +50,4 @@ path=$avd
 target=android-36.1
 EOF
 # Automated checks use virtual/silent audio and do not capture the Mac microphone.
-exec "$ANDROID_SDK_ROOT/emulator/emulator" -avd "$name" -port 5580 -no-boot-anim -no-snapshot -no-audio
+exec "$ANDROID_SDK_ROOT/emulator/emulator" -avd "$name" -port 5580 -no-boot-anim -no-snapshot -no-audio "$@"

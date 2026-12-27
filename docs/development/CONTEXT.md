@@ -4,13 +4,14 @@
 
 > Web、原生客户端、邮件、导出文件和 MCP 服务展示名称统一为 TroveDeck。内部 Python / npm 包名、CLI、Compose 项目与镜像名、移动端工程和应用 ID、已有对象前缀和密钥标识保持兼容。旧 MCP 客户端的本地别名可继续使用。
 
-## 当前功能基线（Schema `0028`）
+## 当前功能基线（Schema `0029`）
 
 - **[界面语言](../product/USER_GUIDE.md#切换界面语言)** 支持简体中文和 English，默认简体中文。Web、iOS 和 Android 各自本地保存，登录前即可选择。语言独立于账户主题、助手偏好和业务数据，沿用既有 API、时区和存储格式。
 - **网页工作台**支持折叠导航、全局搜索、总览和按需载入的业务页面。智能助手提供对话、分栏、专注三种布局和可选思考动效，工具状态、审批、来源与成果回执沿用既有 API。[总览的五个分类](../product/WEB_APP.md#工作台总览)、个人设置的九个分类、[管理后台的七个分区](../product/WEB_APP.md#管理后台分区)和[会员与用量的六个分类](../product/WEB_APP.md#会员与用量分区)共用导航，桌面左侧导航切换右侧内容，手机使用吸顶分类菜单。各分类按需读取，可通过链接直接打开。通用设置包含语言、助手动效与时区。语言由当前浏览器共用，布局和动效按账户分别保存在当前浏览器。参见[网页规格](../product/WEB_APP.md)与[组件约定](UI_SYSTEM.md)。
 - **原生工作台**在 [iOS](../architecture/IOS.md) 与 [Android](../architecture/ANDROID.md) 共用“我的一天”、助手三种布局与三种动效。手机用详情面板，宽屏可并排查看来源与工具过程。审批与待核对操作始终独立显示。主题按账号同步，布局与动效按服务器和账号保存在当前设备，聊天草稿只保存在内存。参见[手机使用说明](../product/USER_GUIDE.md#ios-和-android-工作台)。
 - **文档知识库与工作区**：空间概览、父子页面树、标签收藏、模板、全文阅读与目录、图文 / Markdown 富文本编辑、私人草稿自动保存与故障缓冲、不可变原件版本对比与确认恢复、回收站批量操作、单篇「参与检索 / 仅阅读」围栏、NAS 扫描与中文 OCR。
-- **[文档检索与证据](../architecture/DOCUMENT_RETRIEVAL.md)** 在 Web、iOS、Android、MCP 与助手共用范围筛选、原词和向量候选、片段定位与原件新旧标记。本人可另按标题翻页浏览。新建索引按章节、段落、代码与表格行切分，已有绑定保持原规则，管理员可[选择同一模型重建](../architecture/EMBEDDING.md#升级已有索引)。Schema 仍为 `0028`。[合成验证](DOCUMENT_RETRIEVAL_QA.md)独立于实例部署及真实资料验收。
+- **[内容块、双向链接与模板](../architecture/DOCUMENT_BLOCKS.md)** HTML、Markdown、TXT 支持可跟随发布的段落链接、入链和出链、同步引用。空间模板保留独立版本、变量和已发布页面汇总。Web、iOS、Android 可选择 1–20 段提问或审阅文字修改，逐项采纳另存私人草稿。MCP 的 `kb:structure` 和 `kb:propose` 需要分别授权，默认范围未扩大。[合成验证](DOCUMENT_BLOCKS_QA.md)覆盖旧数据和恢复，未做生产部署。
+- **[文档检索与证据](../architecture/DOCUMENT_RETRIEVAL.md)** 在 Web、iOS、Android、MCP 与助手共用范围筛选、原词和向量候选、片段定位与原件新旧标记。本人可另按标题翻页浏览。新建索引按章节、段落、代码与表格行切分，已有绑定保持原规则，管理员可[选择同一模型重建](../architecture/EMBEDDING.md#升级已有索引)。[合成验证](DOCUMENT_RETRIEVAL_QA.md)独立于实例部署及真实资料验收。
 - **原件存储与独立加密备份**：支持本地目录、SMB / NAS、阿里云 OSS V4 与 S3 兼容存储，支持受控迁移（暂停 / 继续 / 逐文件校验 / 确认切换）与迁回；完整加密备份（KCB1）可独立配置 NAS 或 OSS / S3 目的地，支持队列化立即备份与历史副本同步。
 - **检索模型与迁移**：默认本地 CPU BGE-M3（`5617a9f61b028005a4858fdac845db406aefb181`，dense + sparse）；管理员可配置 OpenAI 兼容文本或 DashScope / Jina 图文 embedding，测试能力后在独立 collection 重建并确认切换。
 - **复式账本、日历与工资**：精确 `Decimal` / `NUMERIC` 复式分录、收入 / 支出 / 转账 / 退款冲销、CSV / XLSX 导入、独立统计总览（八类图表与期间对比）、月 / 周 / 日程视图、周期自动待办与记账（仅账本内业务）、工资提前预填与本人确认分配。
@@ -26,7 +27,7 @@
 | --- | --- |
 | Python / 包管理 | Python `3.14.8` / `uv 0.13.0` |
 | 前端运行时 | Node `26.11.1` / Vue 3.5.48 / Vite 8.4.4 / TypeScript ~6.0.3 |
-| 数据库与迁移 | PostgreSQL `18.6`（`public` + `vault` 双 schema，Alembic schema `0028`） |
+| 数据库与迁移 | PostgreSQL `18.6`（`public` + `vault` 双 schema，Alembic schema `0029`） |
 | 向量索引与模型 | Qdrant `1.20.4`（[已有实例切换](../operations/DEPLOYMENT.md#qdrant-版本切换)），Torch 2.14.1+cpu / Transformers 5.27.1，本地默认 `BGE-M3`（revision `5617a9f61b028005a4858fdac845db406aefb181`） |
 | 服务拓扑 | 五服务 Compose：`kb-service`、`kb-worker`、`kb-models`、`qdrant`、`postgres` |
 | 移动端构建 | Android Gradle 8.13 / AGP 8.13.2 / Kotlin 2.2.21 / compileSdk 36.1；iOS Swift 6 / iOS 27+ |

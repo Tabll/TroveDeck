@@ -4,6 +4,7 @@ struct TurnInspector: View {
     @Environment(Workspace.self) private var workspace
     let run: JSONValue?
     @State private var selectedSource: JSONValue?
+    @State private var tool: PageTool?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -35,9 +36,15 @@ struct TurnInspector: View {
                     if !run["artifacts"].array.isEmpty {
                         Text(tr("对话成果")).font(.headline)
                         ForEach(run["artifacts"].array) { artifact in
-                            Label(artifact["title"].string.nonempty ?? tr("未命名成果"),
-                                  systemImage: artifact["kind"].string == "document" ? "doc" : "checklist")
-                                .font(.subheadline)
+                            if artifact["kind"].string == "paragraphs" && !workspace.isDemo {
+                                Button(artifact["title"].string.nonempty ?? tr("修改建议"), systemImage: "text.badge.checkmark") {
+                                    tool = .review(artifact.id)
+                                }
+                            } else {
+                                Label(artifact["title"].string.nonempty ?? tr("未命名成果"),
+                                      systemImage: artifact["kind"].string == "document" ? "doc" : "checklist")
+                                    .font(.subheadline)
+                            }
                         }
                         if !workspace.isDemo {
                             Link(tr("在网页审阅成果"), destination: workspace.client.baseURL.appendingPathComponent("app/assistant"))
@@ -60,6 +67,7 @@ struct TurnInspector: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }.background(KC.canvas).id(run?.id)
+            .sheet(item: $tool) { PageToolSheet(tool: $0) }
             .sheet(item: $selectedSource) { source in SourceExcerpt(source: source) }
             .onChange(of: run?.id) { _, _ in selectedSource = nil }
     }

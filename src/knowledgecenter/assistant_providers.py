@@ -32,6 +32,11 @@ freshness=current 仅表明解析内容与这份原件一致。现行规定仍�
 不要声称已经转账：账本工具只记录内部账目，不实际银行划款。"""
 
 
+PARAGRAPH_SYSTEM = """\n局部修改、改写、润色段落时，先调用 kb_read_blocks 获取指定文档的可编辑段落。若仅授权选定段落，按 document_id 读取即可。
+调用 assistant_propose_paragraphs，填入 content_hash 对应的 expected_hash、lifecycle_version 对应的 expected_version、每段 block_id、text_hash 和单行纯文字 replacement，不拼接 HTML。只修改用户要求的段落，不可编辑则说明原因，不要改写整篇。
+"""
+
+
 def turn_stamp(created_at, timezone):
     return f"[{created_at.astimezone(ZoneInfo(timezone)).isoformat(timespec='seconds')} {timezone}]"
 
@@ -185,6 +190,9 @@ def _provider_history(history):
 
 def request_body(connection, history, tools, effort, system=SYSTEM):
     system = connection.get("private_system", system)
+    if system == SYSTEM and any(tool["name"] == "assistant_propose_paragraphs" for tool in tools):
+        # Keep unrelated turns and compaction budgets independent of document tools.
+        system += PARAGRAPH_SYSTEM
     history = _provider_history(history)
     protocol, config = connection["protocol"], connection["config"]
     body = {"model": config["model"], "stream": True}

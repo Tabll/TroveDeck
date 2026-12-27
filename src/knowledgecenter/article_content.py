@@ -119,11 +119,17 @@ def validate_image_url(value: str) -> str:
 
 
 def attribute_filter(tag: str, attribute: str, value: str) -> str | None:
+    if attribute == "data-kc-block":
+        from .document_block_content import UUID_PATTERN
+        return value if re.fullmatch(UUID_PATTERN, value) else None
     if attribute in {"width", "height", "colspan", "rowspan", "start"}:
-        return value if value.isdigit() and 0 < int(value) <= 4096 else None
+        return value if re.fullmatch("[0-9]{1,4}", value) and 0 < int(value) <= 4096 else None
     if attribute == "colwidth":
         return value if re.fullmatch(r"\d{1,4}(,\d{1,4}){0,30}", value) else None
     if attribute == "href":
+        from .document_block_content import internal_link
+        if internal_link(value):
+            return value
         try:
             parsed = urlsplit(value)
             return value if parsed.scheme in {"http", "https", "mailto"} and not parsed.username else None
@@ -134,7 +140,7 @@ def attribute_filter(tag: str, attribute: str, value: str) -> str | None:
     return value
 
 
-def clean_html(value: str, *, strict_images: bool = True) -> str:
+def clean_html(value: str, *, strict_images: bool = True, keep_blocks: bool = False) -> str:
     if len(value.encode()) > ARTICLE_MAX_BYTES:
         raise Problem("article_too_large", "含图片的文章最大 20 MiB，请拆分后保存", 413)
     # Inspect images before the sanitizer removes their unsupported sources.
@@ -162,7 +168,7 @@ def clean_html(value: str, *, strict_images: bool = True) -> str:
         tags=TAGS,
         clean_content_tags={"script", "style", "iframe", "object", "svg", "math", "form"},
         attributes={
-            "*": {"style"},
+            "*": {"style", "data-kc-block"} if keep_blocks else {"style"},
             "a": {"href", "title"},
             "img": {"src", "alt", "title", "width", "height"},
             "td": {"colspan", "rowspan", "colwidth"},

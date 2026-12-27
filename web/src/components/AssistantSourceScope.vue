@@ -14,7 +14,7 @@ function toggle(id:string){const key=scope.value.mode==='libraries'?'library_ids
 function apply(){if(!valid.value)return;model.value={mode:scope.value.mode,library_ids:scope.value.mode==='libraries'?scope.value.library_ids:[],document_ids:scope.value.mode==='documents'?scope.value.document_ids:[]};open.value=false}
 </script>
 <template>
- <button type="button" class="assistant-quiet-button assistant-source-scope" :disabled="disabled" :aria-label="tr('选择本轮资料范围')" @click="show"><BookOpen :size="16"/><span>{{scopeLabel(model)}}</span></button>
+ <button type="button" class="assistant-quiet-button assistant-source-scope" :disabled="disabled||!!model.block_ids?.length" :aria-label="model.block_ids?.length?scopeLabel(model):tr('选择本轮资料范围')" @click="show"><BookOpen :size="16"/><span>{{scopeLabel(model)}}</span></button>
  <Teleport to="body"><div v-if="open" class="modal-backdrop" @click.self="open=false"><UiDialog class="modal assistant-source-dialog" :aria-label="tr('本轮资料范围')"><div class="modal-head"><h2>{{ tr('本轮资料范围') }}</h2><UiButton class="icon-button" data-dialog-close :aria-label="tr('关闭资料范围')" @click="open=false"><X :size="20"/></UiButton></div><div class="modal-body">
   <div class="assistant-scope-tabs"><UiButton v-for="option in [{value:'all',label:tr('全部获准资料')},{value:'libraries',label:tr('指定资料库')},{value:'documents',label:tr('指定文档')}]" :key="option.value" :aria-pressed="scope.mode===option.value" @click="scope.mode=option.value as SourceScope['mode']">{{option.label}}</UiButton></div>
   <p class="footnote">{{ tr('仅阅读文档不会提供给助手。指定范围时只读取所选资料；长期记忆、对话重点、其他业务读取和外部 MCP 暂停使用。切换范围后，范围外的旧上下文不会继续带入。') }}</p>

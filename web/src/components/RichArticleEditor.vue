@@ -7,7 +7,10 @@ import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { TextStyleKit } from '@tiptap/extension-text-style'
 import TextAlign from '@tiptap/extension-text-align'
-import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, Quote, Link, ImagePlus, Table, AlignLeft, AlignCenter, AlignRight, Undo2, Redo2, Eraser, X } from '@lucide/vue'
+import { BlockIdentity, insertPageLink } from '../blockIdentity'
+import type { InternalLink } from '../documentBlocks'
+import DocumentLinkPicker from './DocumentLinkPicker.vue'
+import { Files, Bold, Italic, Underline, Strikethrough, List, ListOrdered, Quote, Link, ImagePlus, Table, AlignLeft, AlignCenter, AlignRight, Undo2, Redo2, Eraser, X } from '@lucide/vue'
 import { api } from '../api'
 import { clipboardArticle, sanitizeArticle, imagePlaceholder, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, publicLink, type PendingImage } from '../richArticle'
 
@@ -15,6 +18,27 @@ const props = defineProps<{ modelValue: string; libraryId: string; sourceUrl: st
 const emit = defineEmits<{ 'update:modelValue': [value: string]; state: [state: { busy: boolean; pending: number }] }>()
 const busy = ref(false), error = ref(''), failures = ref<Record<string,string>>({}), pendingImages = ref<PendingImage[]>([])
 const fileInput = ref<HTMLInputElement>(), replacing = ref(''), linkOpen = ref(false), linkUrl = ref('')
+const picking = ref(false), slash = ref(false)
+function onSlash() {
+  const pos=editor.value?.state.selection.$from
+  return pos?.parent.type.name==='paragraph' && pos.parent.textContent==='/' && pos.parentOffset===1
+}
+function chooseCommand(command:'link'|'heading'|'table'|'code'|'literal'|'cancel') {
+  slash.value=false
+  const instance=editor.value
+  if(!instance || locked.value || !onSlash())return
+  const from=instance.state.selection.from
+  const chain=instance.chain().focus()
+  if(command!=='literal')chain.deleteRange({from:from-1,to:from})
+  if(command==='heading')chain.setHeading({level:2})
+  if(command==='table')chain.insertTable({rows:3,cols:2,withHeaderRow:true})
+  if(command==='code')chain.toggleCodeBlock()
+  if(chain.run()&&command==='link')picking.value=true
+}
+function picked(link:InternalLink){
+  picking.value=false
+  if (editor.value && !insertPageLink(editor.value,link))error.value=tr('请将光标移到正文后重试。')
+}
 let alive = true
 const ArticleImage = Image.extend({
   addAttributes() {
@@ -41,11 +65,28 @@ function editorAttributes() {
 }
 const editor = useEditor({
   content: sanitizeArticle(props.modelValue, true),
-  extensions: [StarterKit.configure({ link: { openOnClick: false, autolink: false, protocols: ['http','https','mailto'] } }),
+  extensions: [BlockIdentity, StarterKit.configure({ link: { openOnClick: false, autolink: false, protocols: ['http','https','mailto'] } }),
     ArticleImage.configure({ allowBase64: true }), TableKit.configure({ table: { resizable: false } }),
     TextStyleKit, TextAlign.configure({ types: ['heading','paragraph'] })],
   editorProps: {
     attributes: editorAttributes(),
+    handleTextInput: (view,from,to,text)=>{
+      if(locked.value || from!==to || editor.value?.isActive('codeBlock'))return false
+      if(text==='[' && from>1 && view.state.doc.textBetween(from-1,from)==='['){
+        view.dispatch(view.state.tr.delete(from-1,from))
+        picking.value=true
+        return true
+      }
+      return false
+    },
+    handleKeyDown: (_view,event)=>{
+      if(event.key==='Escape' && slash.value) {
+        event.stopPropagation()
+        slash.value=false
+        return true
+      }
+      return false
+    },
     handlePaste: (_view, event) => {
       const html = event.clipboardData?.getData('text/html')
       const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith('image/'))
@@ -62,7 +103,12 @@ const editor = useEditor({
     },
   },
   onCreate: sync,
-  onUpdate: sync,
+  onUpdate: () => {
+    // Keep '/' as literal input unless a command actually consumes it.
+    slash.value=onSlash()
+    sync()
+  },
+  onSelectionUpdate:()=>{if(!onSlash())slash.value=false},
 })
 const locked = computed(() => !!props.disabled || busy.value)
 watch(editorAttributes, attributes => {
@@ -171,6 +217,7 @@ const tools = computed(() => [
       <UiButton type="button" class="icon-button" :aria-label="tr('左对齐')" :title="tr('左对齐')" :disabled="locked" @click="editor?.chain().focus().setTextAlign('left').run()"><AlignLeft :size="17"/></UiButton>
       <UiButton type="button" class="icon-button" :aria-label="tr('居中')" :title="tr('居中')" :disabled="locked" @click="editor?.chain().focus().setTextAlign('center').run()"><AlignCenter :size="17"/></UiButton>
       <UiButton type="button" class="icon-button" :aria-label="tr('右对齐')" :title="tr('右对齐')" :disabled="locked" @click="editor?.chain().focus().setTextAlign('right').run()"><AlignRight :size="17"/></UiButton>
+      <UiButton type="button" class="icon-button" :aria-label="tr('插入站内链接')" :title="tr('插入站内链接')" :disabled="locked" @click="picking=true"><Files :size="17"/></UiButton>
       <UiButton type="button" class="icon-button" :aria-label="tr('编辑链接')" :title="tr('编辑链接')" :disabled="locked" @click="startLink"><Link :size="17"/></UiButton>
       <UiButton type="button" class="icon-button" :aria-label="tr('插入图片')" :title="tr('插入图片')" :disabled="locked" @click="chooseImage()"><ImagePlus :size="17"/></UiButton>
       <UiButton type="button" class="icon-button" :aria-label="tr('插入表格')" :title="tr('插入表格')" :disabled="locked" @click="editor?.chain().focus().insertTable({ rows:3, cols:2, withHeaderRow:true }).run()"><Table :size="17"/></UiButton>
@@ -194,6 +241,15 @@ const tools = computed(() => [
       <UiButton type="button" :disabled="locked" @click="editor?.chain().focus().deleteRow().run()">{{ tr('删除行') }}</UiButton>
       <UiButton type="button" :disabled="locked" @click="editor?.chain().focus().deleteColumn().run()">{{ tr('删除列') }}</UiButton>
       <UiButton type="button" :disabled="locked" @click="editor?.chain().focus().deleteTable().run()">{{ tr('删除表格') }}</UiButton>
+    </div>
+    <DocumentLinkPicker v-if="picking" :library-id="libraryId" @close="picking=false" @pick="picked"/>
+    <div v-if="slash" class="rich-table-actions" @keydown.esc.stop="slash=false">
+      <UiButton type="button" @click="chooseCommand('link')">{{tr('站内链接')}}</UiButton>
+      <UiButton type="button" @click="chooseCommand('heading')">{{tr('二级标题')}}</UiButton>
+      <UiButton type="button" @click="chooseCommand('table')">{{tr('表格')}}</UiButton>
+      <UiButton type="button" @click="chooseCommand('code')">{{tr('代码块')}}</UiButton>
+      <UiButton type="button" @click="chooseCommand('literal')">{{tr('输入 /')}}</UiButton>
+      <UiButton type="button" @click="chooseCommand('cancel')">{{tr('取消')}}</UiButton>
     </div>
     <EditorContent :editor="editor"/>
     <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" :multiple="!replacing" class="screen-reader" tabindex="-1" @change="uploaded">

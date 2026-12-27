@@ -1,4 +1,5 @@
 import { tr } from './i18n.ts'
+import { parsePageLink, validBlockId } from './documentBlocks.ts'
 import DOMPurify from 'dompurify'
 
 export const ARTICLE_MAX_BYTES = 20 * 1024 * 1024
@@ -20,7 +21,7 @@ export function publicLink(value: string, base?: string): string {
 export function sanitizeArticle(value: string, pending = false): string {
   const html = DOMPurify.sanitize(value, {
     ALLOWED_TAGS: tags,
-    ALLOWED_ATTR: ['style','href','title','src','alt','width','height','colspan','rowspan','colwidth','start',
+    ALLOWED_ATTR: ['data-kc-block','style','href','title','src','alt','width','height','colspan','rowspan','colwidth','start',
       ...(pending ? ['data-pending-id','data-pending-source'] : [])],
     ALLOW_DATA_ATTR: false,
   })
@@ -36,7 +37,11 @@ export function sanitizeArticle(value: string, pending = false): string {
     }
     node.setAttribute('style', safe.cssText)
   })
+  doc.body.querySelectorAll('[data-kc-block]').forEach(node=>{
+    if (!validBlockId(node.getAttribute('data-kc-block'))) node.removeAttribute('data-kc-block')
+  })
   doc.body.querySelectorAll('a').forEach(link => {
+    if(parsePageLink(link.getAttribute('href')||'')){link.removeAttribute('target');return}
     if (!publicLink(link.getAttribute('href') || '') && !/^mailto:[^\s<>]+$/i.test(link.getAttribute('href') || '')) link.removeAttribute('href')
     link.setAttribute('rel', 'noopener noreferrer')
     link.setAttribute('target', '_blank')
@@ -70,7 +75,7 @@ export function clipboardArticle(value: string, sourceUrl: string): { html: stri
   })
   doc.body.querySelectorAll('a').forEach(a => {
     const href = a.getAttribute('href') || ''
-    if (!href.startsWith('mailto:')) a.setAttribute('href', publicLink(href, sourceUrl))
+    if (!parsePageLink(href) && !href.startsWith('mailto:')) a.setAttribute('href', publicLink(href, sourceUrl))
   })
   doc.body.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6').forEach(node => {
     if (node.style.textAlign) return

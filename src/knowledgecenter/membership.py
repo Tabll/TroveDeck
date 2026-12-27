@@ -156,7 +156,7 @@ def token_totals(db, user_id, ent):
 
 
 def storage_totals(db, user_id):
-    from .models import ArticleDraft, AssistantArtifact
+    from .models import ArticleDraft, AssistantArtifact, PageTemplate
 
     size, unknown = db.execute(select(func.coalesce(func.sum(DocumentContentUsage.byte_size), 0),
         func.count().filter(DocumentContentUsage.byte_size.is_(None))).join(Document).join(Library).where(Library.owner_id == user_id)).one()
@@ -164,7 +164,8 @@ def storage_totals(db, user_id):
     unknown += db.scalar(select(func.count()).select_from(Revision).join(Document).join(Library).where(Library.owner_id == user_id, Revision.content_hash.is_(None)))
     draft_size = db.scalar(select(func.coalesce(func.sum(ArticleDraft.byte_size), 0)).where(ArticleDraft.owner_id == user_id, ArticleDraft.state == "active"))
     artifact_size = db.scalar(select(func.coalesce(func.sum(AssistantArtifact.byte_size), 0)).where(AssistantArtifact.owner_id == user_id))
-    return {"bytes": int(size) + int(draft_size) + int(artifact_size), "draft_bytes": int(draft_size), "artifact_bytes": int(artifact_size), "unknown_versions": unknown,
+    template_size = db.scalar(select(func.coalesce(func.sum(PageTemplate.byte_size), 0)).join(Library).where(Library.owner_id == user_id))
+    return {"bytes": int(size) + int(draft_size) + int(artifact_size) + int(template_size), "template_bytes": int(template_size), "draft_bytes": int(draft_size), "artifact_bytes": int(artifact_size), "unknown_versions": unknown,
         "documents": db.scalar(select(func.count()).select_from(Document).join(Library).where(Library.owner_id == user_id)),
         "libraries": db.scalar(select(func.count()).select_from(Library).where(Library.owner_id == user_id))}
 

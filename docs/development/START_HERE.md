@@ -64,6 +64,12 @@ python3 -m unittest discover -s tools/ci/tests -v
 
 范围、排序、切分和授权先跑 `tests/test_retrieval.py` 与 `tests/test_document_structure.py`，必须沿用上节三项隔离变量。离线语料检查、真实模型对照、四端共用合成预览与独立旧索引迁移见[检索验收工具](../../tools/qa/retrieval/README.md)。预览固定使用单独的 PG 库，不能交给 pytest。
 
+## 内容块与段落提案回归
+
+保持[回归库隔离](#回归数据库隔离)的三项变量。`uv run --frozen --all-extras pytest -q tests/test_document_blocks.py tests/test_document_paragraphs.py tests/test_restore_drill.py` 覆盖相邻迁移、块身份、NAS 重复修订、模板、MCP SDK、提案与恢复。迁移测试要求独占回归库，不要与另一组 pytest 并行。
+
+[文档复用联调](../../tools/qa/blocks/README.md)使用本机独立 PG 预览库和合成模型。Web、iOS、Android 及 MCP 在同一套新建示例上操作。与 Android 常规预览、第一阶段检索预览共用 18066，不能同时运行或交叉使用数据目录。
+
 ## 已有预览和持久开发
 
 当前 `http://127.0.0.1:18042/app/` 使用合成账户 `owner`，口令 `synthetic-login-password`，仅适用于本机合成预览，绝不是正式登录。它已使用 `.local/venv-deps`；升级前备份在 `.local/backups/dependency-preview-before.dump`。无需为了文档或 CI 重新启动/重建它。8000 是其他应用，不要占用或结束。
@@ -109,6 +115,8 @@ iOS 原生语音：`tools/ios/test_contracts.sh`、`tools/ios/native.sh test` �
 
 | 入口 | 职责 |
 | --- | --- |
+| document_block_content.py / document_blocks.py | 逻辑内容块、稳定身份与授权入链、出链 |
+| document_templates.py / document_paragraphs.py | 模板快照和汇总、逐段提案与私人草稿 |
 | app.py / mcp_server.py / actions.py | 网页与标准 MCP 适配、动作 schema 与注册、统一调用 |
 | auth.py / common.py / db.py | 身份、权限、事务、幂等与审计 |
 | knowledge.py / articles.py / article_content.py / article_images.py | 检索、文章版本、清理和图片归档 |

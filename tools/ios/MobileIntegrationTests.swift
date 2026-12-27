@@ -15,6 +15,9 @@ private enum Failure: Error { case failed(String) }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kc-mobile-integration-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ProtectedDrafts(root: root, key: Data(repeating: 73, count: 32))
+        if ProcessInfo.processInfo.environment["KC_BLOCKS_QA"] == "1" {
+            try await verifyDocumentBlocks(workspace, store: store)
+        }
         let title = "iOS 移动体验验收 " + UUID().uuidString.prefix(8)
         let draft = ArticleDraftSession(workspace: workspace, store: store)
         draft.change("title", .string(title)); draft.change("body", "<h2>原生富文本</h2><p><strong>保存与恢复</strong></p>")

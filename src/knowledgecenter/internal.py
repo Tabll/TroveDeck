@@ -114,14 +114,20 @@ def scan(data: Scan, request: Request):
             if file.path not in existing_paths and len(matches) == fresh_counts[file.sha256] == 1:
                 doc = matches[0]
                 doc.source_path, doc.title, doc.missing_scans = file.path, file.path.rsplit("/", 1)[-1], 0
+                # Renaming a trashed file does not change the owner's restore decision.
+                if not doc.trashed_at:
+                    doc.lifecycle_version += 1
                 library.scan_generation += 1
         db.flush()
+        prior = {doc.source_path: doc.content_hash for doc in existing_docs}
         for file in data.files:
             path = safe_relative(file.path)
             if path in present:
                 raise Problem("duplicate_path", "扫描含重复路径")
             present.add(path)
-            ingest_path(db, library, path, file.sha256, file.size)
+            doc = ingest_path(db, library, path, file.sha256, file.size)
+            if path in prior and not doc.trashed_at and prior[path] != doc.content_hash:
+                doc.lifecycle_version += 1
         for doc in db.scalars(
             select(Document).where(Document.library_id == library.id, Document.deleted_at.is_(None))
         ):
@@ -346,6 +352,7 @@ def publish(data: Publish, request: Request):
         existing = db.scalar(
             select(Revision).where(Revision.document_id == doc.id, Revision.revision == data.revision)
         )
+        raw = None
         if not existing:
             library = db.get(Library, doc.library_id)
             raw = read_original(db, library, doc.source_path, checksum=data.content_hash)
@@ -390,6 +397,8 @@ def publish(data: Publish, request: Request):
                     "embedding_parse_changed", "同一版本的解析结果发生变化，请新建模型配置后重建", 409
                 )
         if not job.embedding_migration_id:
+            from .document_versions import scan_publication
+            scan_publication(db, doc, raw)
             doc.active_revision, doc.status, doc.error_code, doc.updated_at = (
                 data.revision,
                 "ready",

@@ -18,7 +18,7 @@
 
 MCP Token、网页登录会话、NAS 口令、机器密钥、保险库恢复材料、外层备份私钥不可互换。客户端 Token 从网页设置按资源范围创建，服务器只保存摘要，撤销即时生效；临时合成验收令牌已撤销。
 
-`KB_MCP_TOKEN` 必须存在于实际客户端进程环境，另一个终端的 export 不会注入已启动的桌面进程。模板开启知识查询、账本查询和待办读写共 18 项；执行和凭据目录另行授权。`enabled_tools` 只限制客户端显示，服务端 scope 才是实际边界。本项目使用 Bearer Token，不提供 OAuth。
+`KB_MCP_TOKEN` 必须存在于实际客户端进程环境，另一个终端的 export 不会注入已启动的桌面进程。模板开启知识查询、账本查询和待办读写共 18 项。执行和凭据目录另行授权。读取内容块、双向链接、模板还需要 `kb:structure` 与 `kb:read` 覆盖同一空间。向本人提交修改建议还需 `kb:propose`。按需加入[额外工具](../docs/architecture/DOCUMENT_BLOCKS.md#外部-mcp)，默认模板不开放这些能力。`enabled_tools` 只限制客户端显示，服务端 scope 才是实际边界。本项目使用 Bearer Token，不提供 OAuth。
 
 模板字段于 2026-10-12 按当时的 [官方 MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp) 核对；以后客户端版本变化时重新核对，不将该日期说明当成最新外部产品承诺。
 

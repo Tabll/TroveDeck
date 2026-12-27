@@ -92,6 +92,62 @@ class LiveIntegrationTest {
         }
 
     @Test
+    fun documentBlocksLinksTemplatesAndSelectiveDraft(): Unit = runBlocking {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("kcBlocks") == "true")
+        val library = api.query("kb_list_libraries").items().first().id
+        val title = "Android 段落 " + UUID.randomUUID().toString().take(7)
+        suspend fun create(name: String, body: String) = api.command("kb_create_article",
+            obj("library_id" to library, "title" to name, "body" to body))
+        suspend fun publish(draft: Obj) = api.command("kb_publish_draft", obj("draft_id" to draft.id,
+            "account_id" to user.str("user_id"), "expected_version" to draft.int("version"))).child("document")
+        val target = create(title, "<h2>交付</h2><p>申请<strong>七天</strong>退货。</p><p>负责人 {{姓名}}</p>")
+        val input = obj("document_id" to target.id, "with_blocks" to true)
+        val current = api.query("kb_read_article", input)
+        val blocks = api.query("kb_read_blocks", lifecycle(current)).items()
+        assertEquals(3, blocks.size)
+        assertTrue(current.str("body").contains(blocks[1].str("block_id")))
+        val link = PageReference(target.id, blocks[1].str("block_id"), true)
+        val peer = create("$title · 入口", "<p><a href=\"${link.path}\">查看</a></p>")
+        val incoming = api.query("kb_document_links", obj("document_id" to target.id, "direction" to "incoming"))
+        assertEquals(peer.id, incoming.items().single().str("document_id"))
+        assertEquals(peer.id, api.query("kb_document_navigation", obj("document_id" to peer.id)).child("document").id)
+        val template = api.command("kb_save_template", lifecycle(current).with("name" to title))
+        val params = DocumentBlocks.template(template, mapOf("姓名" to "小李"))
+        assertTrue(api.query("kb_preview_template", params).str("text").contains("负责人 小李"))
+        val copy = api.command("kb_use_template", params.with("title" to "$title · 复用", "search_enabled" to false))
+        val report = obj("template_id" to template.id, "field" to "姓名", "value" to "小李")
+        assertEquals(0, api.query("kb_template_pages", report).int("total"))
+        val published = publish(copy)
+        assertEquals(published.id, api.query("kb_template_pages", report).items().single().str("document_id"))
+        api.command("kb_archive_template", DocumentBlocks.template(template).with(
+            "archived" to true, "expected_archived" to false))
+        val connection = api.call("assistant/connections").items().first { it.str("name") == "Synthetic · Chat" }
+        val body = DocumentBlocks.request(current, blocks.take(2), connection.id, "精简两段", false)
+        val started = api.call("assistant/paragraph-runs", "POST", body, idempotent = true)
+        createdRun = started.id
+        val result = completed(started.id)
+        assertEquals("completed", result.str("state"))
+        val id = result.items("artifacts").single().id
+        val artifact = api.call("assistant/artifacts/$id")
+        assertEquals(2, artifact.child("payload").items("changes").size)
+        val decision = DocumentBlocks.decision(artifact, setOf(1))
+        val receipt = api.call("assistant/artifacts/$id/decision", "POST", decision, idempotent = true).child("receipt")
+        val draft = api.query("article_read_draft", obj("draft_id" to receipt.str("draft_id"),
+            "account_id" to user.str("user_id")))
+        assertTrue(draft.str("body").contains("<strong>七天</strong>"))
+        assertEquals(current.str("content_hash"), api.query("kb_read_article", input).str("content_hash"))
+        val edited = publish(draft)
+        val after = api.query("kb_read_blocks", lifecycle(edited)).items()
+        assertEquals(blocks.map { it.str("block_id") }, after.map { it.str("block_id") })
+        assertEquals(blocks[0].str("text"), after[0].str("text"))
+        assertTrue(after[1].str("text").startsWith("合成建议"))
+        val outgoing = api.query("kb_document_links", obj("document_id" to peer.id)).items().single()
+        assertEquals(after[1].str("text"), outgoing.str("excerpt"))
+        assertEquals(409, (runCatching { api.query("kb_read_blocks", lifecycle(current)) }.exceptionOrNull() as ApiFailure).status)
+        for (doc in listOf(peer, edited, published)) api.command("kb_trash_document", lifecycle(doc))
+    }
+
+    @Test
     fun loginCapabilitiesAndAccountIsolation() = runBlocking {
         assertTrue(api.query("kb_list_libraries").items().isNotEmpty())
         assertTrue(

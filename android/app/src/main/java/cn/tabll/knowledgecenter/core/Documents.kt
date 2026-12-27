@@ -61,6 +61,9 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
     var searchRevision by mutableIntStateOf(0)
         private set
     var article by mutableStateOf<Obj?>(null)
+    var anchor by mutableStateOf<String?>(null)
+        private set
+    private val trail = ArrayDeque<PageReference>()
     var evidence by mutableStateOf<DocumentEvidence?>(null)
         private set
     private var opening: Job? = null
@@ -92,7 +95,6 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         get() = "article-buffer:" + w.accountScope
 
     fun clear() {
-        capture = null
         autosave?.cancel()
         maximumWait?.cancel()
         listGeneration++
@@ -108,7 +110,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         trashQuery = ""
         trash = false
         total = 0
-        editorKey = UUID.randomUUID().toString()
+        renewEditor()
     }
 
     suspend fun reload(more: Boolean = false) {
@@ -129,6 +131,8 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         opening?.cancel()
         opening = null
         article = null
+        anchor = null
+        trail.clear()
         evidence = null
     }
 
@@ -145,8 +149,32 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         search = search.copy(ancestor = value.id, ancestorTitle = value.str("title"))
     }
 
-    fun open(value: Obj, hit: Obj? = null) {
-        closeArticle()
+    fun back() {
+        if (trail.isEmpty()) closeArticle()
+        else follow(trail.removeLast(), remember = false)
+    }
+
+    fun follow(reference: PageReference, remember: Boolean = true) {
+        val from = article
+        val scope = w.accountScope
+        opening?.cancel()
+        opening = w.task {
+            val nav = w.api.query("kb_document_navigation", obj("document_id" to reference.document))
+            currentCoroutineContext().ensureActive()
+            if (scope != w.accountScope || article !== from) return@task
+            val page = nav.child("document")
+            require(page.id == reference.document) { tr("链接已失效或无权访问") }
+            if (remember && from != null && evidence == null && PageReference.identifier.matches(from.id)) {
+                if (trail.size >= 30) trail.removeFirst()
+                trail.addLast(PageReference(from.id, anchor))
+            }
+            opening = null
+            open(page, reference = reference)
+        }
+    }
+
+    fun open(value: Obj, hit: Obj? = null, reference: PageReference? = null) {
+        if (reference == null) closeArticle()
         versions = emptyList()
         comparison = null
         val account = w.accountScope
@@ -162,7 +190,8 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             val rich = path in listOf("html", "htm", "md", "txt")
             var parsedFallback = false
             val result = try {
-                w.api.query(if (rich) "kb_read_article" else "kb_read_document", payload)
+                if (rich && pinned == null) w.api.query("kb_read_article", payload.with("with_blocks" to true))
+                else w.api.query(if (rich) "kb_read_article" else "kb_read_document", payload)
             } catch (e: ApiFailure) {
                 if (!rich || pinned == null || !DocumentEvidence.originalUnavailable(e)) throw e
                 currentCoroutineContext().ensureActive()
@@ -176,6 +205,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                 tr("无法核对这条证据，请重新搜索。")
             }
             evidence = pinned
+            anchor = reference?.block
             article = if (rich && !parsedFallback) result else result.with(
                 "original_unavailable" to parsedFallback,
                 "body" to result.items().joinToString("\n\n") { it.str("text") },
@@ -211,13 +241,12 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
     }
 
     fun edit(value: Obj? = null) {
-        capture = null
         require(w.libraries.isNotEmpty()) { tr("请先创建资料库") }
         autosave?.cancel()
         maximumWait?.cancel()
         changes = 0
         pendingSave = null
-        editorKey = UUID.randomUUID().toString()
+        renewEditor()
         editor =
             obj(
                 "draft_id" to UUID.randomUUID().toString(),
@@ -347,6 +376,13 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         if (draftStatus.state == DraftState.Changed) save()
     }
 
+    // Compose may dispose the old WebView after an immediate draft reopen.
+    // Never invoke a snapshot callback bound to the previous document.
+    private fun renewEditor() {
+        capture = null
+        editorKey = UUID.randomUUID().toString()
+    }
+
     private suspend fun captureLatest(): Int {
         val captured = capture?.invoke() ?: return 0
         editor = editor?.with("body" to captured.first)
@@ -359,7 +395,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         autosave?.cancelAndJoin()
         persist()
         editor = null
-        editorKey = UUID.randomUUID().toString()
+        renewEditor()
         loadDrafts()
     }
 
@@ -384,10 +420,10 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             removeLocal(value.str("draft_id"))
             pendingSave = null
             editor = null
-            editorKey = UUID.randomUUID().toString()
+            renewEditor()
             closeArticle()
             article =
-                w.api.query("kb_read_article", obj("document_id" to result.child("document").id))
+                w.api.query("kb_read_article", obj("document_id" to result.child("document").id, "with_blocks" to true))
             reload()
             w.notice = tr("文章已发布，新版本已保留")
         } finally {
@@ -414,17 +450,23 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         maximumWait?.cancel()
         editor = value
         pendingSave = data["pending"] as? Obj
-        editorKey = UUID.randomUUID().toString()
+        renewEditor()
         draftStatus = DraftStatus(DraftState.Recovered)
     }
 
-    fun openDraft(id: String) = w.task {
+    fun openDraft(id: String) = w.task { loadDraft(id) }
+
+    suspend fun loadDraft(id: String) {
+        val account = w.accountScope
         val value =
             w.api.query("article_read_draft", obj("draft_id" to id, "account_id" to w.account))
+        currentCoroutineContext().ensureActive()
+        if (account != w.accountScope) return
+        require(editor == null) { tr("请先关闭当前草稿。") }
         autosave?.cancel()
         maximumWait?.cancel()
         pendingSave = null
-        editorKey = UUID.randomUUID().toString()
+        renewEditor()
         editor =
             obj(
                 "draft_id" to id,
@@ -492,7 +534,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             "kb_restore_source_version",
             lifecycle(doc).with("version_id" to id, "confirmed" to true),
         )
-        article = w.api.query("kb_read_article", obj("document_id" to doc.id))
+        article = w.api.query("kb_read_article", obj("document_id" to doc.id, "with_blocks" to true))
         comparison = null
         loadVersions()
         reload()

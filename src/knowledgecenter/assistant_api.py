@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import unquote
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -97,6 +97,23 @@ class RunInput(Input):
         return self
 
 
+class ParagraphRun(Input):
+    document_id: UUID
+    block_ids: list[UUID] = Field(min_length=1, max_length=20)
+    expected_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    expected_version: int = Field(ge=1)
+    connection_id: UUID
+    instruction: str = Field(min_length=1, max_length=4000)
+    ask_only: bool = False
+
+    @field_validator("block_ids")
+    @classmethod
+    def unique_blocks(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("请勿重复选择同一段落")
+        return value
+
+
 class ApprovalInput(Input):
     allow: bool
     fingerprint: str = Field(min_length=64, max_length=64)
@@ -134,6 +151,10 @@ def artifact_list(request: Request, conversation_id: UUID, offset: Annotated[int
 def artifact_read(request: Request, artifact_id: UUID):
     actor = identity(request)
     with transaction() as db:
+        from .document_policy import fence
+        from .storage import fence as storage_fence
+        storage_fence(db)
+        fence(db)
         return artifacts.read(db, actor, artifacts.owned(db, actor, str(artifact_id)))
 
 
@@ -327,6 +348,23 @@ def edit_conversation(request: Request, conversation_id: UUID, data: Conversatio
         row.version += 1
         audit(db, actor, "assistant.conversation_updated", row.id, archived=row.archived)
         return conversation_fields(row)
+
+
+@router.post("/paragraph-runs")
+async def paragraph_run(request: Request, data: ParagraphRun):
+    """Open a fresh conversation with only a selected-block reader and optional proposal tool."""
+    actor = await asyncio.to_thread(identity, request, True)
+    key = request.headers.get("idempotency-key")
+    scope = SourceScope(mode="documents", document_ids=[data.document_id], block_ids=data.block_ids,
+        expected_hash=data.expected_hash, expected_version=data.expected_version, ask_only=data.ask_only)
+    task = "只依据所选段落回答，标注来源" if data.ask_only else "读取所选段落，提出逐段文字修改建议"
+    payload = RunInput(conversation_id=str(uuid5(NAMESPACE_URL, f"paragraph:{actor.user_id}:{key}")),
+        connection_id=str(data.connection_id), use_memory=False, modules=["knowledge"], source_scope=scope,
+        prompt=f"{data.instruction}\n\n{task}。请先调用 kb_read_blocks，document_id 为 {data.document_id}。")
+    row = await asyncio.to_thread(runtime.start_run, actor, digest(request.cookies["kc_session"]),
+                                  payload, key, new_conversation=True)
+    runtime.launch(row["id"])
+    return row
 
 
 @router.post("/runs")

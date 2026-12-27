@@ -190,7 +190,11 @@ def navigation(db, actor, data):
             break
         ancestors.append(fields(row, "id", "title", "parent_id"))
         cursor = row.parent_id
-    return {"ancestors": ancestors[::-1], "children": list_children(db, actor, Children(library_id=doc.library_id, parent_id=doc.id, limit=50))}
+    return {
+        "document": document_info(doc),
+        "ancestors": ancestors[::-1],
+        "children": list_children(db, actor, Children(library_id=doc.library_id, parent_id=doc.id, limit=50)),
+    }
 
 
 @action("kb_list_document_versions", Versions, "kb:read", mcp=False)

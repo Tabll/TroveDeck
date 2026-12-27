@@ -19,6 +19,8 @@ Web、iOS 和 Android 支持[简体中文与英文切换](docs/product/USER_GUID
 
 文档工作区的[四阶段规划与 Confluence 对照](docs/product/DOCUMENT_ROADMAP.md)说明后续方向。第一阶段的[检索与证据](docs/architecture/DOCUMENT_RETRIEVAL.md)让 Web、iOS、Android、MCP 和内置助手按相同范围查找原文。已部署旧索引的实例可按[升级步骤](docs/architecture/EMBEDDING.md#升级已有索引)启用结构化切分。
 
+第二阶段的[内容块与页面复用](docs/architecture/DOCUMENT_BLOCKS.md)支持复制段落链接、查看反链、同步引用、用带变量的空间模板创建草稿。Web、iOS、Android 可只问选段或逐项采纳修改，获单独授权的 MCP 客户端也能提交提案。本人核对并发布后原文才会变化。[操作示例](docs/product/USER_GUIDE.md#引用和复用已发布内容) · [合成测试记录](docs/development/DOCUMENT_BLOCKS_QA.md)
+
 ## 架构概览
 
 默认五服务 Compose 架构（详见 [整体架构](docs/architecture/OVERVIEW.md)）：

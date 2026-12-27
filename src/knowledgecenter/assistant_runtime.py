@@ -287,7 +287,7 @@ def event(run_id, kind, payload):
         emit(db, run, kind, payload)
 
 
-def start_run(actor, session_hash, data, key, *, probe=False):
+def start_run(actor, session_hash, data, key, *, probe=False, new_conversation=False):
     if not key or len(key) > 128:
         raise Problem("idempotency_required", "请提供此次请求的幂等键", 422)
     if probe:
@@ -308,7 +308,15 @@ def start_run(actor, session_hash, data, key, *, probe=False):
                 raise Problem("idempotency_conflict", "相同请求标识不能用于其他内容", 409)
             return public_run(old)
         admit(db, actor.user_id, config)
-        conversation = owned_conversation(db, actor, data.conversation_id, lock=True)
+        if new_conversation:
+            if db.get(AssistantConversation, data.conversation_id):
+                raise Problem("idempotency_conflict", "对话已存在，请核对此次请求", 409)
+            conversation = AssistantConversation(id=data.conversation_id, owner_id=actor.user_id, title="段落助手")
+            db.add(conversation)
+            db.flush()
+            audit(db, actor, "assistant.conversation_created", conversation.id)
+        else:
+            conversation = owned_conversation(db, actor, data.conversation_id, lock=True)
         if conversation.archived:
             raise Problem("conversation_archived", "请先恢复此对话", 409)
         if db.scalar(
@@ -321,6 +329,15 @@ def start_run(actor, session_hash, data, key, *, probe=False):
             raise Problem("invalid_scope", "不支持的工具范围", 422)
         from .assistant_scope import restricted, validate
         source_scope = validate(db, actor.user_id, data.source_scope.model_dump(mode="json"))
+        if source_scope.get("block_ids"):
+            from .assistant_sources import reference_actor
+            from .document_blocks import authorized, read_current
+            reader = reference_actor(actor.user_id, source_scope)
+            doc = authorized(db, reader, source_scope["document_ids"][0])
+            _, parsed, _ = read_current(db, reader, doc)
+            eligible = {b.id for b in parsed.blocks if b.editable or source_scope.get("ask_only")}
+            if not set(source_scope["block_ids"]) <= eligible:
+                raise Problem("block_not_found", "段落已移除或不支持本次修改，请重新选择", 409)
         if restricted(source_scope) and (data.external_ids or "web" in data.modules):
             raise Problem("source_scope_external", "指定资料模式不联网或调用外部 MCP，请关闭外部工具后发送", 422)
         if data.memory_libraries:

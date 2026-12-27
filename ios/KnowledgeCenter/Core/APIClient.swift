@@ -98,7 +98,9 @@ final class APIClient {
         return try encoder.encode(value)
     }
     func query(_ name: String, _ payload: JSONValue = [:]) async throws -> JSONValue {
-        if name == "kb_search" || (name == "kb_list_documents" && !payload["query"].string.isEmpty) {
+        if ["kb_search", "kb_read_blocks", "kb_document_links", "kb_list_templates", "kb_paragraph_inbox",
+            "kb_preview_template", "kb_template_pages"].contains(name)
+            || (name == "kb_list_documents" && !payload["query"].string.isEmpty) {
             return try await call("query/" + name, method: "POST", payload: payload)
         }
         let data = try Self.encode(payload)

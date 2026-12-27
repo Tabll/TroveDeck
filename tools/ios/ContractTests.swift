@@ -51,6 +51,44 @@ struct ContractTests {
     @MainActor static func main() async throws {
         var passed = 0
         func check(_ description: String, _ operation: () throws -> Void) throws { try operation(); passed += 1; print("PASS \(description)") }
+        try check("page references only accept canonical IDs and preserve Markdown labels as data") {
+            let doc = UUID().uuidString.lowercased(), block = UUID().uuidString.lowercased()
+            let ref = PageReference(document: doc, block: block, embedded: true)!
+            try require(PageReference(ref.path) == ref, "Lost reference")
+            let insertion = PageLinkInsertion(reference: ref, label: "原文")
+            let result = insertion.inserting(in: "🙂改这里。", format: "markdown", selection: NSRange(location: 2, length: 3))
+            try require(result.body == "🙂[原文](\(ref.path))。" && result.caret == result.body.utf16.count - 1, "Lost selection")
+            let fallback = insertion.inserting(in: "保留", format: "text", selection: nil)
+            try require(fallback.body == "保留\n原文 " + ref.path + " ", "Lost text without a cursor")
+            try require(PageReference("https://example.org" + ref.path) == nil, "External reference")
+            try require(PageReference(ref.path + "&x=1") == nil && PageReference(document: doc, embedded: true) == nil, "Invalid anchor")
+            try require(ref.insertion("[a]\nb", format: "markdown") == "[\\[a\\] b](\(ref.path))", "Unsafe label")
+            let first = PageLinkInsertion(reference: ref, label: "a")
+            try require(first.id != PageLinkInsertion(reference: ref, label: "a").id, "Two insertions were deduplicated")
+        }
+        try check("paragraph requests bind the baseline and approval only carries selected indices") {
+            let doc: JSONValue = ["id": "p", "content_hash": "h", "lifecycle_version": 7, "search_enabled": true]
+            let b: JSONValue = ["document_id": "p", "block_id": .string(UUID().uuidString.lowercased()), "editable": true, "text": "secret"]
+            let request = try DocumentBlocks.request(doc, blocks: [b], model: "m", instruction: " edit ", ask: false)
+            try require(request["block_ids"].array == [b["block_id"]] && request["expected_version"] == 7 && request["expected_hash"] == "h" && request["text"] == .null, "Bad request")
+            try require((try? DocumentBlocks.request(doc, blocks: [b,b], model: "m", instruction: "q", ask: true)) == nil, "Duplicate block")
+            let a: JSONValue = ["kind": "paragraphs", "state": "proposed", "version": 3, "fingerprint": "f",
+                                "payload": ["library_id": "lib", "changes": [[:], [:]]]]
+            let accepted = try DocumentBlocks.decision(a, selected: [1])
+            try require(accepted["selected"] == [1] && accepted["fingerprint"] == "f" && accepted["library_id"] == "lib", "Wrong approval")
+            try require((try? DocumentBlocks.decision(a, selected: [])) == nil, "Empty approval")
+            try require((try? DocumentBlocks.decision(a, selected: [2])) == nil, "Unknown change")
+            var stale = a
+            stale["conflict"] = "changed"
+            try require((try? DocumentBlocks.decision(stale, selected: [0])) == nil, "Stale proposal")
+            try require(try DocumentBlocks.decision(stale, selected: [0], reject: true)["selected"] == .null, "Reject leaked selection")
+        }
+        try check("template variables and private draft writes do not echo read metadata") {
+            let key = DocumentBlocks.template(["id":"t","version":4], values:["field":"value"])
+            try require(key["template_version"] == 4 && key["values"]["field"] == "value", "Wrong template version")
+            let draft = DocumentBlocks.editor(["version":5, "title":"A", "owner_id":"owner"], draftID:"d", accountID:"a")["editor"]
+            try require(draft["draft_id"] == "d" && draft["expected_version"] == 5 && draft["owner_id"] == .null, "Unsafe write metadata")
+        }
         try check("only verified sandbox purchases can complete for the same account") {
             let token = UUID()
             try require(PurchasePolicy.canSubmit(environment: "Sandbox", accountToken: token, expectedToken: token, sameSession: true), "Sandbox denied")

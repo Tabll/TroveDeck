@@ -37,6 +37,7 @@ let code=stripTypeScriptTypes(compileScript(descriptor,{id:'ArticleComposer',inl
 for(const dependency of ['vue','@lucide/vue'])code=code.replaceAll(`from '${dependency}'`,`from '${import.meta.resolve(dependency)}'`).replaceAll(`from "${dependency}"`,`from '${import.meta.resolve(dependency)}'`)
 code=code.replace("from '../articleDrafts'",`from '${session}'`)
 for(const dependency of ['vue-router','../api','../articleDraftCache','../richArticle','../documentWorkspace','./RichArticleEditor.vue','./ui/UiDialog.vue'])code=code.replace(`from '${dependency}'`,`from '${fixtures}'`)
+code=code.replace("from './DocumentLinkPicker.vue'",`from '${fixtures}'`).replace("from '../documentBlocks'",`from '${new URL('../src/documentBlocks.ts',import.meta.url).href}'`)
 const {default:Composer}=await import(url(code))
 const passthrough=tag=>({inheritAttrs:false,setup(_, {slots,attrs}){return()=>h(tag,attrs,slots.default?.())}})
 const input={props:['modelValue'],emits:['update:modelValue'],setup(props,{attrs,emit}){return()=>h('input',{...attrs,value:props.modelValue,onInput:event=>emit('update:modelValue',event.target.value)})}}

@@ -74,6 +74,7 @@ fun ContentView(
     sources: List<Obj> = emptyList(),
     disabled: Boolean = false,
     imageData: String? = null,
+    insertion: PageLinkInsertion? = null,
     onChanged: (String, Int) -> Unit = { _, _ -> },
     onImage: () -> Unit = {},
     onLink: (String, String) -> Unit = { _, _ -> },
@@ -105,6 +106,12 @@ fun ContentView(
                 destroy()
             }
             view = null
+        }
+    }
+    LaunchedEffect(insertion?.id, ready) {
+        if (ready && insertion != null && mode == "edit" && token == w.documents.editorKey &&
+            account == w.api.scope && !disabled) {
+            view?.evaluateJavascript("window.kc.insertLink(${insertion.payload})", null)
         }
     }
     LaunchedEffect(imageData, ready) {
@@ -227,7 +234,7 @@ fun ContentView(
             }
         },
         update = { web ->
-            if (ready && mode == "edit")
+            if (ready && mode == "edit" && token == w.documents.editorKey && account == w.api.scope)
                 w.documents.capture = {
                     suspendCancellableCoroutine { continuation ->
                         web.evaluateJavascript("window.kc.snapshot()") { raw ->

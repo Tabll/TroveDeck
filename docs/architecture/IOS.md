@@ -40,6 +40,10 @@ AssistantActivity 将中间文字、思考摘要和工具步骤与最终答复�
 
 从结果或助手的片段来源进入 `DocumentView` 时，先用 `kb_read_chunk` 核对三个标识和同版上下文。固定版禁止编辑，复制可鉴权打开的 Web 链接。文章原件暂不可读时只能展示同版解析内容，授权失败不展示。另设“打开当前文档”。[协议](DOCUMENT_RETRIEVAL.md)和[联调](../../tools/qa/retrieval/README.md)与其他客户端共用。
 
+## 段落、引用与模板
+
+`Core/DocumentBlocks.swift` 校验站内相对地址、编辑基线、模板版本和采纳下标。`Features/DocumentLinksView.swift`、`DocumentParagraphs.swift` 与 `SpaceTemplates.swift` 分别处理原生跳转和插入、分批读段与修改建议、模板保存与汇总。链接在当前服务器重新鉴权。HTML 使用受控编辑器，文本和 Markdown 记录 UTF-16 选择区间后回填。选段页进入后台时暂停追踪，回到前台核验账户范围再读取执行状态。见[完整契约](DOCUMENT_BLOCKS.md)与[专项测试](../../tools/qa/blocks/README.md)。
+
 ## 私人文档草稿与共用编辑器
 
 `ArticleDraftSession` 以独立 UUID、原件 hash/version 和服务器 expected_version 保存私人草稿。每次编辑先写本机 AES-GCM 副本；服务器+用户 ID 作为 AAD 和文件名哈希的范围，密钥仅在 ThisDeviceOnly Keychain，文件完全保护并排除备份，总缓存上限 32 MiB。900 ms 防抖、最长 5 秒等待后同步；在途载荷与幂等键一起加密保存，恢复时先核对原请求，再同步新的正文。冲突保留双方，只有本人确认发布才更新公开原件。退出先使编辑会话失效，再清除对应本机副本；会话过期保留恢复副本。

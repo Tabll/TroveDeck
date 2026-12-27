@@ -41,6 +41,25 @@ def result_demo_step(turn, user, names):
                 outputs.append(json.loads(value))
             except (TypeError, ValueError):
                 pass
+    if "kb_read_blocks" in names and (target := re.search(r"document_id 为 ([0-9a-f-]{36})", user)):
+        if not outputs:
+            return "kb_read_blocks", {"document_id": target[1]}, ""
+        selection = next((item for item in outputs if item.get("items") and "block_id" in item["items"][0]), None)
+        if not selection:
+            return None, {}, "合成测试未读到所选段落。"
+        rows = selection["items"]
+        citation = rows[0].get("citation", "")
+        if "assistant_propose_paragraphs" not in names:
+            return None, {}, "合成回答仅核对选段。" + citation
+        if len(outputs) > 1:
+            return None, {}, ("已准备修改建议，等待本人核对。" if outputs[-1].get("artifact_id") else "提案失败。") + citation
+        return "assistant_propose_paragraphs", {
+            "document_id": target[1], "expected_hash": selection["content_hash"],
+            "expected_version": selection["lifecycle_version"],
+            "changes": [{"block_id": b["block_id"], "text_hash": b["text_hash"],
+                         "replacement": "合成建议 · " + b["text"][:100], "reason": "合成逐段核对"}
+                        for b in rows if b["editable"]],
+        }, ""
     article = next((value for value in outputs if value.get("source_id")), None)
     artifact = next((value for value in outputs if value.get("artifact_id")), None)
     listing = next((value for value in outputs if value.get("items") and value["items"][0].get("source_path")), None)
@@ -226,7 +245,9 @@ print(summary)
     elif "从本次用户亲自输入的消息中提议" in system:
         name = None
         answer = json.dumps({"content": "先给结论，再使用清晰的步骤说明。" if "记住" in user or "偏好" in user else None}, ensure_ascii=False)
-    elif results_demo and "KC_CAP_" not in user and "联网搜索" not in user and "网页抓取" not in user:
+    elif ("document_id 为 " in user and "kb_read_blocks" in user) or (
+        results_demo and "KC_CAP_" not in user and "联网搜索" not in user and "网页抓取" not in user
+    ):
         names = [tool.get("name", tool.get("function", {}).get("name")) for tool in data.get("tools", [])]
         name, args, answer = result_demo_step(turn, user, names)
         arguments = json.dumps(args, ensure_ascii=False)

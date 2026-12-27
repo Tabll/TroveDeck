@@ -24,6 +24,7 @@ let code=stripTypeScriptTypes(compileScript(descriptor,{id:'artifact-panel',inli
 for(const dep of ['vue','@lucide/vue'])code=code.replaceAll(`from '${dep}'`,`from '${import.meta.resolve(dep)}'`).replaceAll(`from "${dep}"`,`from '${import.meta.resolve(dep)}'`)
 code=code.replace("from '../api'",`from '${fixtureURL}'`).replace("from '../assistantResults'",`from '${helpers}'`).replace("from '../richArticle'",`from '${new URL('../src/richArticle.ts',import.meta.url).href}'`)
 code=code.replace("from './AssistantMarkdown.vue'",`from '${inertChild}'`).replace("from './AssistantChangePreview.vue'",`from '${inertChild}'`)
+code=code.replace("from './ParagraphReview.vue'",`from '${inertChild}'`)
 const {default:Panel}=await import(url(code))
 const pass=tag=>({setup(_,ctx){return()=>h(tag,ctx.attrs,ctx.slots.default?.())}})
 const checkbox={props:['modelValue','disabled'],emits:['update:modelValue'],setup(p,{emit,slots}){return()=>h('label',[h('input',{type:'checkbox',checked:p.modelValue,disabled:p.disabled,onChange:e=>emit('update:modelValue',e.target.checked)}),slots.default?.()])}}

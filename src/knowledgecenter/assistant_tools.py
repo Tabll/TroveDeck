@@ -15,6 +15,11 @@ MODULES = {"knowledge", "finance", "todos", "calendar", "secret_metadata", "web"
 RESULT_LIMIT = 24000
 TOOL_MODULES = {
     "assistant_propose_document": "knowledge",
+    "assistant_propose_paragraphs": "knowledge",
+    "kb_read_blocks": "knowledge",
+    "kb_document_links": "knowledge",
+    "kb_list_templates": "knowledge",
+    "kb_preview_template": "knowledge",
     "assistant_propose_todos": "todos",
     **dict.fromkeys(
         (
@@ -98,6 +103,7 @@ LABELS = {
     "assistant_propose_todos": "准备待办建议（等待本人确认）",
     "kb_list_documents": "查看资料列表",
     "kb_read_article": "阅读文章原文",
+    "assistant_propose_paragraphs": "提出逐段修改，使用本轮 kb_read_blocks 返回的原文标识和摘要",
     "kb_create_article": "创建文章",
     "kb_update_article": "编辑文章",
     "kb_list_trash": "查看回收站",
@@ -191,7 +197,7 @@ def delegated_actor(db, run, action_name):
         for name, module in TOOL_MODULES.items()
         if module in run.modules and name in registry
     }
-    for permission in ("kb:read", "kb:write"):
+    for permission in ("kb:read", "kb:write", "kb:structure"):
         if permission in permissions:
             permissions[permission] = library_ids(db, run.owner_id, run.source_scope)
     return Actor(
@@ -208,6 +214,9 @@ def delegated_actor(db, run, action_name):
 def validate_arguments(name, arguments):
     try:
         value = registry[name].schema.model_validate(arguments).model_dump(mode="json")
+        if name == "kb_read_blocks":
+            # The first read has no expected version yet. Preserve explicit preconditions on later pages.
+            value = {k: v for k, v in value.items() if v is not None}
         if name == "kb_read_document":
             value["length_budget"] = min(value["length_budget"], 12000)
         if name == "kb_search":
