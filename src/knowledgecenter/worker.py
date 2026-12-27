@@ -159,6 +159,18 @@ def ensure_collection(client, target=None):
     embedding.ensure_collection(client, target or embedding.local_descriptor())
 
 
+def embedding_item(chunk, target):
+    # Only immutable headings from this revision belong in the vector. Never alter citation text.
+    if "image" in chunk:
+        return {"text": chunk["text"], "image": chunk["image"]}
+    text, location = chunk["text"], chunk["location"]
+    if embedding.chunk_version(target) == embedding.CHUNK_VERSION and location.get("kind") != "heading":
+        context = " › ".join(location.get("heading_path", []))[-240:]
+        if context:
+            text = context + "\n" + text
+    return {"text": text}
+
+
 def process(job, client):
     lease = {"job_id": job["id"], "lease_token": job["lease_token"]}
     stopped, expired = threading.Event(), threading.Event()
@@ -209,6 +221,8 @@ def process(job, client):
                     "-m",
                     "knowledgecenter.parse_task",
                     str(copy),
+                    "--structure",
+                    embedding.chunk_version(target),
                     *(["--images"] if target["supports_images"] else []),
                 ],
                 stdout=subprocess.PIPE,
@@ -237,7 +251,7 @@ def process(job, client):
             group = chunks[offset : offset + batch_size]
             vectors = call(
                 "jobs/embed",
-                {**lease, "request_id": str(uuid4()), "items": [{k: c[k] for k in ("text", "image") if k in c} for c in group]},
+                {**lease, "request_id": str(uuid4()), "items": [embedding_item(c, target) for c in group]},
             )
             points = [
                 qm.PointStruct(

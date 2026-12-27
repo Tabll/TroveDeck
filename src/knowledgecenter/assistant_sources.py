@@ -2,15 +2,18 @@
 
 import copy
 import hashlib
+import json
 import re
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import load_only
 
 from . import document_policy
+from .assistant_tools import RESULT_LIMIT
 from .common import Actor, Problem, fields
 from .knowledge import document_get
 from .models import AssistantRun, AssistantSource, Chunk, DocumentVersion, Library, Revision, now, uid
+from .retrieval import version_state
 
 MARKER = re.compile(r"\[\[source:([a-f0-9-]{36})\]\]")
 READS = {"kb_search", "kb_read_document", "kb_read_chunk", "kb_read_article"}
@@ -35,7 +38,11 @@ def capture(db, run, name, result):
         raise Problem("source_limit", "本轮已记录 64 个来源片段，请开始下一轮读取", 409)
     items = [result] if name == "kb_read_article" else result.get("items", [])
     sources = []
-    for item in items:
+    # Budget complete citations, including repeated paths and heading metadata. A string
+    # preview would lose the next cursor and could cut a citation in the middle.
+    if name != "kb_read_article":
+        remaining = RESULT_LIMIT - len(json.dumps({**result, "items": []}, ensure_ascii=False)) - 256
+    for index, item in enumerate(items):
         doc_id = item.get("document_id") or (item.get("id") if name == "kb_read_article" else None)
         if not doc_id or count >= 64:
             continue
@@ -43,6 +50,7 @@ def capture(db, run, name, result):
         if name == "kb_read_article":
             text = article_text(item)[:12000]
             item["body"], item["body_format"] = text, "text"
+            item.update(version_state(doc, item.get("revision"), item["content_hash"]))
             item["body_notice"] = "供模型理解的文字，最长 12000 字符；format 是原文件格式。HTML 排版与内嵌图片没有完整传入，不可声称已无损保留，请在修改预览中明确核对。"
             reference = {"kind": "article", "content_hash": item["content_hash"], "revision": item.get("revision"),
                 "location": {"section": "文章正文", "character_start": 0, "character_end": len(text)}, "length": len(text)}
@@ -54,15 +62,35 @@ def capture(db, run, name, result):
             if not text or not chunk.text.startswith(text):
                 continue
             revision = db.scalar(select(Revision).where(Revision.document_id == doc.id, Revision.revision == chunk.revision))
+            # Search may have run before a newer original arrived. Refresh the effective state on capture.
+            item.update(version_state(doc, chunk.revision, revision.content_hash if revision else None))
             reference = {"kind": "chunk", "chunk_id": chunk.id, "revision": chunk.revision,
                 "content_hash": revision.content_hash if revision else None,
                 "location": {**chunk.location, "chunk_position": chunk.position + 1}, "length": len(text)}
         reference.update(title=doc.title, text_hash=hashlib.sha256(text.encode()).hexdigest())
         row = AssistantSource(id=uid(), owner_id=run.owner_id, run_id=run.id, document_id=doc.id, reference=reference)
-        db.add(row)
         item["source_id"], item["citation"] = row.id, f"[[source:{row.id}]]"
+        if name != "kb_read_article":
+            remaining -= len(json.dumps(item, ensure_ascii=False)) + 2
+            if remaining < 0:
+                if index == 0:
+                    raise Problem("source_too_large", "单条证据超过助手工具预算，请缩小范围或查看原文", 422)
+                result["items"] = items[:index]
+                if name == "kb_read_document":
+                    result["next_cursor"] = chunk.position
+                    result["source_notice"] = "本页按完整证据截断，请用同一修订和 next_cursor 继续读取。"
+                else:
+                    result["source_notice"] = "证据超出工具预算，请缩小范围重新检索。"
+                break
+        db.add(row)
         sources.append(public_source(db, row, actor))
         count += 1
+        if count == 64 and index + 1 < len(items):
+            result["items"] = items[:index + 1]
+            result["source_notice"] = "本轮引用已达上限，请开始下一轮读取。"
+            if name == "kb_read_document":
+                result["next_cursor"] = chunk.position + 1
+            break
     if sources:
         from .assistant_runtime import emit
         emit(db, run, "sources", {"items": sources})
@@ -136,7 +164,7 @@ def public_source(db, row, actor):
     ref = row.reference
     return {"id": row.id, "document_id": doc.id, "title": ref["title"], "available": True,
         "revision": ref.get("revision"), "content_hash": ref.get("content_hash"), "location": ref["location"],
-        "historical": (ref.get("content_hash") != doc.content_hash if ref.get("content_hash") else ref.get("revision") != doc.active_revision),
+        "chunk_id": ref.get("chunk_id"), **version_state(doc, ref.get("revision"), ref.get("content_hash")),
         "recorded_at": row.created_at.isoformat() if row.created_at else None}
 
 

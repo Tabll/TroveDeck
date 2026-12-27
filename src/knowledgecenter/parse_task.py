@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from .common import Problem
+from .document_structure import CHUNK_VERSION
 from .parsers import parse
 
 
@@ -21,7 +22,8 @@ def main():
             path = Path(sys.argv[1])
             visual = "--images" in sys.argv[2:]
             try:
-                chunks = parse(path)
+                version = sys.argv[sys.argv.index("--structure") + 1] if "--structure" in sys.argv[2:] else CHUNK_VERSION
+                chunks = parse(path, structure_version=version)
             except Problem as error:
                 if not visual or error.code != "no_extractable_text":
                     raise

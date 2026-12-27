@@ -78,19 +78,60 @@ final class DemoData {
     let connections: [JSONValue] = [["id": "demo-model", "name": "Knowledge Assistant", "model": "Demo · Vision", "kind": "model", "enabled": true, "supports_images": true, "reasoning_options": ["low", "medium", "high"], "default_reasoning": "medium"]]
     let conversations: [JSONValue] = [["id": "demo-conversation", "title": .string(tr("从设计笔记到下一步行动")), "updated_at": "2026-10-22T04:00:00Z", "version": 1, "archived": false]]
     var history: [JSONValue] { [["id": "demo-history", "prompt": .string(tr("帮我整理最近的设计笔记，给我一些行动建议。")), "state": "completed", "model": "Demo · Vision", "created_at": "2026-10-22T04:00:00Z", "blocks": [["key": "answer", "kind": "text", "text": .string(Self.reply)]], "usage": [["id": "demo-usage", "total_tokens": 1834, "input_tokens": 1240, "output_tokens": 594, "cache_read_tokens": 640, "complete": true]]] ] }
+    private func demoHit(_ document: JSONValue) -> JSONValue {
+        var row = document
+        row["document_id"] = row["id"]
+        row["chunk_id"] = .string(document.id + "-excerpt")
+        row["revision"] = row["content_hash"]
+        row["text"] = .string(row["body"].string.nonempty ?? Self.reply)
+        row["freshness"] = "current"
+        row["location"] = ["chunk_position": 1]
+        return row
+    }
+
     func query(_ action: String, _ payload: JSONValue) throws -> JSONValue {
         switch action {
         case "kb_list_libraries": return ["items": .array(libraries)]
-        case "kb_list_documents": return ["items": .array(documents), "total": .number(Double(documents.count))]
+        case "kb_list_documents", "kb_search":
+            let matches = documents.filter { item in
+                let formats = payload["filters"]["formats"].array
+                let suffix = URL(fileURLWithPath: item["source_path"].string).pathExtension.lowercased()
+                guard (action != "kb_search" || item["search_enabled"] != false),
+                      (payload["library_id"].string.isEmpty || item["library_id"] == payload["library_id"]),
+                      (payload["library_ids"] == .null || payload["library_ids"].array.contains(item["library_id"])),
+                      (formats.isEmpty || formats.contains(.string(suffix))),
+                      payload["filters"]["labels"].array.allSatisfy({ item["labels"].array.contains($0) }),
+                      (payload["filters"]["ancestor_id"] == .null || payload["filters"]["ancestor_id"] == item["id"]),
+                      item["updated_at"].string >= payload["filters"]["updated_since"].string else { return false }
+                let term = payload["query"].string
+                return term.isEmpty || item["title"].string.localizedCaseInsensitiveContains(term)
+                    || (action == "kb_search" && (item["body"].string.nonempty ?? Self.reply).localizedCaseInsensitiveContains(term))
+            }
+            if action == "kb_list_documents" {
+                let limit = payload["limit"].int
+                let rows = matches.dropFirst(payload["offset"].int).prefix(limit > 0 ? limit : matches.count)
+                return ["items": .array(Array(rows)), "total": .number(Double(matches.count))]
+            }
+            let term = payload["query"].string
+            let hits = matches.map(demoHit).filter { $0["text"].string.localizedCaseInsensitiveContains(term) }
+            let titles = matches.filter { row in !hits.contains { $0.id == row.id } }
+            return ["items": .array(hits), "title_matches": .array(titles), "mode": "text-only", "degraded": false]
         case "kb_list_trash": return ["items": .array(trash), "total": .number(Double(trash.count))]
-        case "kb_search":
-            let matches = documents.filter { payload["query"].string.isEmpty || $0["title"].string.localizedCaseInsensitiveContains(payload["query"].string) }
-            return ["items": .array(matches.map { var v = $0; v["document_id"] = v["id"]; v["text"] = .string(tr("把记录和实践连接起来，让每一次阅读有所积累。")); return v }), "mode": "semantic", "degraded": false]
+        case "kb_read_chunk":
+            guard let row = documents.first(where: { $0.id == payload["document_id"].string && $0["search_enabled"] != false }),
+                  demoHit(row)["revision"] == payload["revision"], demoHit(row)["chunk_id"] == payload["chunk_id"] else {
+                throw ClientError.message(tr("无法核对这条证据，请重新搜索。"))
+            }
+            return ["items": .array([demoHit(row)])]
         case "kb_read_article", "kb_read_document", "kb_read_trashed_document":
-            var doc = (documents + trash).first { $0.id == payload["document_id"].string } ?? documents.first ?? .null
+            guard var doc = (documents + trash).first(where: { $0.id == payload["document_id"].string }) else {
+                throw ClientError.message(tr("内容暂不可用"))
+            }
             if doc["body"].string.isEmpty { doc["body"] = .string(Self.reply); doc["format"] = "markdown" }
+            doc["revision"] = payload["revision"]
             doc["items"] = [["text": doc["body"], "location": .string(tr("正文"))]]
             return doc
+
         case "todo_list_lists": return ["items": .array(lists)]
         case "todo_list_items": return ["items": .array(todos), "total": .number(Double(todos.count))]
         case "finance_list_books": return ["items": [["id": "demo-book", "name": .string(tr("日常账本")), "currency": "CNY"]]]

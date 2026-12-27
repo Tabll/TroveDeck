@@ -11,6 +11,7 @@ from sqlalchemy import select
 from .actions import Input, action
 from .article_content import ARTICLE_MAX_BYTES, pack_article, source_url, unpack_article
 from .common import Problem, audit
+from .document_policy import machine_reader
 from .knowledge import (
     document_get,
     document_info,
@@ -19,7 +20,7 @@ from .knowledge import (
     writable_path,
 )
 from .models import Library, Revision, now
-from .parsers import decode
+from .parsers import check_secret, decode
 from .storage import archive, check_library, current, library_key, read_original
 
 EDITABLE = {".html": "html", ".htm": "html", ".md": "markdown", ".txt": "text"}
@@ -143,10 +144,21 @@ def update_article(db, actor, data):
 def read_article(db, actor, data):
     doc = document_get(db, actor, data.document_id)
     library = library_get(db, actor, doc.library_id)
-    return article_content(db, library, doc, data.revision)
+    machine = machine_reader(actor)
+    if machine and doc.status == "quarantined":
+        raise Problem("quarantined_sensitive", "当前原件已隔离，无法提供给助手", 403)
+    article = article_content(db, library, doc, data.revision, for_retrieval=machine)
+    if machine:
+        # The assistant can verify a new original before the background parser sees it.
+        # Screen the actual immutable version returned, including metadata and image alt text.
+        for field in ("title", "source_url", "source_path", "body"):
+            check_secret(article[field])
+        for label in article["labels"]:
+            check_secret(label)
+    return article
 
 
-def article_content(db, library, doc, revision=None):
+def article_content(db, library, doc, revision=None, *, for_retrieval=False):
     format = EDITABLE.get(PurePosixPath(doc.source_path).suffix.lower())
     if not format:
         raise Problem("unsupported_article", "此文件请下载原件后编辑")
@@ -163,7 +175,7 @@ def article_content(db, library, doc, revision=None):
             db, library, doc.source_path, checksum=checksum, revision=bool(revision), limit=ARTICLE_MAX_BYTES
         )
         if format == "html":
-            article = unpack_article(raw, doc.title)
+            article = unpack_article(raw, doc.title, for_retrieval=for_retrieval)
         else:
             body = decode(raw)
             suffix = PurePosixPath(doc.title).suffix

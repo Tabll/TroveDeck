@@ -192,7 +192,7 @@ fun KnowledgeApp(w: Workspace) =
             focus.clearFocus()
             when {
                 editor -> w.documents.closeEditor()
-                w.documents.article != null -> w.documents.article = null
+                w.documents.article != null -> w.documents.closeArticle()
                 else -> w.page = ""
             }
         }

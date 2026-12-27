@@ -6,7 +6,17 @@ export function scopeLabel(scope:SourceScope) {
 }
 export function sourceLocation(location:any) {
  if(!location)return tr('原文片段')
- const page=location.page??location.page_start
- return [page!=null?tr('第 {0} 页',page+(location.page_end&&location.page_end!==page?'–'+location.page_end:'')):'',location.slide!=null?tr('第 {0} 张',location.slide):'',location.sheet||'',location.heading||location.section||'',location.paragraph!=null?tr('段落 {0}',location.paragraph):'',location.chunk_position!=null?tr('片段 {0}',location.chunk_position):''].filter(Boolean).join(' · ')||tr('原文片段')
+ const range=(start:number,end?:number)=>start+(end&&end!==start?'–'+end:'')
+ const page=location.page??location.page_start, row=location.row??location.row_start
+ return [
+   location.heading_path?.join(' › ')||location.heading||location.section||'',
+   page!=null?tr('第 {0} 页',range(page,location.page_end)):'',
+   location.slide!=null?tr('第 {0} 张',location.slide):'',location.sheet||'',
+   location.table!=null?tr('表 {0}',location.table):'',
+   row!=null?tr('第 {0} 行',range(row,location.row_end)):'',
+   location.line_start!=null?tr('源文件第 {0} 行',range(location.line_start,location.line_end)):'',
+   location.paragraph!=null?tr('段落 {0}',location.paragraph):'',
+   location.chunk_position!=null?tr('片段 {0}',location.chunk_position):''
+ ].filter(Boolean).join(' · ')||tr('原文片段')
 }
 export const artifactState:Record<string,string>=translatedLabels({proposed:'待审阅',adopted:'已保存',rejected:'已拒绝',expired:'已失效'})

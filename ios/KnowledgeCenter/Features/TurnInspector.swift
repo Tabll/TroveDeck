@@ -78,10 +78,21 @@ private struct SourceExcerpt: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let value = result {
                         Text(value["title"].string).font(.title3.bold())
-                        if let location = value["location"].string.nonempty {
+                        if let location = DocumentEvidence.location(value["location"]).nonempty {
                             Text(location).font(.caption).foregroundStyle(KC.muted)
                         }
                         Text(value["text"].string).lineSpacing(5).textSelection(.enabled)
+                        if let warning = DocumentEvidence.freshness(value).nonempty {
+                            Text(warning).font(.footnote).foregroundStyle(KC.warning)
+                        }
+                        if !value["chunk_id"].string.isEmpty && !value["revision"].string.isEmpty {
+                            NavigationLink(tr("查看原文与上下文")) {
+                                DocumentView(document: [
+                                    "id":value["document_id"], "document_id":value["document_id"],
+                                    "chunk_id":value["chunk_id"], "revision":value["revision"], "title":value["title"]
+                                ])
+                            }
+                        }
                         if value["kind"].string == "web", let url = URL(string: value["url"].string),
                            ["http", "https"].contains(url.scheme), url.host != nil, url.user == nil, url.password == nil {
                             Link(tr("打开原网页"), destination: url).frame(minHeight: 44)

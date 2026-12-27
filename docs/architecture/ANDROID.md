@@ -46,6 +46,8 @@ AssistantActivity 按真实步骤区分中间说明、思考摘要、工具与�
 
 ## 文档与受控 WebView
 
+`core/DocumentRetrieval.kt` 与 `ui/DocumentSearchViews.kt` 复用[检索协议](DOCUMENT_RETRIEVAL.md)。Compose 按空间、父页、标签、格式与时间发起服务端检索，输入稳定 350 毫秒后查询。标题单独分页，回收站只筛选已载入的标题。切换账户、查询条件或页面时不接受迟到结果。搜索和助手片段都经 `DocumentsState.open` 校验固定修订和命中段。原件暂不可读时只能回读同版解析内容，撤权或错配立即停止。证据链接用已配置的服务器地址生成，编辑需要先打开当前文档。
+
 WebView 仅加载 `https://appassets.androidplatform.net/assets/editor/` 中 APK 自带资源。禁止文件/content URL、远程子资源、跨源脚本、页面导航和 Cookie；CSP 配合 DOMPurify。桥只接收可信主框架来源上的白名单消息，附账户/编辑器代次；不开放通用 Java 对象或网络代理。
 
 图文粘贴使用原有 `clipboardArticle` 提取待归档图片，由原有服务器图片接口检查与归档。失败项可重试/移除，待处理图片阻止发布。原生图片选择有界读取、降采样、重新编码，去除原始元数据。正文和图片仍按既有 NAS / OSS 存储规则发布。

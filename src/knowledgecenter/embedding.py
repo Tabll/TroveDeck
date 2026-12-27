@@ -9,9 +9,26 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .common import Problem
 from .config import settings
+from .document_structure import CHUNK_VERSION, LEGACY_CHUNK_VERSION, PARSER_VERSION
 from .models import EmbeddingBinding, EmbeddingMigration, Job
 
 LOCK = 62002216
+
+
+def parser_descriptor(visual=False):
+    # Both the split and the contextual embedding input belong to this immutable binding.
+    return {
+        "parser_version": "kc-parse-vision-2" if visual else PARSER_VERSION,
+        "chunk_version": CHUNK_VERSION,
+    }
+
+
+def chunk_version(target):
+    # Bindings and in-flight jobs written before structure 2 have no chunk_version key.
+    value = target.get("chunk_version", LEGACY_CHUNK_VERSION)
+    if value not in (LEGACY_CHUNK_VERSION, CHUNK_VERSION):
+        raise Problem("parser_version_mismatch", "解析规则与当前服务不匹配", 409)
+    return value
 
 
 def local_descriptor():
@@ -25,7 +42,7 @@ def local_descriptor():
         "dimensions": 1024,
         "sparse": True,
         "supports_images": False,
-        "parser_version": "kc-parse-1",
+        **parser_descriptor(),
         "collection": cfg.collection,
         "legacy_collection": cfg.collection,
     }
@@ -39,9 +56,15 @@ def fence(db, *, write=False, exclusive=False):
     function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
     db.execute(text(f"SELECT {function}(:key)"), {"key": LOCK})
     if not db.get(EmbeddingBinding, "knowledge"):
+        from .models import Revision
+
+        initial = local_descriptor()
+        if db.scalar(select(Revision.id).limit(1)):
+            # An installation upgraded from before the first model binding.
+            initial.update(parser_version="kc-parse-1", chunk_version=LEGACY_CHUNK_VERSION)
         db.execute(
             insert(EmbeddingBinding)
-            .values(scope="knowledge", current=local_descriptor(), version=1, cloud_enabled=True)
+            .values(scope="knowledge", current=initial, version=1, cloud_enabled=True)
             .on_conflict_do_nothing()
         )
     binding = db.scalar(
@@ -62,10 +85,8 @@ def require_cloud(binding, target):
 
 
 def revision_for(content_hash, target):
-    from .knowledge import CHUNK_VERSION
-
     return hashlib.sha256(
-        (content_hash + target["parser_version"] + CHUNK_VERSION + target["revision"]).encode()
+        (content_hash + target["parser_version"] + chunk_version(target) + target["revision"]).encode()
     ).hexdigest()
 
 

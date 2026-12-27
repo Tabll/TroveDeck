@@ -60,6 +60,10 @@ python3 -m unittest discover -s tools/ci/tests -v
 
 测试结束不执行全局 prune，不停止/重建既有预览。确认没有服务引用后，只清理本次专用数据库和受限产物。tmpfs 容器停止、移除或重建可能丢数据，不作为持久开发存储。
 
+## 文档检索回归
+
+范围、排序、切分和授权先跑 `tests/test_retrieval.py` 与 `tests/test_document_structure.py`，必须沿用上节三项隔离变量。离线语料检查、真实模型对照、四端共用合成预览与独立旧索引迁移见[检索验收工具](../../tools/qa/retrieval/README.md)。预览固定使用单独的 PG 库，不能交给 pytest。
+
 ## 已有预览和持久开发
 
 当前 `http://127.0.0.1:18042/app/` 使用合成账户 `owner`，口令 `synthetic-login-password`，仅适用于本机合成预览，绝不是正式登录。它已使用 `.local/venv-deps`；升级前备份在 `.local/backups/dependency-preview-before.dump`。无需为了文档或 CI 重新启动/重建它。8000 是其他应用，不要占用或结束。

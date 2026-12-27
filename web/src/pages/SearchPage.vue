@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import { tr } from '../i18n.ts'
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, Search } from '@lucide/vue'
 import { moneyText, query } from '../api'
+import { coverageNotices, evidenceQuery, freshnessLabel } from '../documentSearch'
+import { sourceLocation } from '../assistantResults'
 const props = defineProps<{ compact?: boolean }>()
 defineEmits<{ select: [] }>()
 const route = useRoute(), text = ref(props.compact ? '' : String(route.query.q || '')), busy = ref(false), searched = ref(false)
 const groups = ref<any[]>([])
 let generation = 0
+function reset() {
+  generation++
+  groups.value = []
+  busy.value = false
+  searched.value = false
+}
+watch(text, reset, { flush: 'sync' })
+onUnmounted(reset)
 async function search() {
-  if (!text.value.trim()) { groups.value = []; searched.value = false; return }
+  if (!text.value.trim()) { reset(); return }
   busy.value = true
   const current = ++generation, term = text.value.trim()
   const definitions = [
@@ -23,7 +33,12 @@ async function search() {
   if (current !== generation) return
   groups.value = definitions.map((definition, i) => {
     const result = results[i]
-    return { ...definition, q: term, ...(result.status === 'fulfilled' ? result.value : { items: [], error: result.reason.message }) }
+    const data = result.status === 'fulfilled' ? result.value : { items: [], error: result.reason.message }
+    if (definition.page === 'knowledge') {
+      const items = [...data.items, ...(data.title_matches || [])].slice(0, 5)
+      return { ...definition, q: term, ...data, items, notice: coverageNotices(data).join(' ') }
+    }
+    return { ...definition, q: term, ...data }
   })
   searched.value = true; busy.value = false
 }
@@ -32,6 +47,7 @@ function groupTitle(page: string) {
   return titles[page]
 }
 function destination(group: any, item: any) {
+  if (group.page === 'knowledge') return { path: '/knowledge', query: evidenceQuery(item) }
   return { path: '/' + group.page, query: { id: item.document_id || item.id, ...(item.revision ? { revision: item.revision } : {}) } }
 }
 onMounted(() => { if (text.value) search() })
@@ -47,8 +63,13 @@ onMounted(() => { if (text.value) search() })
       <p v-if="group.error" class="inline-error panel-body" role="alert">{{group.error}}</p>
       <p v-else-if="!group.items.length" class="empty">{{group.page==='knowledge'?tr('暂无匹配证据，请检查关键词和索引状态。'):tr('没有匹配记录。')}}</p>
       <p v-if="group.notice" class="footnote panel-body">{{group.notice}}</p>
-      <RouterLink v-for="item in group.items" :key="item.chunk_id||item.id" :to="destination(group,item)" class="row row-click" @click="$emit('select')">
-        <div class="row-main"><div class="row-title">{{item.title||item.name||item.merchant||item.category||tr('待补全记录')}}</div><div class="row-meta">{{group.page==='finance'?(item.business_date||tr('日期待补充'))+' · '+(item.amount?moneyText(item.amount,item.currency):tr('金额待补充')):group.page==='secrets'?(item.category||tr('未分类')):group.page==='todos'?item.description:item.text?.slice(0,150)}}</div></div><ArrowUpRight :size="16"/>
+      <RouterLink v-for="item in group.items" :key="item.chunk_id||item.id||item.document_id" :to="destination(group,item)" class="row row-click" @click="$emit('select')">
+        <div v-if="group.page==='knowledge'" class="row-main">
+          <div class="row-title">{{item.title}} <span v-if="freshnessLabel(item)" class="evidence-warning">{{freshnessLabel(item)}}</span></div>
+          <div class="row-meta">{{item.chunk_id?sourceLocation(item.location):tr('仅标题')}}</div>
+          <div v-if="item.text" class="row-meta">{{item.text.slice(0,150)}}</div>
+        </div>
+        <div v-else class="row-main"><div class="row-title">{{item.title||item.name||item.merchant||item.category||tr('待补全记录')}}</div><div class="row-meta">{{group.page==='finance'?(item.business_date||tr('日期待补充'))+' · '+(item.amount?moneyText(item.amount,item.currency):tr('金额待补充')):group.page==='secrets'?(item.category||tr('未分类')):item.description}}</div></div><ArrowUpRight :size="16"/>
       </RouterLink>
     </section>
   </div>

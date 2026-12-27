@@ -20,6 +20,11 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
             body = "{\"csrf_token\":\"synthetic-csrf\"}"
             headers["Set-Cookie"] = "kc_session=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Strict"
         } else if path.hasSuffix("auth/me") { body = "{\"user_id\":\"synthetic-user\",\"username\":\"demo\"}" }
+        else if path.hasSuffix("query/kb_read_article") {
+            let offline = request.url?.query?.contains("offline") == true
+            code = offline ? 503 : 404
+            body = offline ? #"{"error":{"code":"source_offline"}}"# : #"{"error":{"code":"not_found","message":"denied"}}"#
+        }
         else if path.hasSuffix("/events") {
             headers["Content-Type"] = "text/event-stream"
             body = ": heartbeat\r\n\r\nid: 1\r\ndata: {\"seq\":1,\"kind\":\"delta\",\"payload\":{\"delta\":\"中文\"}}\r\n\r\n"
@@ -58,6 +63,42 @@ struct ContractTests {
             try require(!PurchasePolicy.canFinish(serverVerified: false, environment: "sandbox", sameSession: true), "Unverified purchase finished")
             try require(!PurchasePolicy.canFinish(serverVerified: true, environment: "production", sameSession: true), "Live purchase finished")
             try require(PurchasePolicy.canFinish(serverVerified: true, environment: "sandbox", sameSession: true), "Verified purchase not finished")
+        }
+        try check("document searches send the selected library and all filters before ranking") {
+            var request = DocumentSearch(term: " CL-042 ", library: "lib", mode: .exact, format: .html,
+                                         label: "售后", days: 7, ancestor: "root")
+            let payload = request.payload(at: Date(timeIntervalSince1970: 604800))
+            try require(request.action == "kb_search" && payload["query"] == "CL-042", "Wrong retrieval operation")
+            try require(payload["library_ids"] == ["lib"] && payload["intent"] == "exact", "Missing server scope")
+            try require(payload["filters"]["ancestor_id"] == "root" && payload["filters"]["labels"] == ["售后"], "Missing metadata")
+            try require(payload["filters"]["updated_since"] == "1970-01-01T00:00:00Z", "Incorrect range")
+            request.mode = .title
+            try require(request.action == "kb_list_documents" && request.payload()["library_id"] == "lib", "Title mode used a model")
+            try require(request.payload(offset: 20)["offset"].int == 20, "Missing title page")
+            try require(DocumentSearch(term: "x").payload()["library_ids"] == .null, "All libraries must not send an empty list")
+        }
+        try check("evidence is grouped and verified by document, revision and chunk") {
+            let hit: JSONValue = ["document_id":"d","library_id":"lib","chunk_id":"c","revision":"r","text":"evidence"]
+            var neighbor = hit; neighbor["chunk_id"] = "next"
+            var foreign = hit; foreign["document_id"] = "other"; foreign["library_id"] = "another"
+            let result: JSONValue = ["items": .array([hit,hit,neighbor,foreign]),"degraded":true,
+                                     "coverage":["total":2,"indexed":1,"stale":1]]
+            let groups = DocumentSearch(term: "test", library: "lib").groups(result)
+            try require(groups.count == 1 && groups.first?["other_matches"].array.count == 1, "Incorrect deduplication or scope")
+            let payload = try DocumentEvidence.request(hit)
+            try require(payload["document_id"] == "d" && payload["revision"] == "r" && payload["neighbors"] == 1, "Missing pinned identity")
+            let evidence = try DocumentEvidence(hit: hit, response:["items":.array([hit,neighbor])])
+            try require(evidence.selected == hit && evidence.items.count == 2, "Lost neighbors")
+            let url = evidence.link(server: URL(string:"https://kb.example.com/?q=private#unsafe")!)
+            try require(url?.absoluteString == "https://kb.example.com/app/knowledge?id=d&revision=r&chunk=c", "Leaking context in evidence URL")
+            try require((try? DocumentEvidence(hit:hit,response:result)) == nil, "Cross-document context accepted")
+            try require((try? DocumentEvidence(hit:hit,response:["items":.array([hit,hit])])) == nil, "Ambiguous evidence accepted")
+            neighbor["revision"] = "newer"
+            try require((try? DocumentEvidence(hit:hit,response:["items":.array([hit,neighbor])])) == nil, "Mixed revisions accepted")
+            try require((try? DocumentEvidence(hit:hit,response:["items":[]])) == nil, "Missing chunk accepted")
+            try require(DocumentSearch.notices(result).count == 3, "Degradation or incomplete coverage omitted")
+            try require(DocumentEvidence.freshness(["freshness":"stale","is_active_revision":true]) == tr("原件已有新版"), "Stale source hidden")
+            try require(DocumentEvidence.location(["heading_path":["A","B"],"table":1,"row":4]).contains("A › B"), "No location")
         }
         try check("money remains an exact decimal string") {
             let data = Data("{\"amount\":\"9007199254740993.09\"}".utf8)
@@ -101,6 +142,25 @@ struct ContractTests {
             try require(r.value(forHTTPHeaderField: "Origin") == "https://server.example", "Origin mismatch")
             try require(r.value(forHTTPHeaderField: "Cookie") == "kc_session=synthetic-session", "Session missing")
             try require(r.value(forHTTPHeaderField: "X-CSRF-Token") == "synthetic-csrf", "CSRF missing")
+        }
+        for action in ["kb_search", "kb_list_documents"] {
+            _ = try await api.query(action, ["query": "private query"])
+            try check(action + " keeps user queries out of API URLs") {
+                guard let request = MockProtocol.captured.last else { throw Failure.assertion("Request missing") }
+                try require(request.httpMethod == "POST" && request.url?.query == nil, "Unexpected query in URL")
+                try require(request.value(forHTTPHeaderField: "X-CSRF-Token") == "synthetic-csrf", "Missing CSRF")
+                try require(request.value(forHTTPHeaderField: "Idempotency-Key") == nil, "Read treated as mutation")
+            }
+        }
+        do {
+            _ = try await api.query("kb_read_article", ["document_id": "offline"])
+            throw Failure.assertion("Missing original accepted")
+        } catch ClientError.originalUnavailable { }
+        do {
+            _ = try await api.query("kb_read_article", ["document_id": "denied"])
+            throw Failure.assertion("Denied read accepted")
+        } catch ClientError.message(let text) {
+            try check("authorization errors cannot trigger parsed fallback") { try require(text == "denied", "Wrong error") }
         }
         let payload: JSONValue = ["title": "same request", "list_id": "demo-list"]
         do { _ = try await api.command("todo_create_item", payload); throw Failure.assertion("500 accepted") } catch is ClientError { }

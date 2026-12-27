@@ -17,7 +17,8 @@ from sqlalchemy import select
 
 from .config import settings
 from .db import transaction
-from .knowledge import CHUNK_VERSION, qdrant
+from .embedding import LEGACY_CHUNK_VERSION
+from .knowledge import qdrant
 from .models import Chunk, Document, Revision
 
 
@@ -86,7 +87,7 @@ def prepare(path, source_collection):
                 raise ValueError("immutable_source_required")
             parser_version = source.parser_version
             target_revision = hashlib.sha256(
-                (source.content_hash + parser_version + CHUNK_VERSION + cfg.embedding_revision).encode()
+                (source.content_hash + parser_version + LEGACY_CHUNK_VERSION + cfg.embedding_revision).encode()
             ).hexdigest()
             chunks = [
                 {

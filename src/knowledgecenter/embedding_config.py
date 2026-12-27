@@ -17,6 +17,7 @@ from .actions import Input
 from .assistant_network import validate_endpoint
 from .common import Problem, audit, expected, fields, idempotent
 from .db import transaction
+from .embedding import parser_descriptor
 from .models import EmbeddingProfile, Vault, now, uid
 from .vault import aad, get_vault, unlock
 
@@ -76,7 +77,7 @@ def descriptor(row, collection=""):
         "sparse": False,
         "revision": fingerprint,
         "collection": collection,
-        "parser_version": "kc-parse-vision-1" if row.config["supports_images"] else "kc-parse-1",
+        **parser_descriptor(row.config["supports_images"]),
     }
 
 

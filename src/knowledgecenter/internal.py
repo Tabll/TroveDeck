@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from sqlalchemy import select
 
 from . import embedding, embedding_migrations, embedding_provider, error_reporting
@@ -236,6 +236,8 @@ class Lease(Input):
 
 
 class EmbeddingItem(Input):
+    # Indentation belongs to code excerpts and is part of the versioned model input.
+    model_config = ConfigDict(str_strip_whitespace=False)
     text: str = Field(default="", max_length=2000)
     image: str | None = Field(default=None, max_length=4 * 1024 * 1024, repr=False)
 
@@ -310,6 +312,7 @@ def renew(data: Lease, request: Request):
 
 
 class PublishedChunk(Input):
+    model_config = ConfigDict(str_strip_whitespace=False)
     id: str = Field(min_length=36, max_length=36)
     text: str = Field(min_length=1, max_length=2000)
     location: dict
@@ -335,6 +338,8 @@ def publish(data: Publish, request: Request):
         if data.revision != expected_revision or data.model_revision != target["revision"]:
             raise Problem("model_mismatch", "版本包与配置不一致", 409)
         for position, chunk in enumerate(data.chunks):
+            if not chunk.text.strip():
+                raise Problem("invalid_chunk", "片段内容不能为空", 422)
             check_secret(chunk.text)
             if chunk.id != embedding.chunk_id(doc.id, data.revision, position):
                 raise Problem("invalid_chunk", "片段标识与版本不匹配", 409)

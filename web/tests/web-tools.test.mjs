@@ -24,7 +24,7 @@ async function compile(name){
  let code=stripTypeScriptTypes(compileScript(descriptor,{id:name,inlineTemplate:true}).content)
  for(const dep of ['vue','@lucide/vue'])code=code.replaceAll(`from '${dep}'`,`from '${import.meta.resolve(dep)}'`).replaceAll(`from "${dep}"`,`from '${import.meta.resolve(dep)}'`)
  for(const dep of ['api','membershipApi'])code=code.replace(`from '../${dep}'`,`from '${fixtureURL}'`)
- for(const dep of ['readState','assistantResults'])code=code.replace(`from '../${dep}'`,`from '${new URL('../src/'+dep+'.ts',import.meta.url).href}'`)
+ for(const dep of ['readState','assistantResults','documentSearch'])code=code.replace(`from '../${dep}'`,`from '${new URL('../src/'+dep+'.ts',import.meta.url).href}'`)
  code=code.replace("from './WebUsageList.vue'",`from '${child}'`)
  return (await import(url(code))).default
 }
@@ -36,6 +36,17 @@ async function flush(){for(let i=0;i<10;i++)await nextTick()}
 async function mount(component,props={}){const root=document.createElement('div');document.body.append(root);const app=createApp(component,props);for(const [name,tag] of [['UiButton','button'],['UiDialog','section'],['UiField','label'],['UiLoadState','div'],['RouterLink','a']])app.component(name,pass(tag));app.component('UiInput',input).component('UiCheckbox',checkbox);app.mount(root);await flush();return{root,close(){app.unmount();root.remove()}}}
 const button=(root,label)=>[...root.querySelectorAll('button')].find(el=>el.textContent.trim()===label)
 after(()=>dom.window.close())
+
+test('an assistant document excerpt opens the exact historical chunk without leaking user text',async()=>{
+  fixture.state.source={document_id:'doc',revision:'revision',chunk_id:'chunk',title:'私人标题',freshness:'stale',
+    location:{heading_path:['售后'],table:1,row:4},context:[{selected:true,text:'原文'}]}
+  const view=await mount(Source,{sourceId:'document-source'})
+  try{
+    assert.match(view.root.textContent,/原件已有新版/)
+    assert.match(view.root.textContent,/售后 · 表 1 · 第 4 行/)
+    assert.equal(view.root.querySelector('a').getAttribute('href'),'/app/knowledge?id=doc&revision=revision&chunk=chunk')
+  }finally{view.close()}
+})
 
 test('opening configuration never incurs a paid request and testing requires explicit confirmation',async()=>{
  fixture.state.calls=[];const view=await mount(Settings)

@@ -30,6 +30,38 @@ private enum Failure: Error { case failed(String) }
         let rows = try await api.query("kb_list_documents", ["limit": 100])["items"].array
         guard let published = rows.first(where: { $0["title"].string == title }) else { throw Failure.failed("Published document missing") }
         let article = try await api.query("kb_read_article", ["document_id": .string(published.id)])
+        let search = DocumentSearch(term: String(title), library: published["library_id"].string, mode: .exact, format: .html)
+        let matches = try await api.query(search.action, search.payload())
+        guard matches["mode"] == "text-only", !matches["degraded"].bool,
+              search.groups(matches).contains(where: { $0.id == published.id }) else {
+            throw Failure.failed("Published title was not navigable while indexing")
+        }
+        if ProcessInfo.processInfo.environment["KC_RETRIEVAL_QA"] == "1" {
+            let query = DocumentSearch(term: "CL-042", library: published["library_id"].string, mode: .exact, label: "售后")
+            let hits = try await api.query(query.action, query.payload())
+            guard let hit = query.groups(hits).first, hit["location"]["chunk_position"].int > 30 else {
+                throw Failure.failed("Expected the dedicated long-document fixture")
+            }
+            let offline = ProcessInfo.processInfo.environment["KC_RETRIEVAL_OFFLINE"] == "1"
+            var combined = query
+            combined.mode = .search
+            let ranked = try await api.query(combined.action, combined.payload())
+            guard ranked["mode"].string == (offline ? "text-only" : "hybrid"),
+                  ranked["degraded"].bool == offline,
+                  !offline || !DocumentSearch.notices(ranked).isEmpty,
+                  combined.groups(ranked).first?["chunk_id"] == hit["chunk_id"] else {
+                throw Failure.failed("Search status or selected evidence differs from the service")
+            }
+            print("PASS native search mode and evidence match: " + ranked["mode"].string)
+            let context = try await api.query("kb_read_chunk", DocumentEvidence.request(hit))
+            let evidence = try DocumentEvidence(hit: hit, response: context)
+            let original = try await api.query("kb_read_article", ["document_id":hit["document_id"], "revision":hit["revision"]])
+            guard evidence.items.count == 3, evidence.selected["text"].string.contains("CL-042"),
+                  original["revision"] == hit["revision"], original["body"].string.contains("CL-042") else {
+                throw Failure.failed("Pinned context did not match the immutable original")
+            }
+            print("PASS native search and fixed-version context beyond the first page")
+        }
         guard article["body"].string.contains("继续编辑") else { throw Failure.failed("Published stale body") }
         print("PASS close/recover/synchronize/publish retains the latest edits")
         let edit = ArticleDraftSession(workspace: workspace, existing: article, store: store)
@@ -43,6 +75,22 @@ private enum Failure: Error { case failed(String) }
         print("PASS cross-device publication conflict preserves draft and authoritative article")
         let other = APIClient(server: server, restore: false, persist: false)
         let otherAccount = try await other.login(server: server, username: "assistant-preview", password: "synthetic-assistant-password")
+        if ProcessInfo.processInfo.environment["KC_RETRIEVAL_QA"] == "1" {
+            let titles = DocumentSearch(term: "验收目录", mode: .title)
+            let second = try await other.query(titles.action, titles.payload(offset: 20))
+            guard second["total"].int == 21, let last = titles.groups(second).first,
+                  last["title"] == "验收目录 21", last["title_only"].bool, !last["search_enabled"].bool else {
+                throw Failure.failed("Missing a title-only match beyond the initial page")
+            }
+            let policy = DocumentSearch(term: "七个自然日", mode: .exact)
+            let result = try await other.query(policy.action, policy.payload())
+            guard let old = policy.groups(result).first, old["freshness"] == "stale" else {
+                throw Failure.failed("Old indexed policy was not identified")
+            }
+            let current = try await other.query("kb_read_article", ["document_id": old["document_id"]])
+            guard current["body"].string.contains("十个自然日") else { throw Failure.failed("Wrong current policy") }
+            print("PASS title pagination, reading-only lookup and stale policy separation")
+        }
         var blocked = false
         do { _ = try await other.query("article_read_draft", ["draft_id": .string(edit.id), "account_id": otherAccount["user_id"]]) }
         catch let error as ClientError { blocked = error == .message("草稿不存在") }
@@ -76,6 +124,6 @@ private enum Failure: Error { case failed(String) }
         _ = try await api.command("kb_trash_document", ["document_id": .string(published.id), "expected_hash": afterConflict["content_hash"], "expected_version": afterConflict["lifecycle_version"]])
         // Retain synthetic original in recycle bin; no unrelated records touched.
         try await api.logout(); try await other.logout()
-        print("6 mobile REST integration groups passed on fixed synthetic preview 18066.")
+        print("Mobile REST integration groups passed on fixed synthetic preview 18066.")
     }
 }

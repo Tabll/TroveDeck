@@ -195,6 +195,27 @@ final class KnowledgeCenterUITests: XCTestCase {
         evidence.name = "subscriptions-demo-no-purchase"; evidence.lifetime = .keepAlways; add(evidence)
     }
 
+    func testFindAndVerifyDocumentExcerpt() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--screen", "knowledge", "-trove.interface.language", "zh-CN"]
+        app.launch()
+        let field = app.searchFields.firstMatch
+        guard field.waitForExistence(timeout: 10) else {
+            capture(app, "knowledge-search-initial")
+            return XCTFail("Missing document search. " + app.debugDescription)
+        }
+        field.tap(); field.typeText("NavigationStack")
+        let hit = app.descendants(matching: .any)["documents.match.demo-doc-1"].firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 10))
+        capture(app, "knowledge-evidence-results")
+        hit.tap()
+        XCTAssertTrue(app.buttons["documents.current"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["编辑"].exists)
+        capture(app, "knowledge-pinned-excerpt")
+        app.buttons["documents.current"].tap()
+        XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: 8))
+    }
+
     func testDraftRecoveryAndConversationDraftIsolation() throws {
         let app = XCUIApplication(); app.launchArguments = ["--demo", "--screen", "knowledge"]; app.launch()
         XCTAssertTrue(app.buttons["添加资料"].waitForExistence(timeout: 20)); app.buttons["添加资料"].tap(); app.buttons["新建文章"].tap()

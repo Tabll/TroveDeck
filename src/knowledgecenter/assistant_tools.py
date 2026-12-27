@@ -12,6 +12,7 @@ from .common import Actor, Problem
 from .models import Book, CalendarSchedule, Document, LedgerTransaction, Library, Salary, Todo, TodoList, User
 
 MODULES = {"knowledge", "finance", "todos", "calendar", "secret_metadata", "web"}
+RESULT_LIMIT = 24000
 TOOL_MODULES = {
     "assistant_propose_document": "knowledge",
     "assistant_propose_todos": "todos",
@@ -292,10 +293,10 @@ def preview_targets(db, run, name, arguments):
 
 def bounded_result(result):
     raw = json.dumps(result, ensure_ascii=False)
-    if len(raw) > 24000:
+    if len(raw) > RESULT_LIMIT:
         return {
             "truncated": True,
-            "preview": raw[:24000],
+            "preview": raw[:RESULT_LIMIT],
             "notice": "结果过长，请缩小范围或分页；预览不能用于完整汇总。",
         }
     return result if isinstance(result, dict) else {"result": result}
