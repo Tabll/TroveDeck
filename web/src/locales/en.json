@@ -2086,6 +2086,7 @@
   "不会调用模型或工具": "No models or tools will run",
   "本地预览": "Local preview",
   "关闭动效预览": "Close animation preview",
+  "可预览或减少动效。选择按账户保存在此浏览器。": "Preview animations or reduce motion for this account in this browser.",
   "我的 AI 记忆": "My AI memories",
   "关闭记忆管理": "Close memory settings",
   "本对话允许使用哪些资料库的记忆？全局偏好无需勾选。": "Which collections’ memories can this chat use? Global preferences are always included.",

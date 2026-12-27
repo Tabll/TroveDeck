@@ -20,13 +20,15 @@ onMounted(async()=>{await load();if(props.seed)edit()})
 </script>
 <template>
  <section id="ai-memory" class="panel memory-panel">
-  <div class="panel-head"><div><h2><Brain :size="20"/> {{ tr('AI 记忆') }}</h2><p class="footnote">{{ tr('让助手记住你的偏好，由你决定保留什么。') }}</p></div><UiButton :disabled="busy||!data" @click="edit()"><Plus :size="16"/>{{ tr('添加记忆') }}</UiButton></div>
+  <div class="panel-head"><div><h2><Brain :size="18" aria-hidden="true"/>{{ tr('AI 记忆') }}</h2><p class="footnote">{{ tr('让助手记住你的偏好，由你决定保留什么。') }}</p></div><UiButton :disabled="busy||!data" @click="edit()"><Plus :size="16"/>{{ tr('添加记忆') }}</UiButton></div>
   <div v-if="error" class="panel-body" role="alert">{{error}} <UiButton @click="load">{{ tr('重新读取') }}</UiButton></div>
   <div v-else-if="!data" class="empty">{{ tr('正在读取记忆…') }}</div>
   <template v-else>
    <div class="panel-body form-stack">
-    <UiCheckbox :model-value="data.settings.enabled" :disabled="busy||!data.allowed" @update:model-value="settings(!!$event,data.settings.suggestions)">{{ tr('在新请求中使用我的长期记忆') }}</UiCheckbox>
-    <UiCheckbox :model-value="data.settings.suggestions" :disabled="busy||!data.settings.enabled" @update:model-value="settings(data.settings.enabled,!!$event)">{{ tr('从新消息中建议记忆，保存前由我确认') }}</UiCheckbox>
+    <div class="memory-preferences">
+      <UiCheckbox :model-value="data.settings.enabled" :disabled="busy||!data.allowed" @update:model-value="settings(!!$event,data.settings.suggestions)">{{ tr('在新请求中使用我的长期记忆') }}</UiCheckbox>
+      <UiCheckbox :model-value="data.settings.suggestions" :disabled="busy||!data.settings.enabled" @update:model-value="settings(data.settings.enabled,!!$event)">{{ tr('从新消息中建议记忆，保存前由我确认') }}</UiCheckbox>
+    </div>
     <p class="footnote">{{ tr('默认关闭，仅你可查看和编辑。建议提取会使用当前模型并计入套餐用量。关闭或删除后停止用于新请求；原始聊天内容仍保留。修改会停止正在使用旧上下文的执行。') }}</p>
     <p v-if="!data.allowed" class="footnote">{{ tr('管理员已暂停长期记忆；你仍可管理和删除现有内容。') }}</p>
     <div class="memory-filter"><UiInput v-model="query" :aria-label="tr('搜索记忆')" :placeholder="tr('搜索偏好与约定…')"/><UiSelect v-model="filter" :aria-label="tr('记忆状态')" :options="[{value:'all',label:tr('全部记忆')},{value:'active',label:tr('已确认')},{value:'pending',label:tr('待确认')}]"/></div>

@@ -162,8 +162,8 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
       <div v-if="ui.error" role="alert" class="notice error"><span>{{ ui.error }}</span><UiButton class="icon-button" :aria-label="tr('关闭错误提示')" @click="ui.error = ''"><X :size="18"/></UiButton></div>
       <div v-if="ui.message" role="status" class="notice success"><span>{{ ui.message }}</span><UiButton class="icon-button" :aria-label="tr('关闭提示')" @click="ui.message = ''"><X :size="18"/></UiButton></div>
       <main class="page-content">
-        <AssistantPage v-if="inChat" ref="assistant" v-model:layout="appearance.layout" v-model:mark="appearance.mark"
-        v-model:reduced="appearance.reduced" :pinned="pinned" @sidebar="toggleSidebar"/>
+        <AssistantPage v-if="inChat" ref="assistant" v-model:layout="appearance.layout"
+          :mark="appearance.mark" :pinned="pinned" @sidebar="toggleSidebar"/>
         <HomePage :key="route.fullPath" v-else-if="page === ''"/>
         <CalendarPage :key="route.fullPath" v-else-if="page === 'calendar'"/>
         <TodosPage :key="route.fullPath" v-else-if="page === 'todos'"/>
@@ -173,7 +173,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
         <SearchPage v-else-if="page === 'search'" :key="route.fullPath"/>
         <MembershipPage v-else-if="page === 'membership'"/>
         <AdminPage v-else-if="page === 'admin'"/>
-        <SettingsPage v-else/>
+        <SettingsPage v-else :layout="appearance.layout" v-model:mark="appearance.mark" v-model:reduced="appearance.reduced"/>
       </main>
     </div>
     <nav v-if="!inChat" class="bottom-nav" :aria-label="tr('工作台')"><RouterLink v-for="item in nav" :key="item.path" :aria-label="item.label" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ mobileLabel(item) }}</span></RouterLink></nav>

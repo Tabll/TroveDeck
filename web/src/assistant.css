@@ -418,7 +418,6 @@ button.earlier-messages { display: flex; margin: 0 auto 24px; font-size: 12px; m
 .assistant-compose-toolbar button.assistant-quiet-button { border-radius: 8px; padding-inline: 6px; white-space: nowrap; font-size: 12.5px }
 .assistant-compose-toolbar button.assistant-quiet-button:hover:not(:disabled) { border-color: transparent }
 .assistant-compose-toolbar .assistant-more-options { display: none }
-.assistant-compose-toolbar button.assistant-mark-choice { gap: 5px }
 .assistant-compose-toolbar button.assistant-review { color: var(--warning); font-size: 13px }
 .assistant-context-options { display: flex; gap: 2px; align-items: center; min-width: 0; flex: none }
 .assistant-context-options .assistant-source-scope { max-width: 148px }
@@ -428,7 +427,7 @@ button.earlier-messages { display: flex; margin: 0 auto 24px; font-size: 12px; m
 .assistant-model-controls { flex: 0 1 auto; min-width: 0; gap: 3px }
 .assistant-model-controls button.assistant-model-button { max-width: 216px }
 .assistant-model-name { min-width: 0 }
-.assistant-mark-choice .agent-mark, .assistant-more-options .side-dot { color: var(--accent) }
+.assistant-more-options .side-dot { color: var(--accent) }
 .assistant-compose-card:has(.assistant-attachments) { max-height: 54dvh; overflow-y: auto }
 .assistant-source-scope[aria-pressed=true] { background: var(--surface-selected); color: var(--accent) }
 .assistant-picker-item .assistant-model-name { text-overflow: ellipsis }
@@ -479,7 +478,6 @@ button.earlier-messages { display: flex; margin: 0 auto 24px; font-size: 12px; m
   .assistant-context-options .assistant-memory-tools { padding-top: 0 }
 }
 @container thread (max-width: 415px) {
-  .assistant-mark-choice > span:not(.agent-mark), .assistant-mark-choice > svg { display: none }
   .assistant-model-controls { gap: 0 }
   .assistant-compose-toolbar button.assistant-quiet-button { gap: 4px }
 }
