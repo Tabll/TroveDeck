@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Activity } from '@lucide/vue'
 import { tr } from '../i18n.ts'
 import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { api, assistantMutation, attempt, dateText } from '../api'
@@ -11,7 +12,7 @@ async function load(){const current=++seq;try{const result=await api('assistant/
 async function save(){busy.value=true;await attempt(async()=>{const {version,...value}=form;await assistantMutation('operations/policy',{...value,expected_version:version},'PUT');editing.value=false;await load()},tr('运行限制已保存。正在执行的请求不会强行中断。'));busy.value=false}
 watch([days,model],load);onMounted(()=>{void load();timer=setInterval(()=>{if(!document.hidden)void load()},30000)});onUnmounted(()=>{seq++;clearInterval(timer)})
 </script>
-<template><section class="panel"><div class="panel-head"><div><h2>{{ tr('助手运行监控') }}</h2><p class="footnote">{{ tr('仅统计运行与用量元数据，不展示用户正文。') }}</p></div><UiButton @click="load">{{ tr('刷新') }}</UiButton></div><div class="panel-body form-stack">
+<template><section class="panel"><div class="panel-head"><div><h2><Activity :size="18" aria-hidden="true"/>{{ tr('助手运行监控') }}</h2><p class="footnote">{{ tr('仅统计运行与用量元数据，不展示用户正文。') }}</p></div><UiButton @click="load">{{ tr('刷新') }}</UiButton></div><div class="panel-body form-stack">
  <div class="form-grid"><UiField><template #label>{{ tr('统计时段') }}</template><UiSelect v-model="days" :options="[1,7,30,90].map(value=>({value,label:tr('最近 ')+value+tr(' 天')}))"/></UiField><UiField><template #label>{{ tr('模型') }}</template><UiSelect v-model="model" :options="[{value:'',label:tr('全部模型')},...props.models.filter(m=>m.kind==='model').map(m=>({value:m.id,label:m.name}))]"/></UiField></div>
  <p v-if="error" class="inline-error">{{error}}</p>
  <template v-if="data"><div class="ops-cards"><div v-for="(label,key) in {running:tr('全站执行中'),queued:tr('全站等待中'),awaiting_approval:tr('全站待审批')}" :key="key"><span>{{label}}</span><strong>{{data.current[key]||0}}</strong></div><div><span>{{ tr('全站用量待核对') }}</span><strong>{{data.unresolved.calls}}</strong><small>{{ tr('保留预占 {0}', tokenText(data.unresolved.held_tokens)) }}</small></div></div>

@@ -221,6 +221,125 @@ async function mountSettings(t, { path = '/settings', width = 1360, failActivity
   return { ...view, select }
 }
 
+async function mountAdmin(t, { path = '/admin', width = 1360, admin = true } = {}) {
+  const fixtures = {
+    'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC', admin },
+    'admin/membership': {
+      users: [], total: 0, plans: [], stats: { users: 0, vip: 0, disabled: 0, unresolved: 0 },
+      settings: { registration_enabled: false, daily_registration_limit: 10 },
+    },
+    'admin/billing': { integrations: [], products: [], testers: [], callback_base: '/callback/' },
+    'assistant/connections': { items: [] },
+    'admin/speech/usage': { items: [], total: 0, totals: { confirmed: 0, held: 0, unknown: 0 } },
+    'admin/web-tools/usage': { items: [], total: 0, totals: { search: {}, fetch: {} } },
+    embedding: { current: { name: 'Local', model: 'demo', dimensions: 1024 }, profiles: [], migrations: [] },
+    storage: { current: { version: 1 }, connections: [], migrations: [] },
+    'system/status': { source_available: true },
+  }
+  return mount(t, null, req => fixtures[req.path], { preference, path, width })
+}
+
+test('admin links keep the query, highlight only one section and preserve browser history', async t => {
+  const { doc, requests, router } = await mountAdmin(t, { path: '/admin?source=bookmark#members' })
+  const rail = doc.querySelector('.admin-workspace .settings-nav')
+  assert.equal(rail.querySelectorAll('a').length, 7)
+  assert.equal(rail.querySelectorAll('[aria-current=page]').length, 1)
+  assert.ok(!doc.querySelector('.settings-switcher'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me', 'admin/membership'])
+  rail.querySelector('a[href$="#embedding-settings"]').click()
+  await flush()
+  assert.equal(router.currentRoute.value.query.source, 'bookmark')
+  assert.equal(rail.querySelector('[aria-current=page]').textContent.trim(), '检索模型')
+  assert.equal(rail.querySelectorAll('[aria-current=page]').length, 1)
+  assert.ok(doc.querySelector('#embedding-settings') && !doc.querySelector('.admin-stats'))
+  assert.equal(requests.at(-1).path, 'embedding')
+  router.back()
+  await flush()
+  assert.ok(doc.querySelector('.admin-stats'))
+  router.forward()
+  await flush()
+  assert.ok(doc.querySelector('#embedding-settings'))
+  assert.ok(requests.every(r => !r.body))
+})
+
+test('mobile admin actions refresh only the active panel and protect drafts on resize', async t => {
+  const { doc, requests, router, media, ui } = await mountAdmin(t, { width: 390 })
+  const menu = () => doc.querySelector('.settings-switcher [role=combobox]')
+  const refresh = () => doc.querySelector('.settings-switcher > .icon-button')
+  const resize = async small => {
+    media.matches = small
+    media.dispatchEvent(new doc.defaultView.Event('change'))
+    await flush()
+  }
+  assert.equal(menu().textContent.trim(), '用户与套餐')
+  assert.ok(!doc.querySelector('.settings-nav'))
+  refresh().click()
+  await flush()
+  assert.equal(requests.filter(r => r.path === 'admin/membership').length, 2)
+  menu().click()
+  await flush()
+  assert.equal(doc.querySelectorAll('[role=option]').length, 7)
+  const option = label => [...doc.querySelectorAll('[role=option]')].find(el => el.textContent.trim() === label)
+  option('联网服务').click()
+  await flush()
+  assert.equal(router.currentRoute.value.hash, '#web-tools')
+  const field = doc.querySelector('.settings-content input[type=password]')
+  field.value = 'local-draft'
+  field.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }))
+  const reads = requests.length
+  await resize(false)
+  assert.equal(doc.querySelector('.settings-nav [aria-current]').textContent.trim(), '联网服务')
+  await resize(true)
+  assert.equal(doc.querySelector('.settings-content input[type=password]'), field)
+  assert.equal(requests.length, reads)
+  await router.push('/admin#billing')
+  await flush()
+  assert.ok(!doc.querySelector('.settings-content input[type=password]'))
+  assert.equal(menu().textContent.trim(), '订阅与账单')
+  refresh().click()
+  await flush()
+  assert.deepEqual(requests.slice(-2).map(r => r.path), ['admin/billing','admin/membership'])
+  await router.push('/admin#web-tools')
+  await flush()
+  assert.equal(doc.querySelector('.settings-content input[type=password]').value, '')
+  menu().click()
+  await flush()
+  for (const key of ['End', 'Enter']) {
+    menu().dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
+    await flush()
+  }
+  assert.equal(router.currentRoute.value.hash, '#storage-config')
+  assert.deepEqual(requests.slice(-2).map(r => r.path), ['storage','system/status'])
+  assert.ok(doc.querySelector('.storage-status') && !refresh())
+  ui.user.admin = false
+  await flush()
+  assert.ok(!doc.querySelector('.admin-workspace, .settings-switcher, .storage-status'))
+  assert.ok(doc.querySelector('main').textContent.includes('仅管理员可访问'))
+  assert.ok(requests.every(r => !r.body))
+})
+
+test('member management tabs respond to arrows and Home/End without issuing new requests', async t => {
+  const { doc, requests } = await mountAdmin(t)
+  const active = () => doc.querySelector('.membership-tabs [aria-selected=true]')
+  const count = requests.length
+  for (const [key, label] of [['ArrowRight','套餐设置'], ['End','注册设置'], ['Home','用户与用量'], ['ArrowLeft','注册设置']]) {
+    active().dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
+    await flush()
+    assert.equal(active().textContent.trim(), label)
+    assert.equal(doc.activeElement, active())
+    assert.equal(doc.querySelectorAll('.membership-tabs [tabindex="0"]').length, 1)
+    assert.equal(doc.getElementById(active().getAttribute('aria-controls')).getAttribute('aria-labelledby'), active().id)
+  }
+  assert.equal(requests.length, count)
+})
+
+test('a non-admin mobile direct link exposes no sections and makes no admin requests', async t => {
+  const { doc, requests } = await mountAdmin(t, { path: '/admin#storage-config', width: 320, admin: false })
+  assert.ok(doc.querySelector('main').textContent.includes('仅管理员可访问'))
+  assert.ok(!doc.querySelector('.settings-switcher, .settings-content'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me'])
+})
+
 test('personal settings own language and local motion, and preserve other workspace choices', async t => {
   const { doc, click, storage, requests } = await mountSettings(t)
   assert.ok(doc.querySelector('.workspace-sidebar a[href$="/settings"]'))

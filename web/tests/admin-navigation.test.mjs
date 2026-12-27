@@ -20,9 +20,18 @@ const panel = name => ({setup(_, {expose}) { onMounted(()=>mounted.push(name)); 
 export const MembershipAdmin=panel('members'), BillingAdmin=panel('billing'), AssistantSettings=panel('assistant'), WebToolsSettings=panel('web'), SpeechSettings=panel('speech'), EmbeddingSettings=panel('embedding'), StorageSettings=panel('storage'), StorageStatus=panel('status')
 `)
 const fixtures = await import(fixturesURL)
-const { descriptor } = parse(readFileSync(new URL('../src/pages/AdminPage.vue', import.meta.url), 'utf8'))
-let code = stripTypeScriptTypes(compileScript(descriptor, { id:'admin-test', inlineTemplate:true }).content)
-for (const name of ['vue','vue-router','@lucide/vue']) code = code.replaceAll(`from '${name}'`, `from '${import.meta.resolve(name)}'`).replaceAll(`from "${name}"`, `from '${import.meta.resolve(name)}'`)
+dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+function compile(file) {
+ const { descriptor } = parse(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8'))
+ let source = stripTypeScriptTypes(compileScript(descriptor, { id:'admin-test', inlineTemplate:true }).content)
+ for (const name of ['vue','vue-router','@lucide/vue']) {
+  const url = import.meta.resolve(name)
+  source = source.replaceAll(`from '${name}'`, `from '${url}'`).replaceAll(`from "${name}"`, `from '${url}'`)
+ }
+ return source.replace(/^import '.*\.css'$/gm, '')
+}
+const layoutURL = moduleURL(compile('components/SettingsLayout.vue'))
+let code = compile('pages/AdminPage.vue').replace("from '../components/SettingsLayout.vue'", `from '${layoutURL}'`)
 code = code.replace("from '../api'", `from '${fixturesURL}'`).replace("from '../adminNavigation'", `from '${navigationURL}'`)
 code = code.replace(/import (\w+) from '..\/components\/\w+.vue'/g, (_,name) => `import { ${name} } from '${fixturesURL}'`)
 const {default: AdminPage} = await import(moduleURL(code))
@@ -36,13 +45,13 @@ async function mount(isAdmin, path) {
  fixtures.ui.user.admin=isAdmin; fixtures.mounted.length=0; fixtures.unmounted.length=0
  const routing=router(); await routing.push(path); await routing.isReady()
  const container=document.createElement('div');document.body.append(container)
- const app=createApp(AdminPage).use(routing); app.mount(container); await nextTick()
+ const app=createApp(AdminPage).use(routing).component('UiSelect', {}); app.mount(container); await nextTick()
  return {routing,container, async navigate(path){await routing.push(path); await nextTick()}, destroy(){app.unmount();container.remove()}}
 }
 
 test('saved system configuration links redirect while personal anchors and query parameters survive',async()=>{
  const routing=router()
- for (const hash of ['#assistant-config','#speech-settings','#embedding-settings','#storage-config']) {
+ for (const hash of ['#billing','#assistant-config','#web-tools','#speech-settings','#embedding-settings','#storage-config']) {
   await routing.push({path:'/settings',hash,query:{source:'saved-link'}})
   assert.equal(routing.currentRoute.value.path,'/admin')
   assert.equal(routing.currentRoute.value.hash,hash)

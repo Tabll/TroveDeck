@@ -1,26 +1,134 @@
-.admin-navigation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 28px; }
-.admin-navigation a { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 18px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--muted); transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
-.admin-navigation a > svg { flex-shrink: 0; }
-.admin-navigation strong { display: block; color: var(--text); font-size: 14px; font-weight: 600; }
-.admin-navigation small { display: block; margin-top: 5px; font-size: 11px; line-height: 1.5; }
-.admin-navigation a:hover { border-color: var(--control-hover); }
-.admin-navigation a.selected { border-color: var(--accent); background: var(--surface-selected); color: var(--accent); }
-.admin-navigation a:focus-visible { border-color: var(--control-focus); }
-.admin-scope { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
-.admin-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
-.admin-section-heading h2 { font-size: 18px; }
-.admin-section-heading p { margin: 7px 0 0; font-size: 13px; color: var(--muted); }
-.storage-status .status-line { gap: 16px; }
-.storage-status .status-line strong { text-align: right; overflow-wrap: anywhere; }
-@media (max-width: 1100px) { .admin-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) {
-  .admin-navigation { gap: 8px; margin-bottom: 22px; }
-  .admin-navigation a { gap: 9px; padding: 14px 11px; }
-  .admin-navigation strong { font-size: 13px; }
-  .admin-navigation small { font-size: 10px; }
-  .admin-scope { display: none; }
-  .admin-section-heading { align-items: flex-start; }
+.admin-scope { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px }
+.admin-workspace .settings-content > * { min-width: 0 }
+.admin-workspace .settings-content > :is(.notice, .toolbar, p, .section-label, h3) { margin: 0 }
+.admin-workspace .settings-content > .notice { padding: 12px 16px; line-height: 1.65 }
+.admin-workspace .settings-content > .panel > .panel-head > div:first-child { flex: 1 1 180px; min-width: 0 }
+.admin-workspace .settings-content > .panel > form > .panel-body { padding: var(--settings-block) var(--settings-inset) }
+.admin-workspace .settings-content > .panel > form > .toolbar {
+  margin: 0;
+  border-top: 1px solid var(--border);
+  gap: 8px;
 }
+.admin-workspace .settings-content > .footnote { line-height: 1.65 }
+.admin-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+.admin-section-heading h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.5; letter-spacing: 0 }
+.admin-section-heading p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted) }
+.admin-section-heading .ui-button { flex: none }
+.admin-workspace :is(.storage-status .status-line, .storage-current) { gap: 16px }
+.storage-status .status-line strong { text-align: right; overflow-wrap: anywhere }
+.admin-workspace :is(.storage-current > div, .storage-section-heading h3, .storage-history-row > div) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-workspace .storage-section-heading { flex-wrap: wrap }
+.admin-workspace .storage-current > div { flex: 1 }
+.admin-workspace .storage-connections { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)) }
+.admin-workspace .storage-start-controls { min-width: min(280px, 100%) }
+.admin-workspace .storage-actions .ui-button { max-width: 100%; white-space: normal; line-height: 1.5 }
+.member-plans { display: grid; gap: var(--settings-block) }
+.member-plans > :is(.section-label, .footnote) { margin: 0 }
+.member-plans .plan-primary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px }
+.admin-workspace .plan-grid { grid-template-columns: repeat(auto-fit, minmax(min(258px, 100%), 1fr)); gap: 16px }
+.admin-workspace .plan-card { min-width: 0; overflow-wrap: anywhere; padding: var(--settings-inset) }
+
+/* The account totals form a single, compact strip in the content column. */
+.admin-stats {
+  container: account-totals / inline-size;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  background: var(--border);
+  box-shadow: var(--shadow-panel);
+}
+.admin-stats > div {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 18px var(--settings-inset);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.admin-stats svg { width: 18px; height: 18px; color: var(--accent) }
+.admin-stats strong {
+  grid-column: 1 / -1;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@container account-totals (max-width: 650px) {
+  .admin-stats > div { grid-column: span 2; padding: 14px; font-size: 12px; gap: 6px }
+  .admin-stats strong { font-size: 21px }
+}
+@container account-totals (max-width: 460px) {
+  .admin-stats > div { display: flex; flex-wrap: wrap; padding: 12px }
+  .admin-stats svg { display: none }
+  .admin-stats strong { margin-left: auto; font-size: 19px }
+}
+.membership-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  justify-self: start;
+  width: min(100%, 460px);
+  gap: 4px;
+  border-radius: var(--radius-control);
+  padding: 4px;
+  background: var(--surface-soft);
+}
+.membership-tabs .ui-button {
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 8px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.membership-tabs .ui-button:hover { background: var(--surface-hover) }
+.membership-tabs .ui-button.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--border);
+  box-shadow: var(--shadow-panel);
+}
+.membership-tabs .ui-button:focus-visible { outline: 2px solid var(--control-focus); outline-offset: -2px }
+.admin-filter .inline-search { min-width: 0 }
+.admin-filter > .ui-select { width: 194px; flex: none }
+.member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px var(--settings-inset);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.member-identity { display: flex; align-items: center; gap: 12px; min-width: 0 }
+.member-identity > div:last-child { min-width: 0 }
+.member-initial {
+  width: 38px;
+  height: 38px;
+  background: var(--surface-selected);
+  color: var(--accent);
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-weight: 600;
+}
+.member-row-plan, .member-row-usage { display: flex; flex-direction: column; align-items: flex-start; gap: 6px }
+.member-row-plan .badge { max-width: 100%; white-space: normal }
+.member-row-plan small, .member-row-usage small { color: var(--muted); font-size: 12px; line-height: 1.5 }
+.admin-workspace .pagination { flex-wrap: wrap }
 
 .web-usage-panel { margin-top: 24px; }
 .web-usage-filters { display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)) auto auto; align-items: end; gap: 12px; }
@@ -29,4 +137,53 @@
 @media (max-width: 1100px) { .web-usage-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 500px) { .web-usage-panel .panel-head { flex-wrap: wrap; gap: 12px; } .web-usage-summary { gap: 16px; flex-direction: column; } }
 
-.web-tools-heading > .ui-button { flex-shrink: 0; white-space: nowrap; }
+/* Use the available panel width, including when the main sidebar is also pinned. */
+.admin-workspace .settings-content > .panel { container: admin-panel / inline-size }
+@container admin-panel (max-width: 850px) {
+  .admin-workspace .web-usage-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .admin-workspace .speech-usage-filters > .ui-field:first-child { grid-column: 1 / -1 }
+}
+@container admin-panel (max-width: 720px) {
+  .member-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 14px }
+  .member-identity, .member-manage { grid-row: 1 / 3 }
+  .member-manage { grid-column: 3 }
+  .member-row-plan, .member-row-usage { grid-column: 2 }
+}
+@container admin-panel (max-width: 570px) {
+  .admin-workspace .assistant-connection-row { display: grid; grid-template-columns: 21px minmax(0, 1fr); align-items: start }
+  .admin-workspace .assistant-connection-row > .assistant-settings-actions { grid-column: 2; margin-left: 0 }
+  .admin-filter .inline-search { flex-basis: 100%; max-width: none }
+  .admin-filter > .ui-select { width: 100% }
+  .member-row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px }
+  .member-identity, .member-manage { grid-row: 1 }
+  .member-manage { grid-column: 2 }
+  .member-row-plan, .member-row-usage {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+  }
+  .member-row-usage { justify-content: space-between }
+  .admin-workspace .storage-current { flex-wrap: wrap; gap: 12px }
+  .admin-workspace .storage-current > div { flex-basis: calc(100% - 68px) }
+  .admin-workspace .storage-current > :is(.badge, .backup-configure) { margin-left: 0 }
+  .admin-workspace .storage-start-controls { flex-wrap: wrap; flex-basis: 100% }
+  .admin-workspace .storage-start-controls .ui-select { flex-basis: 100% }
+  .admin-workspace .storage-history-row { flex-wrap: wrap; gap: 8px }
+}
+@container admin-panel (max-width: 405px) {
+  .admin-workspace .web-usage-filters > .ui-field { grid-column: 1 / -1 }
+  .admin-workspace .pagination > div { width: 100% }
+  .admin-workspace .pagination button { flex: 1 }
+}
+@media (max-width: 767px) {
+  .membership-tabs { width: 100% }
+  .membership-tabs .ui-button { min-height: 44px; font-size: 13px; padding-inline: 3px }
+  .admin-workspace .settings-switcher .ui-select-trigger { padding-block: 3px }
+  .admin-workspace .settings-switcher .ui-select-trigger > span { white-space: normal; line-height: 1.35 }
+  .admin-section-heading { display: none }
+  .admin-section-heading.web-tools-heading { display: block }
+  .web-tools-heading :is(h2, .ui-button) { display: none }
+  .web-tools-heading p { margin: 0 }
+}

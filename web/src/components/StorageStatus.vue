@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { tr } from '../i18n.ts'
 import { onMounted, ref } from 'vue'
-import { RefreshCw } from '@lucide/vue'
+import { Activity, RefreshCw } from '@lucide/vue'
 import { api, dateText } from '../api'
 import { useReadState } from '../readState'
 
@@ -14,7 +14,7 @@ defineExpose({ refresh })
 
 <template>
   <section class="panel storage-status">
-    <div class="panel-head"><h2>{{ tr('运行状态') }}</h2><UiButton class="icon-button" :aria-label="tr('刷新存储运行状态')" :disabled="state.pending" @click="refresh"><RefreshCw :size="17"/></UiButton></div>
+    <div class="panel-head"><h2><Activity :size="18" aria-hidden="true"/>{{ tr('运行状态') }}</h2><UiButton class="icon-button" :aria-label="tr('刷新存储运行状态')" :disabled="state.pending" @click="refresh"><RefreshCw :size="17"/></UiButton></div>
     <div class="panel-body">
       <UiLoadState :state="state" :loading-text="tr('正在读取存储与备份状态…')" @retry="refresh">
         <div class="status-line"><span>{{ tr('原件连接') }}</span><strong>{{ storage.source_available === false ? tr('暂不可用') : storage.storage_migrating ? tr('迁移中 · 写入暂停') : tr('正常') }}</strong></div>
