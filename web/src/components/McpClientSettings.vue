@@ -12,7 +12,7 @@ let disposed = false
 const dialog = ref(false), busy = ref(false), token = ref('')
 const name = ref(''), days = ref(90)
 const scope = reactive<Record<string, boolean>>({}), ids = reactive<Record<string, string>>({})
-const permissions = computed(() => [['kb:read',tr('检索与阅读资料')],['finance:read',tr('查询账本')],['todo:read',tr('查询待办')],['todo:write',tr('编辑与完成待办')],['todo:execute',tr('领取与执行待办')],['finance:write',tr('创建账本交易')],['secrets:metadata:read',tr('凭据目录（无明文）')]])
+const permissions = computed(() => [['kb:read',tr('检索与阅读资料')],['kb:structure',tr('读取段落、链接与模板（需阅读权限）')],['kb:propose',tr('提交段落提案（需阅读和结构权限）')],['finance:read',tr('查询账本')],['todo:read',tr('查询待办')],['todo:write',tr('编辑与完成待办')],['todo:execute',tr('领取与执行待办')],['finance:write',tr('创建账本交易')],['secrets:metadata:read',tr('凭据目录（无明文）')]])
 const connection=computed(()=>JSON.stringify({mcpServers:{TroveDeck:{url:location.origin+'/mcp',headers:{Authorization:'Bearer '+(token.value||tr('<独立客户端 Token>'))}}}},null,2))
 
 async function load() {
@@ -27,6 +27,12 @@ async function create() {
     const scopes = Object.fromEntries(permissions.value.filter(([key]) => scope[key]).map(([key]) =>
       [key, (ids[key] || '*').split(',').map(x => x.trim()).filter(Boolean)]))
     if (!Object.keys(scopes).length) throw new Error(tr('至少选择一个授权范围'))
+    if (scopes['kb:structure'] || scopes['kb:propose']) {
+      const grants = ['kb:read','kb:structure',...(scopes['kb:propose']?['kb:propose']:[])]
+        .map(key=>scopes[key]||[]).filter(ids=>!ids.includes('*'))
+      if(grants.length&&!grants[0].some((id:string)=>grants.every(ids=>ids.includes(id))))
+        throw new Error(tr('段落授权需与阅读权限至少共用一个空间，提交提案还需勾选结构读取。'))
+    }
     const data = await api('clients', { method: 'POST', body: JSON.stringify({ name: name.value, scopes, expires_days: days.value }) })
     if (dialog.value) token.value = data.token
     await load()

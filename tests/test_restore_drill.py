@@ -44,6 +44,49 @@ from knowledgecenter.restore import fence_restored_work
 from knowledgecenter.vault_ops import restore_machine
 
 
+def seed_block_workspace(client, call, read, user, library, document):
+    from test_document_blocks import base, blocks, make
+    from test_document_paragraphs import suggestion
+
+    first = blocks(read, document)[0]
+    href = f"/app/knowledge?id={document['id']}&block={first['block_id']}&embed=1"
+    source = make(call, library, '<p>{{topic}}</p><p><a href="' + href + '">Live</a></p>', search_enabled=False)
+    template = call("kb_save_template", {**base(source), "name": "Recovery"}).json()
+    key = {"template_id": template["id"], "template_version": 1, "values": {"topic": "Restore"}}
+    draft = call("kb_use_template", {**key, "title": "Private restore draft"}).json()
+    scopes = {scope: [library] for scope in ("kb:read", "kb:structure", "kb:propose")}
+    client_id = client.post("/api/v1/clients", json={"name": "proposal-restore", "scopes": scopes}).json()["id"]
+    with transaction() as db:
+        pending = invoke(
+            db,
+            Actor(user, "client:" + client_id, kind="ai", scopes=scopes),
+            "kb_propose_paragraphs",
+            suggestion(document, [first], ["Do not reapply after recovery."]),
+            str(uuid4()),
+        )
+    return first, source["id"], key, draft["id"], pending["artifact_id"], client_id
+
+
+def verify_block_restore(db, user, saved):
+    from knowledgecenter.models import AssistantArtifact, TemplateUse
+
+    first, source, key, draft_id, artifact_id, client_id = saved
+    person = Actor(user, "restore-block-check")
+    result = invoke(db, person, "kb_read_blocks", {"document_id": first["document_id"]})
+    assert result["items"] == [first]
+    outgoing = invoke(db, person, "kb_document_links", {"document_id": source})["items"]
+    assert len(outgoing) == 1 and outgoing[0]["embedded"]
+    assert outgoing[0]["block_id"] == first["block_id"] and outgoing[0]["excerpt"] == first["text"]
+    assert "Restore" in invoke(db, person, "kb_preview_template", key)["text"]
+    assert db.get(TemplateUse, draft_id).properties == key["values"]
+    draft = invoke(db, person, "article_read_draft", {"draft_id": draft_id, "account_id": user})
+    assert draft["state"] == "active" and "Restore" in draft["body"]
+    assert db.get(Client, client_id).revoked_at is not None
+    pending = db.get(AssistantArtifact, artifact_id)
+    assert pending.state == "expired" and pending.payload == {} and pending.byte_size == 0
+    assert not invoke(db, person, "kb_paragraph_inbox", {})["items"]
+
+
 @pytest.mark.parametrize("reading_only", [False, True])
 def test_real_encrypted_database_restore_and_fencing(
     client, call, read, user, tmp_path, monkeypatch, database_container, reading_only
@@ -208,8 +251,12 @@ def test_real_encrypted_database_restore_and_fencing(
         },
     )
     assert result.status_code == 200
+    saved_blocks = None
+    if os.environ.get("KC_EXPORT_RESTORE_FIXTURE") != "1":
+        current = read("kb_list_documents")["items"][0]
+        saved_blocks = seed_block_workspace(client, call, read, user, library, current)
     if reading_only:
-        document = read("kb_list_documents")["items"][0]
+        document = current
         call("kb_update_document", {"document_id": document["id"], "expected_version": document["lifecycle_version"], "expected_hash": document["content_hash"], "search_enabled": False, "favorite": True, "labels": ["restore-only"]})
     if os.environ.get("KC_EXPORT_RESTORE_FIXTURE") == "1":
         with transaction() as db:
@@ -568,6 +615,8 @@ def test_real_encrypted_database_restore_and_fencing(
                 restored_version = invoke(db, Actor(user, "restore-version-check"), "kb_read_source_version", {
                     "document_id": document["id"], "version_id": source_history["items"][0]["id"]})
                 assert restored_version["article"]["body"] == original.decode()
+                if saved_blocks:
+                    verify_block_restore(db, user, saved_blocks)
                 assert db.get(User,user).theme_color == "#7656a6"
                 assert db.get(User,user).theme_mode == "system"
                 assert db.get(User,user).theme_version == 2

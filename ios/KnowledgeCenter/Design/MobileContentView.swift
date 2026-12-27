@@ -11,6 +11,8 @@ struct MobileContentView: UIViewRepresentable {
     var mode = "html"
     var draft: ArticleDraftSession? = nil
     var imageData: String? = nil
+    var insertion: PageLinkInsertion? = nil
+    var onReference: (PageReference) -> Void = { _ in }
     var onChange: (String, Int) -> Void = { _, _ in }
     var onImage: () -> Void = {}
     var onHeight: (CGFloat) -> Void = { _ in }
@@ -48,6 +50,7 @@ struct MobileContentView: UIViewRepresentable {
         weak var view: WKWebView?
         var ready = false
         var lastImage: String?
+        var lastInsertion: UUID?
         static func json(_ value: String) -> String { String(decoding: try! JSONEncoder().encode(value), as: UTF8.self) }
         func configure() {
             guard ready, let parent else { return }
@@ -77,6 +80,11 @@ struct MobileContentView: UIViewRepresentable {
                 "documentKey": .string(parent.draft?.id ?? "read"),
                 "disabled": .bool(parent.draft?.publishing ?? false), "sourceUrl": parent.draft?.value["source_url"] ?? ""]
             if let bytes = try? APIClient.encode(data) { view?.evaluateJavaScript("window.kc.configure(\(String(decoding: bytes, as: UTF8.self)))", completionHandler: nil) }
+            if let item = parent.insertion, item.id != lastInsertion, parent.draft?.valid == true,
+               let bytes = try? APIClient.encode(item.payload) {
+                lastInsertion = item.id
+                view?.evaluateJavaScript("window.kc.insertLink(\(String(decoding: bytes, as: UTF8.self)))", completionHandler: nil)
+            }
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "kc-editor",
@@ -92,6 +100,7 @@ struct MobileContentView: UIViewRepresentable {
                 if parent.mode == "edit", parent.draft?.valid == true { parent.onChange(value["html"].string, value["pending"].int) }
             case "pickImage": if parent.mode == "edit", parent.draft?.valid == true { parent.onImage() }
             case "link":
+                if let reference = PageReference(value["href"].string) { parent.onReference(reference); return }
                 if let url = URL(string: value["href"].string), ["https", "http"].contains(url.scheme ?? ""), url.user == nil, url.password == nil { UIApplication.shared.open(url) }
             case "image":
                 guard let draft = parent.draft, draft.valid else { return }

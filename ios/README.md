@@ -39,6 +39,12 @@
 
 搜索支持综合、原词和仅标题三种方式，长按文档可搜本页及子页。搜索和助手来源可核对指定版本的命中段与前后文，也可复制证据链接。按[检索联调步骤](../tools/qa/retrieval/README.md)准备独立合成服务，再用 `KC_RETRIEVAL_QA=1 tools/ios/test_mobile_integration.sh` 运行额外的真实 REST 用例。
 
+## 文档内容块和模板
+
+连接支持 schema 0029 的服务后，从当前文章进入“段落与 AI”或“段落链接”。可复制同一服务器下的链接、查看入链与出链、选段问答和核对提案。正文编辑器用链接按钮选择页面或同步引用。知识库菜单可打开空间模板与修改建议。模板及采纳结果按返回 ID 打开本人新草稿，需单独发布。
+
+[专项联调](../tools/qa/blocks/README.md)使用合成数据和独立模拟器。`KC_BLOCKS_QA=1` 扩展 REST 集成，UI 用例只在命名为 `TroveDeck Blocks QA` 的专用设备运行。演示模式不访问预览服务。
+
 ## 连接与安全
 
 默认占位地址为 `https://kb.example.com`，可在登录页展开服务器连接配置你的 HTTPS 根地址；仅 loopback 开发地址允许 HTTP。Cookie 和 CSRF 保存在设备 Keychain（WhenUnlockedThisDeviceOnly），密码不保存；接口请求使用私有无磁盘缓存 URLSession、拒绝重定向、系统 TLS 和既有服务端权限。资金通过 Decimal / 十进制字符串，不用 Double 计算。时间显示 `YYYY-MM-DD HH:mm:ss`，业务日期保持 `YYYY-MM-DD`。

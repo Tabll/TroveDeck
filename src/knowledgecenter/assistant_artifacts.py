@@ -62,7 +62,7 @@ class TodoProposal(Input):
 class ArtifactDecision(Input):
     expected_version: int = Field(ge=1)
     fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
-    operation: Literal["draft", "todos", "reject"]
+    operation: Literal["draft", "todos", "paragraphs", "reject"]
     confirmed: bool = False
     library_id: UUID | None = None
     list_id: UUID | None = None
@@ -73,7 +73,9 @@ class ArtifactDecision(Input):
         if self.operation != "reject" and not self.confirmed:
             raise ValueError("请先核对并确认")
         if len(set(self.selected)) != len(self.selected) or any(i < 0 for i in self.selected):
-            raise ValueError("待办选择无效")
+            raise ValueError("条目选择无效")
+        if self.operation == "paragraphs" and (not self.library_id or self.list_id or not self.selected):
+            raise ValueError("请选择资料库和要采纳的段落")
         if self.operation == "draft" and (not self.library_id or self.list_id or self.selected):
             raise ValueError("请选择草稿资料库")
         if self.operation == "todos" and (not self.list_id or not self.selected or self.library_id):
@@ -98,7 +100,8 @@ def owned(db, actor, artifact_id):
     if not row or row.owner_id != actor.user_id:
         raise Problem("not_found", "成果不存在", 404)
     from .assistant_runtime import owned_run
-    owned_run(db, actor, row.run_id)
+    if row.run_id:
+        owned_run(db, actor, row.run_id)
     return row
 
 
@@ -134,28 +137,32 @@ def changes(before, after):
         "format": after["format"]}
 
 
-def create(db, run, kind, title, payload, source_ids):
+def create(db, run, kind, title, payload, source_ids, *, proposer=None):
     from .membership import active_account, entitlement, storage_totals
-    user = active_account(db, run.owner_id, lock=True)
+    owner = run.owner_id if run else proposer.user_id
+    user = active_account(db, owner, lock=True)
     source_ids = list(dict.fromkeys(source_ids))
-    require_sources(db, run, source_ids)
+    if run:
+        require_sources(db, run, source_ids)
     size = len(json.dumps(payload, ensure_ascii=False).encode())
     if size > 256000:
         raise Problem("artifact_size", "成果过大，请拆成更小的提案", 413)
-    if db.scalar(select(func.count()).select_from(AssistantArtifact).where(AssistantArtifact.run_id == run.id)) >= 12:
+    if run and db.scalar(select(func.count()).select_from(AssistantArtifact).where(AssistantArtifact.run_id == run.id)) >= 12:
         raise Problem("artifact_limit", "本轮最多生成 12 份成果", 409)
-    if db.scalar(select(func.count()).select_from(AssistantArtifact).where(AssistantArtifact.owner_id == run.owner_id, AssistantArtifact.state == "proposed")) >= 100:
+    if db.scalar(select(func.count()).select_from(AssistantArtifact).where(AssistantArtifact.owner_id == owner, AssistantArtifact.state == "proposed")) >= 100:
         raise Problem("artifact_limit", "请先保存或拒绝现有待审阅成果", 409)
     limit = entitlement(db, user)["limits"]["storage_bytes"]
     if limit is not None and storage_totals(db, user.id)["bytes"] + size > limit:
         raise Problem("storage_quota", "文档空间不足，无法保留新成果", 409)
-    row = AssistantArtifact(id=uid(), owner_id=run.owner_id, run_id=run.id, kind=kind,
+    row = AssistantArtifact(id=uid(), owner_id=owner, run_id=run.id if run else None, kind=kind,
+        target_document_id=payload["document_id"] if kind == "paragraphs" else None,
         title=title, payload=payload, source_ids=source_ids, byte_size=size, state="proposed", version=1, receipt={}, created_at=now())
     db.add(row)
     db.flush()
     from .assistant_runtime import emit
-    emit(db, run, "artifact", metadata(row))
-    audit(db, Actor(run.owner_id, "assistant:" + run.id, kind="assistant"), "assistant.artifact_proposed", row.id, kind=kind)
+    if run:
+        emit(db, run, "artifact", metadata(row))
+    audit(db, proposer or Actor(run.owner_id, "assistant:" + run.id, kind="assistant"), "assistant.artifact_proposed", row.id, kind=kind)
     return {"artifact_id": row.id, "state": "proposed", "notice": "已准备成果，等待本人在成果面板审阅。尚未保存文档或创建待办。"}
 
 
@@ -191,6 +198,12 @@ def read(db, actor, row):
     result = {**metadata(row), "payload": row.payload,
         "sources": [public_source(db, item, reference_actor(actor.user_id)) for item in sources]}
     result["source_unavailable"] = len(sources) != len(row.source_ids) or any(not item["available"] for item in result["sources"])
+    if row.kind == "paragraphs" and row.state == "proposed":
+        from .document_paragraphs import replay
+        try:
+            replay(db, row, list(range(len(row.payload["changes"]))))
+        except Problem as error:
+            result["conflict"] = error.message
     if row.kind == "document" and row.payload.get("document_id") and row.state == "proposed":
         try:
             _, before = check_target(db, reference_actor(actor.user_id), row.payload)
@@ -223,7 +236,7 @@ def decide(db, actor, artifact_id, data, key):
     embedding.fence(db)
     document_policy.fence(db)
     row = owned(db, actor, artifact_id)
-    if data.operation == "draft":
+    if data.operation in {"draft", "paragraphs"}:
         library = library_get(db, actor, str(data.library_id), "kb:write")
         db.get(Library, library.id, with_for_update=True)
     from .membership import active_account
@@ -244,9 +257,12 @@ def decide(db, actor, artifact_id, data, key):
             row.state, row.payload, row.byte_size = "rejected", {}, 0
             receipt = {}
         else:
-            run = db.get(AssistantRun, row.run_id)
-            sources = require_sources(db, run, row.source_ids)
-            if data.operation == "draft":
+            run = db.get(AssistantRun, row.run_id) if row.run_id else None
+            sources = require_sources(db, run, row.source_ids) if run else []
+            if data.operation == "paragraphs":
+                from .document_paragraphs import adopt
+                receipt = adopt(db, actor, row, data)
+            elif data.operation == "draft":
                 if row.kind != "document":
                     raise Problem("artifact_kind", "此成果不能保存为文档", 422)
                 payload = row.payload

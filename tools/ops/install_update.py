@@ -22,8 +22,8 @@ def stage_dir() -> Path:
 STAGING = stage_dir()
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--migrate-from", choices=["0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027"])
-parser.add_argument("--migrate-to", choices=["0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"])
+parser.add_argument("--migrate-from", choices=["0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"])
+parser.add_argument("--migrate-to", choices=["0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029"])
 args = parser.parse_args()
 if bool(args.migrate_from) != bool(args.migrate_to):
     raise SystemExit("Both explicit migration revisions are required")
@@ -48,6 +48,7 @@ if args.migrate_to and (args.migrate_from, args.migrate_to) not in {
     ("0025", "0026"),
     ("0026", "0027"),
     ("0027", "0028"),
+    ("0028", "0029"),
 }:
     raise SystemExit("Only one reviewed adjacent migration is permitted")
 

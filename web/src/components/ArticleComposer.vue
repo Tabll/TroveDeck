@@ -7,12 +7,23 @@ import { api, command, dateText, query, ui } from '../api'
 import { ARTICLE_MAX_BYTES, sanitizeArticle } from '../richArticle'
 import { DraftSession, draftData, draftFingerprint, type DraftBody, type DraftRecord } from '../articleDrafts'
 import { allowDraftCache, cacheDraft, localDrafts, registerDraftEditor, removeLocalDraft, removeUnchangedDraft } from '../articleDraftCache'
+import DocumentLinkPicker from './DocumentLinkPicker.vue'
+import { fitsEditorBody, linkText, type InternalLink } from '../documentBlocks'
 import RichArticleEditor from './RichArticleEditor.vue'
 import UiDialog from './ui/UiDialog.vue'
 import { documentTemplates } from '../documentWorkspace'
 
 const props=defineProps<{open:boolean;libraries:{id:string;name:string}[];initialLibrary:string;documentId?:string;draftId?:string;localKey?:string;embedded?:boolean;initialParent?:string|null;initialTemplate?:string}>()
 const emit=defineEmits<{close:[];saved:[libraryId:string,documentId:string]}>()
+const picking = ref(false), plain = ref<{ $el:HTMLTextAreaElement }>()
+function insertLink(link:InternalLink) {
+  const input=plain.value?.$el
+  const at=input?.selectionStart??draft.body.length
+  const value=linkText(link,draft.format)
+  draft.body=draft.body.slice(0,at)+value+draft.body.slice(input?.selectionEnd??at)
+  picking.value=false
+  void nextTick(()=>{input?.focus();input?.setSelectionRange(at+value.length,at+value.length)})
+}
 const draft=reactive<DraftBody>(draftData({library_id:'',format:'html'}))
 const saving=ref(false),loading=ref(false),loaded=ref(false),error=ref(''),notice=ref(''),conflict=ref(false),discarding=ref(false)
 const imageState=ref({busy:false,pending:0}),revision=ref(0),editorKey=ref('')
@@ -67,7 +78,7 @@ async function initialize(){
       else if(local)record=structuredClone(local)
       else throw Error(tr('此草稿已经发布或丢弃，请从文档或草稿箱重新打开。'))
       notice.value=notice.value||tr('已恢复上次未发布的草稿。发布前可继续修改。')
-    }else if(props.documentId){record=makeRecord(articleData(await query('kb_read_article',{document_id:props.documentId})));record.synced=draftFingerprint(record.data)}
+    }else if(props.documentId){record=makeRecord(articleData(await query('kb_read_article',{document_id:props.documentId,with_blocks:true})));record.synced=draftFingerprint(record.data)}
     else{record=makeRecord(draftData({library_id:props.libraries.some(item=>item.id===props.initialLibrary)?props.initialLibrary:props.libraries[0]?.id||'',parent_id:props.initialParent||null,body:documentTemplates.find(item=>item.id===props.initialTemplate)?.body||''}));record.synced=draftFingerprint(record.data)}
     if(token!==generation||ui.user?.user_id!==owner)return
     if(local&&record.key===local.key){
@@ -104,7 +115,7 @@ async function save(){
   saving.value=true;error.value=''
   try{
     if(!draft.title.trim()||!draft.body.trim())throw Error(tr('请填写文章标题和正文。'))
-    if(new TextEncoder().encode(draft.body).length>ARTICLE_MAX_BYTES)throw Error(tr('含图片的文章最大 20 MiB，请拆分后发布。'))
+    if(!fitsEditorBody(draft.body,draft.format,ARTICLE_MAX_BYTES))throw Error(tr('含图片的文章最大 20 MiB，请拆分后发布。'))
     if(session.record.version===0&&!session.dirty)session.record.synced=''
     await session.flush()
     if(session.dirty||['closed','conflict'].includes(session.status))throw Error(session.error||tr('草稿尚未同步，确认保存后才能发布。'))
@@ -122,7 +133,7 @@ async function copyDraft(){
 async function latest(){
   if(blocked.value||!session||!draft.document_id)return
   loading.value=true;error.value=''
-  try{const data=articleData(await query('kb_read_article',{document_id:draft.document_id}));await session.cache();session.dispose();attach(makeRecord(data));await session!.cache();await session!.flush();conflict.value=false;notice.value=tr('正在编辑最新版。之前的草稿已保留在草稿箱，可随时取回。')}catch(e:any){error.value=e.message}finally{loading.value=false}
+  try{const data=articleData(await query('kb_read_article',{document_id:draft.document_id,with_blocks:true}));await session.cache();session.dispose();attach(makeRecord(data));await session!.cache();await session!.flush();conflict.value=false;notice.value=tr('正在编辑最新版。之前的草稿已保留在草稿箱，可随时取回。')}catch(e:any){error.value=e.message}finally{loading.value=false}
 }
 async function discard(){
   if(blocked.value||!session)return;saving.value=true;error.value=''
@@ -159,9 +170,10 @@ onBeforeUnmount(()=>{generation++;retire();unregister();clearInterval(retry);win
           <UiField><template #label>{{ tr('文章标题') }}</template><UiInput v-model="draft.title" :placeholder="tr('给这篇文章起一个标题')" required maxlength="300" autofocus :disabled="blocked"/></UiField>
           <div class="form-grid"><UiField><template #label>{{ tr('保存到') }}</template><UiSelect v-model="draft.library_id" :options="libraries.map(item=>({value:item.id,label:item.name}))" required :disabled="blocked||editing" @change="draft.parent_id=null"/></UiField><UiField v-if="draft.format==='html'"><template #label>{{ tr('来源链接') }} <span class="muted">{{ tr('选填') }}</span></template><UiInput v-model="draft.source_url" type="url" placeholder="https://…" maxlength="2000" :disabled="blocked"/></UiField></div>
           <div v-if="!editing" class="document-create-policy"><UiCheckbox v-model="draft.search_enabled" :disabled="blocked">{{ tr('参与全文检索与 AI 读取') }}</UiCheckbox><small>{{draft.search_enabled?tr('发布后建立检索索引。'):tr('仅用于阅读和编辑，不向检索模型发送正文或图片。')}}{{draft.parent_id?tr(' · 将发布为所选页面的子页面'):''}}</small></div>
-          <div class="article-body-label">{{ tr('正文') }} <span class="muted">{{ tr('{0} 字符', characterCount) }}</span></div>
+          <DocumentLinkPicker v-if="picking" :library-id="draft.library_id" @pick="insertLink" @close="picking=false"/>
+          <div class="article-body-label"><UiButton v-if="draft.format!=='html'" type="button" :disabled="blocked" @click="picking=true">{{tr('插入站内链接')}}</UiButton>{{ tr('正文') }} <span class="muted">{{ tr('{0} 字符', characterCount) }}</span></div>
           <RichArticleEditor v-if="draft.format==='html'" :key="editorKey" v-model="draft.body" :library-id="draft.library_id" :source-url="draft.source_url" :disabled="saving||loading" @state="imageState=$event"/>
-          <UiInput v-else v-model="draft.body" as="textarea" class="article-body" :aria-label="tr('文章正文')" required :disabled="blocked"/>
+          <UiInput v-else ref="plain" v-model="draft.body" as="textarea" class="article-body" :aria-label="tr('文章正文')" required :disabled="blocked"/>
           <p class="composer-hint">{{draft.format==='html'?tr('可粘贴网页文字、图片与排版；未处理完成的图片也随草稿保留。每篇最多 24 张图片、共 20 MiB，单图最大 5 MiB。'):tr('保留原有纯文本或 Markdown 格式。草稿不会进入检索，发布后保留历史版本。')}}</p>
         </template><UiButton v-else-if="!loading" type="button" @click="initialize">{{ tr('重新读取') }}</UiButton>
       </div>

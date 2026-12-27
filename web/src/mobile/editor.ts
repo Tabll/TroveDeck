@@ -1,3 +1,4 @@
+import { BlockIdentity, insertPageLink } from '../blockIdentity'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
@@ -60,7 +61,7 @@ function action(label: string, apply: () => void) {
 function setup() {
   toolbar.replaceChildren(); content.replaceChildren(); errors.replaceChildren(); pending.clear()
   editor = new Editor({ element: content, content: '<p></p>',
-    extensions: [StarterKit.configure({ link: { openOnClick: false, autolink: false, protocols: ['https','http','mailto'] } }), ArticleImage.configure({allowBase64:true}), TableKit, TextStyleKit, TextAlign.configure({types:['heading','paragraph']})],
+    extensions: [BlockIdentity, StarterKit.configure({ link: { openOnClick: false, autolink: false, protocols: ['https','http','mailto'] } }), ArticleImage.configure({allowBase64:true}), TableKit, TextStyleKit, TextAlign.configure({types:['heading','paragraph']})],
     editorProps: { attributes: editorAttributes(),
       handlePaste: (_view,event) => { const html=event.clipboardData?.getData('text/html'); if(!html)return false; event.preventDefault(); paste(html); return true },
       transformPastedHTML: html => sanitizeArticle(html, true),
@@ -110,6 +111,7 @@ const controls = {
     }
     resize()
   },
+  insertLink(link:{label:string;href:string}) { if(editor&&insertPageLink(editor,link))changed() },
   insertImage(data:string) { if(!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(data))return; editor?.chain().focus().setImage({src:data}).run() },
   imageResult(id:string, data:string, error:string) {
     if(!pending.has(id))return

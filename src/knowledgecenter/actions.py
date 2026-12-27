@@ -64,7 +64,7 @@ def invoke(db, actor, name, payload, key=None):
             ],
         ) from None
 
-    if name.startswith("kb_"):
+    if name.startswith("kb_") or name == "assistant_propose_paragraphs":
         from . import document_policy, embedding
         from .storage import fence
         fence(db, write=entry.write)
@@ -79,10 +79,15 @@ def invoke(db, actor, name, payload, key=None):
     result = (
         idempotent(db, actor, name, data.model_dump(mode="json"), key, execute) if entry.write else execute()
     )
-    if name == "article_save_draft":
+    if name == "kb_propose_paragraphs":
+        # Idempotent replay must still respect a later reading-only switch, deletion or scope change.
+        from .document_paragraphs import target
+        target(db, actor, data)
+    if name in {"article_save_draft", "kb_use_template"}:
         # A delayed retry must not report a stale successful save after another tab published,
         # discarded, or advanced the draft. The cached response contains metadata, never its body.
         from .article_drafts import active_version, identity, owned
-        identity(actor, data.account_id)
-        active_version(owned(db, actor, data.draft_id), result["version"])
+        if name == "article_save_draft":
+            identity(actor, data.account_id)
+        active_version(owned(db, actor, result["id"]), result["version"])
     return result

@@ -12,6 +12,13 @@ enabled_tools = [
   "kb_read_document",
   "kb_read_chunk",
   "kb_status",
+  # Optional with kb:read and kb:structure on the same library
+  # "kb_read_blocks",
+  # "kb_document_links",
+  # "kb_list_templates",
+  # "kb_preview_template",
+  # Optional with both scopes above and kb:propose. Owner review is required.
+  # "kb_propose_paragraphs",
   "finance_list_books",
   "finance_list_accounts",
   "finance_list_transactions",

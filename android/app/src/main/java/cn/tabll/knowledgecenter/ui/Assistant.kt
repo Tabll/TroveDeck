@@ -1122,6 +1122,13 @@ fun HistoryDialog(w: Workspace, dismiss: () -> Unit) {
 
 @Composable
 private fun ArtifactsPanel(w: Workspace) {
+    var paragraph by remember(w.accountScope) { mutableStateOf<PageTool.Review?>(null) }
+    paragraph?.let { item ->
+        DocumentToolDialog(w, item) {
+            paragraph = null
+            w.task { w.assistant.loadArtifacts() }
+        }
+    }
     var detail by remember { mutableStateOf<Obj?>(null) }
     var confirmation by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf("") }
@@ -1131,7 +1138,8 @@ private fun ArtifactsPanel(w: Workspace) {
         w.assistant.artifacts.forEach { value ->
             TextButton(
                 onClick = {
-                    w.task {
+                    if (value.str("kind") == "paragraphs") paragraph = PageTool.Review(value.id)
+                    else w.task {
                         detail = w.api.call("assistant/artifacts/${value.id}")
                         val document = detail!!.str("kind") == "document"
                         destination =

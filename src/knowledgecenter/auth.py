@@ -22,6 +22,8 @@ DUMMY_HASH = hasher.hash(secrets.token_urlsafe(32))
 PERMISSIONS = {
     "kb:read",
     "kb:write",
+    "kb:structure",
+    "kb:propose",
     "finance:read",
     "finance:write",
     "todo:read",

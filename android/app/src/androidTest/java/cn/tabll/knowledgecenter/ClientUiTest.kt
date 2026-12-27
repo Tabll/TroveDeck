@@ -768,6 +768,69 @@ class ClientUiTest {
     }
 
     @Test
+    fun paragraphProposalCreatesOneDraftAndEditorCanInsertAnInternalLink() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("kcBlocks") == "true")
+        val d = w.documents
+        compose.runOnIdle {
+            w.tab = 1
+            d.open(d.items.first { it.str("title") == "季度回顾 · 改进计划" })
+        }
+        compose.waitUntil(15000) { d.article != null }
+        val original = d.article!!.str("content_hash")
+        compose.onNodeWithTag("article.blocks").performClick()
+        compose.waitUntil(12000) { compose.onAllNodesWithContentDescription("选择第 2 段").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("选择第 2 段").performClick()
+        compose.onNodeWithContentDescription("选择第 3 段").performClick()
+        compose.onNodeWithText("交给助手 · 2 段").performClick()
+        compose.onNodeWithTag("paragraph.instruction").performTextInput("Rewrite both paragraphs")
+        compose.onNodeWithText("生成修改建议").performScrollTo().performClick()
+        compose.waitUntil(30000) { compose.onAllNodesWithText("修改建议").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("修改建议").performScrollTo().performClick()
+        compose.waitUntil(12000) { compose.onAllNodesWithTag("paragraph.review").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("paragraph.accept.0").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("paragraph.accept.1").assertIsOff()
+        compose.onNodeWithTag("paragraph.review").performScrollToNode(hasTestTag("paragraph.saveDraft"))
+        compose.onNodeWithTag("paragraph.saveDraft").performClick()
+        compose.waitUntil(15000) { d.editor != null && d.capture != null }
+        val html = d.editor!!.str("body")
+        assertTrue(html.contains("合成建议"))
+        assertTrue(html.contains("负责人每周检查服务记录。"))
+        assertTrue(html.contains("<strong>七天</strong>"))
+        assertEquals(original, d.article!!.str("content_hash"))
+        compose.onNodeWithTag("article.link").performClick()
+        compose.waitUntil(12000) { compose.onAllNodesWithText("售后操作指南").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("售后操作指南").performClick()
+        compose.waitUntil(15000) { d.editor?.str("body")?.contains("/app/knowledge?id=") == true && d.draftSynced }
+        assertEquals("true", evaluate("!!document.querySelector('.tiptap a[href^=\"/app/knowledge?id=\"]')"))
+        val id = d.editor!!.str("draft_id")
+        compose.runOnIdle { d.closeEditor() }
+        compose.waitUntil(15000) { d.editor == null && w.busy == 0 }
+        assertNull(d.capture)
+        compose.runOnIdle { d.openDraft(id) }
+        compose.waitUntil(15000) { d.editor?.str("draft_id") == id && w.busy == 0 }
+        assertTrue(d.editor!!.str("body").contains("售后操作指南"))
+        // Close immediately, even before the next WebView has mounted.
+        compose.runOnIdle { d.closeEditor() }
+        compose.waitUntil(15000) { d.editor == null && w.busy == 0 }
+        assertNull(d.capture)
+    }
+
+    @Test
+    fun templatePreviewIsReadOnlyAndUsesNamedFields() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("kcBlocks") == "true")
+        compose.runOnIdle { w.tab = 1 }
+        compose.onNodeWithText("空间模板").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("项目简报").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("template.use").onFirst().performClick()
+        compose.onNodeWithTag("template.title").performTextInput("Preview QA")
+        compose.onNodeWithText("项目").performTextInput("June")
+        compose.onNodeWithText("负责人").performTextInput("Iris")
+        compose.onNodeWithText("预览文字").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("负责人 Iris", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertNull(w.documents.editor)
+    }
+
+    @Test
     fun richTextAutosaveLocalRecoveryAndPublish() {
         val title = "Android 界面编辑验收 " + java.util.UUID.randomUUID().toString().take(6)
         compose.runOnIdle {

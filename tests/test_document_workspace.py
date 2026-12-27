@@ -72,7 +72,9 @@ def test_workspace_hierarchy_favorites_labels_and_conflicts(call, read):
     assert read("kb_read_article", {"document_id": child["id"]})["title"] == "Team decisions"
     children = read("kb_list_document_children", {"library_id": parent["library_id"]})
     assert children["total"] == 1 and children["items"][0]["children_count"] == 1
-    assert read("kb_document_navigation", {"document_id": child["id"]})["ancestors"][0]["id"] == parent["id"]
+    nav = read("kb_document_navigation", {"document_id": child["id"]})
+    assert nav["document"]["id"] == child["id"] and nav["document"]["source_path"]
+    assert nav["ancestors"][0]["id"] == parent["id"]
     summary = read("kb_workspace_summary", {"library_id": parent["library_id"]})
     assert summary == {"total": 2, "favorites": 1, "searchable": 2, "trash": 0, "labels": ["Decisions", "Project"]}
     assert call("kb_update_document", {**version(child), "favorite": False}, ok=False).status_code == 409

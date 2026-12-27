@@ -24,7 +24,7 @@ STAGING = stage_dir()
 ROOT = Path("/srv/knowledgecenter")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--image", default="knowledgecenter/service:0.1.0")
-parser.add_argument("--component", choices=["assistant", "storage", "embedding", "workspace", "membership", "vault", "memory", "foundation", "documents", "results", "web", "speech", "billing"], default="assistant")
+parser.add_argument("--component", choices=["assistant", "storage", "embedding", "workspace", "membership", "vault", "memory", "foundation", "documents", "results", "web", "speech", "billing", "blocks"], default="assistant")
 args = parser.parse_args()
 if not args.image.startswith("knowledgecenter/service:"):
     raise SystemExit("Only a TroveDeck service image is allowed")

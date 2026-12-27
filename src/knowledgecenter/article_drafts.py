@@ -7,13 +7,13 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
 from .actions import Input, Page, action
-from .article_content import ARTICLE_MAX_BYTES
+from .article_content import ARTICLE_MAX_BYTES, EDITOR_MAX_BYTES, fits_editor_size
 from .articles import EDITABLE, ArticleCreate, ArticleUpdate, save_article
 from .common import Problem, audit, fields
 from .document_policy import human_only
 from .knowledge import document_get, library_get
 from .membership import active_account, entitlement, storage_totals
-from .models import ArticleDraft, Document, Library, now
+from .models import ArticleDraft, Document, Library, TemplateUse, now
 
 DRAFT_LIMIT = 30
 DRAFT_BYTES = 100 * 1024 * 1024
@@ -37,7 +37,7 @@ class DraftSave(DraftChange):
     document_id: str | None = None
     parent_id: str | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=300)
-    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=ARTICLE_MAX_BYTES)
+    body: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=EDITOR_MAX_BYTES)
     source_url: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=2000)
     format: Literal["html", "markdown", "text"] = "html"
     search_enabled: bool = True
@@ -140,7 +140,7 @@ def save_draft(db, actor, data):
         from .document_workspace import validate_parent
         validate_parent(db, actor, data.library_id, data.parent_id)
     size = len(data.body.encode()) + len(data.title.encode()) + len(data.source_url.encode())
-    if size > ARTICLE_MAX_BYTES:
+    if size > ARTICLE_MAX_BYTES and (data.format != "html" or not fits_editor_size(data.body, size)):
         raise Problem("draft_too_large", "含图片的草稿最大 20 MiB，请拆分后保存", 413)
     count, used = db.execute(select(func.count(), func.coalesce(func.sum(ArticleDraft.byte_size), 0)).where(
         ArticleDraft.owner_id == actor.user_id, ArticleDraft.state == "active")).one()
@@ -150,6 +150,28 @@ def save_draft(db, actor, data):
     limit = entitlement(db, user)["limits"]["storage_bytes"]
     if increase > 0 and (used + increase > DRAFT_BYTES or (limit is not None and storage_totals(db, user.id)["bytes"] + increase > limit)):
         raise Problem("draft_storage_quota", "草稿空间不足，当前修改仍需保留在本机；请清理草稿或调整空间额度", 409)
+    if row and data.format != "html" and row.block_plan and row.body != data.body:
+        # The adopted text may still be edited by the reviewer. Reconcile
+        # against that draft, never against guessed offsets in the original.
+        from .document_block_content import Parsed
+        try:
+            edited = Parsed(data.body, data.format)
+            prior = Parsed(row.body, data.format)
+            if [b.signature for b in prior.blocks] == [pair[1] for pair in row.block_plan]:
+                before = {"rows": [[identity, b.kind, signature] for (identity, signature), b
+                                   in zip(row.block_plan, prior.blocks, strict=True)]}
+                result = edited.assign(row.document_id, f"draft:{row.id}:{row.version}", before, edited=True)
+                row.block_plan = [[key, signature] for key, _, signature, _ in result["rows"]]
+            else:
+                row.block_plan = None
+        except Problem:
+            # Block support must not prevent the owner from saving a large draft.
+            row.block_plan = None
+    if row and row.library_id != data.library_id:
+        # A copy moved out of its template's space is now an ordinary draft.
+        # Never expose its field values in a rollup across a space boundary.
+        if origin := db.get(TemplateUse, row.id):
+            db.delete(origin)
     if not row:
         row = ArticleDraft(id=str(data.draft_id), owner_id=actor.user_id, version=0)
         db.add(row)
@@ -163,6 +185,7 @@ def save_draft(db, actor, data):
 
 
 def finish(row, state):
+    row.block_plan = None
     row.state, row.body, row.title, row.source_url, row.byte_size = state, "", "", "", 0
     row.version += 1
     row.updated_at = now()
@@ -184,6 +207,8 @@ def discard_draft(db, actor, data):
     if not row or row.owner_id != actor.user_id:
         raise Problem("not_found", "草稿不存在", 404)
     active_version(row, data.expected_version)
+    if origin := db.get(TemplateUse, row.id):
+        db.delete(origin)
     finish(row, "discarded")
     audit(db, actor, "kb.draft_discarded", row.id)
     return metadata(row)
@@ -204,9 +229,10 @@ def publish_draft(db, actor, data):
     document = document_get(db, actor, row.document_id, "kb:write") if row.document_id else None
     payload = ArticleUpdate(**body, document_id=document.id, expected_hash=row.base_hash, expected_version=row.base_version) if document else ArticleCreate(**body, library_id=row.library_id, parent_id=row.parent_id, search_enabled=row.search_enabled)
     # Release only this working copy's allocation in the same transaction as publication.
+    block_plan = row.block_plan
     finish(row, "published")
     db.flush()
-    result = save_article(db, actor, payload, document)
+    result = save_article(db, actor, payload, document, block_plan=block_plan)
     row.document_id = result["id"]
     audit(db, actor, "kb.draft_published", row.id, document_id=result["id"])
     return {"draft": metadata(row), "document": result}

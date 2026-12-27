@@ -45,6 +45,8 @@ val bundleEditor by
         inputs.dir("../../web/src/mobile")
         inputs.files(
             "../../web/src/richArticle.ts",
+            "../../web/src/documentBlocks.ts",
+            "../../web/src/blockIdentity.ts",
             "../../web/src/assistantResults.ts",
             "../../web/src/i18n.ts",
             "../../web/src/locales/shared/interface.en.json",

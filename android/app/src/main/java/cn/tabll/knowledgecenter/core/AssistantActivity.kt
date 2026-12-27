@@ -95,6 +95,11 @@ fun activityTitle(step: Obj): String {
         else ->
             toolLabel(step.child("preview").str("label"), name).ifEmpty {
                 when (name) {
+                    "kb_read_blocks" -> tr("文档段落")
+                    "kb_document_links" -> tr("双向链接")
+                    "kb_list_templates" -> tr("空间模板")
+                    "kb_preview_template" -> tr("预览文字")
+                    "assistant_propose_paragraphs" -> tr("逐段修改")
                     "kb_search" -> tr("搜索知识库")
                     "kb_read_document" -> tr("阅读资料")
                     "kb_read_article" -> tr("阅读文章")

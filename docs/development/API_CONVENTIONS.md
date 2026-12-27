@@ -62,11 +62,13 @@ schema 0009 为 users 增加四列，默认空显示名称、人物图标、松�
 
 ## MCP 目录
 
-当前可注册 **26 项**工具，实际发现结果再按客户端权限过滤：
+当前可注册 **31 项**工具，实际发现结果再按客户端权限和资源交集过滤。
 
 | 范围 | 工具 | 默认客户端示例 |
 | --- | --- | --- |
 | 知识查询（5） | kb_list_libraries、kb_search、kb_read_document、kb_read_chunk、kb_status | 开启 |
+| 知识结构（4） | kb_read_blocks、kb_document_links、kb_list_templates、kb_preview_template | 另行授予 kb:read 和 kb:structure |
+| 段落提案（1） | kb_propose_paragraphs | 还需 kb:propose，不能采纳或发布 |
 | 账本查询（5） | finance_list_books、finance_list_accounts、finance_list_transactions、finance_summarize、finance_get_transaction | 开启 |
 | 账本写入（4） | finance_prepare_entry、finance_create_entry、finance_commit_draft、finance_reverse_entry | 另行授权 |
 | 待办查询（4） | todo_list_lists、todo_list_items、todo_get_item、todo_summary | 开启 |
@@ -80,11 +82,17 @@ schema 0009 为 users 增加四列，默认空显示名称、人物图标、松�
 
 ## 文档检索和固定证据
 
-Web、iOS 和 Android 用 `POST /api/v1/query/kb_search` 及带查询词的 `POST /api/v1/query/kb_list_documents`，JSON 请求体直接放查询参数，沿用会话与 CSRF 校验。保留旧版 GET。MCP 用 `kb:read` 授权调用同一个 `kb_search`，工具目录保持五个知识只读工具，标题浏览接口未开放给 MCP。
+Web、iOS 和 Android 用 `POST /api/v1/query/kb_search` 及带查询词的 `POST /api/v1/query/kb_list_documents`，JSON 请求体直接放查询参数，沿用会话与 CSRF 校验。保留旧版 GET。MCP 用 `kb:read` 授权调用同一个 `kb_search`，只有此权限时保持五个知识只读工具，标题浏览接口未开放给 MCP。
 
 - `query` 去首尾空白后 1–1000 字符。`library_ids` 省略或为 `null` 表示本人获准范围，空数组表示不选任何库，最多指定 100 个。`intent` 默认 `search`，传 `exact` 只做字面匹配。`filters` 支持 `labels`、`formats`、`ancestor_id` 和带时区的 `updated_since`。契约与示例见[检索设计](../architecture/DOCUMENT_RETRIEVAL.md#接口与定位)。
 - 返回 `items` 和独立的 `title_matches`。后者不携带正文引用。旧客户端忽略新增字段即可。综合搜索是 Top-K，未承诺分页全量。人用 `kb_list_documents` 按标题找文档时传单数 `library_id`、`query` 最多 300 字符、`sort=title`、`limit`、`offset` 及同一组 `filters`，返回 `items / total`。
 - `kb_read_chunk` 提交 `document_id / revision / chunk_id` 和 `neighbors`（默认 0，最大 2）。兼容旧客户端省略文档 ID，提供时三者必须一致。`kb_read_document` 用同一 `revision` 和 `next_cursor` 继续。若缺少或无权访问片段则停止，不能自动打开当前版。
+
+## 块、链接、模板与段落审批
+
+- `POST /api/v1/query/{name}` 使用 JSON 请求体提交 `kb_read_blocks`、`kb_document_links`、`kb_list_templates`、`kb_preview_template`。`kb_template_pages` 和 `kb_paragraph_inbox` 仅限本人。分页读取段落需沿用 `expected_hash / expected_version` 和服务返回的 `next_offset`。
+- 空间模板的 `kb_save_template`、`kb_archive_template` 与 `kb_use_template` 走本人命令入口。使用模板创建新的私人草稿。HTML 阅读可用 `kb_read_article(with_blocks=true)`，仅本人当前版有编辑标记。
+- `POST /api/v1/assistant/paragraph-runs` 启动选段问答或逐段提案。本人通过 `POST /api/v1/assistant/artifacts/{id}/decision` 提交 `operation=paragraphs`、选择项和确认，或用 `reject` 拒绝。MCP 仅能用 `kb_propose_paragraphs` 和 `idempotency_key` 提议。参数、上限、冲突处理和授权交集见[完整契约](../architecture/DOCUMENT_BLOCKS.md)。
 
 ## 网页专用功能与文件端点
 

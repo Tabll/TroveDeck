@@ -1,7 +1,8 @@
 import { tr, translatedLabels } from './i18n.ts'
-export type SourceScope = {mode:'all'|'libraries'|'documents';library_ids:string[];document_ids:string[]}
+export type SourceScope = {mode:'all'|'libraries'|'documents';library_ids:string[];document_ids:string[];block_ids?:string[];expected_hash?:string;expected_version?:number;ask_only?:boolean}
 export const allSources = ():SourceScope => ({mode:'all',library_ids:[],document_ids:[]})
 export function scopeLabel(scope:SourceScope) {
+ if(scope.block_ids?.length)return tr('仅限所选 {0} 段',scope.block_ids.length)
  return scope.mode==='all'?tr('全部获准资料'):scope.mode==='libraries'?tr('{0} 个资料库', scope.library_ids.length):tr('{0} 篇文档', scope.document_ids.length)
 }
 export function sourceLocation(location:any) {

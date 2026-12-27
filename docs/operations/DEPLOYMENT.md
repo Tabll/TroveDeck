@@ -94,8 +94,9 @@ docker compose --env-file /srv/knowledgecenter/private/compose.env -f /srv/knowl
 
 ## 数据库迁移、模型与调度边界
 
-- **显式相邻迁移**：`install_update.py` 仅接受显式相邻版本参数（如 `--migrate-from 0027 --migrate-to 0028`），要求源库版本精确匹配且近一小时内已有通过校验的完整检查点，随后使用一次性 `kc_owner` 连接执行 Alembic 升级；常驻 `kc_app` 角色不提升权限。主服务与 Worker 必须同步更新。
-- **发布前隔离探针**：`tools/ops/verify_assistant_runtime.py --component <module> --image <candidate>` 可在服务器临时内部网络与一次性 PostgreSQL 18 容器中验证非空相邻迁移和 `kc_app` / `kc_vault` 权限隔离，不挂载生产目录。探针脚本默认从运维用户家目录（或 `KC_STAGE_DIR`）读取。
+- `install_update.py` 仅接受**显式相邻迁移**参数（如 `--migrate-from 0028 --migrate-to 0029`），要求源库版本精确匹配且近一小时内已有通过校验的完整检查点，随后使用一次性 `kc_owner` 连接执行 Alembic 升级。常驻 `kc_app` 角色不提升权限。主服务与 Worker 必须同步更新。
+- [文档内容块与模板](../architecture/DOCUMENT_BLOCKS.md#升级与恢复)使用 schema 0029。相邻升级保留旧原件、哈希、历史版本和私人草稿，无需向量重建。先用测试账号核对旧档、段落链接、提案和本人草稿。产生块映射、模板、关联或段落提案后禁止直接降级。
+- 使用 `tools/ops/verify_assistant_runtime.py --component <module> --image <candidate>` 运行**发布前隔离探针**。探针在服务器临时内部网络与一次性 PostgreSQL 18 容器中验证非空相邻迁移和 `kc_app` / `kc_vault` 权限隔离，不挂载生产目录。探针脚本默认从运维用户家目录（或 `KC_STAGE_DIR`）读取。对 `0028 → 0029`，暂存 [blocks_probe.py](../../tools/ops/blocks_probe.py)，使用 `--component blocks`。核验 `role_split`、`preserved_keys_and_originals`、`private_draft_conflict`、`stable_blocks_and_backlinks`、`template_copy` 和 `temporary_resources_removed` 均为真。
 - **禁止盲目降级**：包含不可变版本目录、附件、记忆围栏、会员计量或订阅账单的新写入后，不要直接 `alembic downgrade` 或仅回退旧镜像；确需回滚时按 [备份恢复](BACKUP_RECOVERY.md) 从配套检查点恢复。
 - **单进程运行约束**：`kb-service` 默认保持单 Uvicorn worker 进程，重启时自动将未完成的助手执行与审批标为中断，不自动重放未知外部副作用。
 - **调度开关**：`KB_SCHEDULER_ENABLED` 在 `test` / `restore` 环境强制禁用；生产环境如需显式透传关闭，请参考 [配置说明](../../config/README.md)。

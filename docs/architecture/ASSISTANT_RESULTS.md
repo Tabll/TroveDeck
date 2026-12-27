@@ -28,7 +28,9 @@
 
 ## 成果提案
 
-`assistant_propose_document` 和 `assistant_propose_todos` 只生成 `assistant_artifacts`，不是文档发布或待办创建。此两项内部操作不弹工具写入审批，但不会因此获得业务写入授权；普通 MCP 不可调用，也不授予助手读取私人草稿的能力。
+`assistant_propose_document`、`assistant_propose_todos` 和 `assistant_propose_paragraphs` 只生成待审阅的 `assistant_artifacts`。本人另行决定是否采纳。普通 MCP 不可调用这些内部动作，获准客户端可用 `kb_propose_paragraphs` 单独提交段落提案。两条路径均不能读取私人草稿。
+
+[选段问答与修改](DOCUMENT_BLOCKS.md#选段问答与修改)使用独立会话。限制到 `block_ids` 时仅允许 `kb_read_blocks` 和可选的逐段提案，禁用历史重点、长期记忆及外部工具。原文记录按发布事件、原件哈希、块 ID 和引文摘要定位。解析修订保留 `parsed:` 标识，不能凭相同原件哈希推断最近发布。段落提案必须来源于当轮实读，不从其他轮次借用依据。
 
 每轮最多 12 份、每账户最多 100 份待审阅成果。文档正文最多 64000 字符，单份编码数据最多 256000 字节；待办最多 20 项，来源总计最多 32 个。待审阅成果正文计入文档空间。保存到草稿时在同一事务内释放成果计量并检查草稿额度，不重复计算逻辑内容。聊天事件/参数仍按既有对话保留规则保存，不属于文档原件配额。
 
@@ -45,6 +47,8 @@
 删除聊天清理待审阅提案正文和无独立保存成果引用的来源。已采纳成果的引用指针保留，供保存后的参考链接继续打开；聊天正文、工具事件仍按原删除规则清理。引用查询继续检查文档权限，删除聊天不会自动删除已保存的草稿、待办或文档。
 
 ## 接口与实现
+
+- Schema 0029 为段落类增加目标文档关联和独立客户端来源。`POST /api/v1/assistant/paragraph-runs` 以同一幂等键开启独立会话和选段执行。`kb_paragraph_inbox` 汇总本人待审提案，`operation=paragraphs` 逐项另存草稿。完整参数见[段落契约](DOCUMENT_BLOCKS.md)。
 
 - schema0025：`assistant_runs.source_scope`、`assistant_sources`、`assistant_artifacts`；已有轮次默认全部获准资料，不迁移/推断旧回答的引用。
 - `GET /api/v1/assistant/sources/{id}`：本人核对版本、位置、实际片段与邻段。

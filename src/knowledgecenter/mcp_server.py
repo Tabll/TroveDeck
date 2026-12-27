@@ -23,6 +23,17 @@ def request_token(context: ServerRequestContext):
     return header[7:] if header.lower().startswith("bearer ") else ""
 
 
+def has_scope(actor, permission):
+    """Advertise the tool only if its required grants overlap on at least one space."""
+    if permission not in {"kb:structure", "kb:propose"}:
+        return bool(actor.allowed(permission))
+    grants = ["kb:read", "kb:structure"]
+    if permission == "kb:propose":
+        grants.append(permission)
+    allowed = [set(actor.allowed(key)) for key in grants if "*" not in actor.allowed(key)]
+    return not allowed or bool(set.intersection(*allowed))
+
+
 async def list_tools(context: ServerRequestContext, params: types.PaginatedRequestParams | None):
     token = request_token(context)
 
@@ -31,7 +42,7 @@ async def list_tools(context: ServerRequestContext, params: types.PaginatedReque
             actor = token_actor(db, token)
             result = []
             for entry in registry.values():
-                if not entry.mcp or not actor.allowed(entry.permission):
+                if not entry.mcp or not has_scope(actor, entry.permission):
                     continue
                 schema = entry.schema.model_json_schema()
                 if entry.write:
@@ -48,7 +59,7 @@ async def list_tools(context: ServerRequestContext, params: types.PaginatedReque
                         input_schema=schema,
                         annotations=types.ToolAnnotations(
                             read_only_hint=not entry.write,
-                            destructive_hint=entry.write,
+                            destructive_hint=entry.write and entry.name != "kb_propose_paragraphs",
                             idempotent_hint=True,
                             open_world_hint=False,
                         ),

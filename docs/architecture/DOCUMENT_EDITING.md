@@ -1,6 +1,12 @@
 # 文档草稿与原件版本
 
-本契约对应 schema0024。文档工作区组织、检索策略见 [DOCUMENT_WORKSPACE](DOCUMENT_WORKSPACE.md)，删除流程见 [DOCUMENTS](DOCUMENTS.md)。当前部署状态只在 [CONTEXT](../development/CONTEXT.md) 维护。
+基础契约始于 schema 0024。Schema 0029 增加[内容块与局部修改](DOCUMENT_BLOCKS.md)。文档工作区组织、检索策略见 [DOCUMENT_WORKSPACE](DOCUMENT_WORKSPACE.md)，删除流程见 [DOCUMENTS](DOCUMENTS.md)。当前部署状态只在 [CONTEXT](../development/CONTEXT.md) 维护。
+
+## 编辑器与内容块
+
+当前 HTML 正文通过 `kb_read_article(with_blocks=true)` 取得服务端标记。网页与两端内嵌编辑器共用 [BlockIdentity](../../web/src/blockIdentity.ts)。复制、粘贴、拆分时不能把旧标记复制给新段落。保存原件时再次清洗，服务端只认可当前文档的上一版身份。Markdown 和纯文本仍以普通文本保存，用户采纳建议时暂存在草稿的块计划只记录标识与指纹，发布或丢弃即清除。
+
+从模板或段落建议进入编辑器时，按返回的独立草稿 ID 和本人账户读取，不按文档 ID 选择最近一份草稿。旧草稿不受影响。历史阅读不加载编辑标记。**发布**仍是单独的本人操作。
 
 ## 自动保存与发布
 

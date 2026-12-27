@@ -44,6 +44,10 @@ AssistantActivity 按真实步骤区分中间说明、思考摘要、工具与�
 
 自动滚动仅在底部跟随时执行，回看暂停并显示回到最新；输入/附件 ID 按当前账户、对话在内存中隔离，退出或过期清除。附件变更期间通过 `changingAttachments` 阻止发送和切换会话，迟到的选择结果不能写入其他对话。历史分页读取且保留每轮独立 usage，缓存读写与思考不与输入/输出重复累加。缺失与部分返回的字段分别显示“未提供”和“未完整报告”。尚有未加载旧消息时明确提示汇总仅涵盖已加载部分。
 
+## 段落、引用与模板
+
+`core/DocumentBlocks.kt` 负责规范链接、模板参数、选段与按项确认。`ui/DocumentLinks.kt`、`DocumentParagraphs.kt` 和 `SpaceTemplates.kt` 用原生对话框展示双向链接、选段问答、逐项审阅、模板版本和属性汇总。临时选中项与回答跟随账户内的对话框返回栈，不写入共享存储。HTML 通过受控桥接插入链接，Markdown 和文本使用 `TextFieldValue` 光标或选择区间。见[契约](DOCUMENT_BLOCKS.md)和[联调](../../tools/qa/blocks/README.md)。
+
 ## 文档与受控 WebView
 
 `core/DocumentRetrieval.kt` 与 `ui/DocumentSearchViews.kt` 复用[检索协议](DOCUMENT_RETRIEVAL.md)。Compose 按空间、父页、标签、格式与时间发起服务端检索，输入稳定 350 毫秒后查询。标题单独分页，回收站只筛选已载入的标题。切换账户、查询条件或页面时不接受迟到结果。搜索和助手片段都经 `DocumentsState.open` 校验固定修订和命中段。原件暂不可读时只能回读同版解析内容，撤权或错配立即停止。证据链接用已配置的服务器地址生成，编辑需要先打开当前文档。
