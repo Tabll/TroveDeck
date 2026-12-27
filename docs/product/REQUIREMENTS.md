@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | R01 | 自托管，Python + Qdrant + 通用 MCP | [整体架构](../architecture/OVERVIEW.md) |
 | R02 | SMB/NAS 或对象存储保存原件与备份，本地服务器负责计算 | 已支持单账户 NAS 与 OSS/S3；[NAS](../operations/NAS.md) |
-| R03 | 中英文混合文档、OCR、混合检索、原文版本和引用 | [解析与检索](../architecture/OVERVIEW.md#解析与检索) |
+| R03 | 中英文混合文档、OCR、范围筛选、原词和向量检索、跨端固定原文引用、索引版本与降级提示 | [解析和检索](../architecture/OVERVIEW.md#解析与检索) · [证据契约](../architecture/DOCUMENT_RETRIEVAL.md) |
 | R04 | Codex 为主要 AI，也支持其他标准 MCP 客户端 | 独立 Token、按范围发现/调用；[API](../development/API_CONVENTIONS.md) |
 | R05 | 从零建立账本，精确记录和统计结构化数据 | [账本](../architecture/LEDGER.md) |
 | R06 | 本项目保存账号、密码、API Key 等凭据 | 内置加密和独立恢复；[凭据](../architecture/VAULT.md) |

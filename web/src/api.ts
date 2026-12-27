@@ -26,7 +26,12 @@ export async function api(path: string, options: RequestInit = {}) {
   // A slower identity refresh must not roll back a theme that was just saved.
   return path === 'auth/me' ? retainNewerAppearance(ui.user, data) : data
 }
-export const query = (name: string, params: object = {}) => api('query/' + name + '?params=' + encodeURIComponent(JSON.stringify(params)))
+export const query = (name: string, params: object = {}) => {
+  if (name === 'kb_search' || (name === 'kb_list_documents' && 'query' in params && params.query)) {
+    return previewQuery(name, params)
+  }
+  return api('query/' + name + '?params=' + encodeURIComponent(JSON.stringify(params)))
+}
 export const previewQuery = (name: string, params: object) => api('query/' + name, { method: 'POST', body: JSON.stringify(params) })
 export async function command(name: string, payload: object) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name + JSON.stringify(payload)))

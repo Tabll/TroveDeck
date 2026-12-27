@@ -17,6 +17,8 @@ Web、iOS 和 Android 支持[简体中文与英文切换](docs/product/USER_GUID
 - **待办、内置 AI 助手与 MCP**：支持清单、子项、版本冲突校验、AI 执行租约与失联核对；内置助手支持多协议模型（OpenAI Responses / Chat / Claude）、图片输入、思考档位、SSE 流式输出、逐项写入审批、个人 / 共享 MCP、联网搜索与抓取（DeepSeek Search/Fetch）、语音输入（DeepSeek ASR）、每轮资料范围引用与加密长期记忆。详见 [内置助手](docs/architecture/ASSISTANT.md) 与 [API / MCP 约定](docs/development/API_CONVENTIONS.md)。
 - **会员、配额与多端覆盖**：支持自主注册开关、免费 / VIP 套餐、周期 Token / 文档空间 / 附件 / 联网 / 语音额度计量、Apple StoreKit 2 与 Paddle 沙盒账单框架及邮箱找回；提供响应式 Vue / TypeScript 网页端、原生 SwiftUI（iOS / iPadOS）与 Kotlin / Jetpack Compose（Android）客户端。
 
+文档工作区的[四阶段规划与 Confluence 对照](docs/product/DOCUMENT_ROADMAP.md)说明后续方向。第一阶段的[检索与证据](docs/architecture/DOCUMENT_RETRIEVAL.md)让 Web、iOS、Android、MCP 和内置助手按相同范围查找原文。已部署旧索引的实例可按[升级步骤](docs/architecture/EMBEDDING.md#升级已有索引)启用结构化切分。
+
 ## 架构概览
 
 默认五服务 Compose 架构（详见 [整体架构](docs/architecture/OVERVIEW.md)）：

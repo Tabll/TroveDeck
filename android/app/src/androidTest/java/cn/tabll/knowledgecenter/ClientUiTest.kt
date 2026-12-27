@@ -38,7 +38,7 @@ class ClientUiTest {
         assertEquals("http://127.0.0.1:18066", w.api.server)
         compose.runOnIdle {
             w.page = ""
-            w.documents.article = null
+            w.documents.closeArticle()
             w.documents.editor = null
             w.speech.dispose()
         }
@@ -282,6 +282,66 @@ class ClientUiTest {
         capture("calendar")
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithTag("home.assistant").assertIsDisplayed()
+    }
+
+    @Test
+    fun searchOpensOnlyVerifiedExcerptsAndMakesCurrentVersionExplicit() {
+        org.junit.Assume.assumeTrue(
+            "Requires the optional local long-document fixture",
+            InstrumentationRegistry.getArguments().getString("kcRetrieval") == "true",
+        )
+        compose.runOnIdle { w.tab = 1 }
+        compose.onNodeWithContentDescription("查找方式").performClick()
+        compose.onNodeWithText("综合搜索").performClick()
+        compose.onNodeWithText("按原词找").performClick()
+        compose.onNodeWithText("按标签筛选").performTextInput("售后")
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText("搜索文章与想法").performTextInput("CL-042")
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithText("收件与退款进度").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("另一空间的手册").assertDoesNotExist()
+        compose.onNodeWithText("收件与退款进度").performScrollTo().performClick()
+        compose.waitUntil(15000) { w.documents.evidence != null }
+        compose.onNodeWithTag("documents.pinned").assertIsDisplayed()
+        compose.onNodeWithText("编辑文章").assertDoesNotExist()
+        compose.onNodeWithContentDescription("移入回收站").assertDoesNotExist()
+        compose.onNodeWithText("查看上下文").performScrollTo().performClick()
+        compose.onNodeWithText("核对前文。").assertExists()
+        compose.onNodeWithText("核对后文。").assertExists()
+        capture("documents-pinned")
+        compose.onNodeWithText("打开当前文档").performScrollTo().performClick()
+        compose.waitUntil(15000) { w.documents.article != null && w.documents.evidence == null }
+        compose.onNodeWithText("编辑文章").assertExists()
+        compose.onNodeWithContentDescription("搜索本页及子页").performClick()
+        compose.waitUntil(5000) { w.documents.search.ancestor.isNotEmpty() }
+        assertEquals("CL-042", w.documents.search.term)
+    }
+
+    @Test
+    fun titlePaginationRemainsSeparateFromBodyRetrieval() {
+        org.junit.Assume.assumeTrue(
+            "Requires the optional local long-document fixture",
+            InstrumentationRegistry.getArguments().getString("kcRetrieval") == "true",
+        )
+        compose.runOnIdle { w.tab = 1 }
+        compose.onNodeWithContentDescription("查找方式").performClick()
+        compose.onNodeWithText("综合搜索").performClick()
+        compose.onNodeWithText("仅标题").performClick()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText("搜索文章与想法").performTextInput("验收目录")
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("验收目录 01").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("documents.list").performScrollToNode(hasText("下一页"))
+        compose.onNodeWithText("下一页").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("验收目录 21").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("验收目录 21").performScrollTo().performClick()
+        compose.waitUntil(10000) { w.documents.article != null }
+        assertFalse(w.documents.article!!.bool("search_enabled"))
+        assertNull(w.documents.evidence)
     }
 
     @Test

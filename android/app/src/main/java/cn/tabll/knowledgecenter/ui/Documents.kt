@@ -8,15 +8,18 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +33,13 @@ import kotlinx.serialization.json.JsonPrimitive
 @Composable
 fun DocumentsScreen(w: Workspace) {
     val d = w.documents
+    val listState = rememberLazyListState()
+    var titleOffset by remember(w.accountScope, d.search) { mutableIntStateOf(0) }
+    val results = rememberDocumentResults(w, titleOffset)
+    val searching = !d.trash && d.search.active
+    LaunchedEffect(d.search, d.trash, titleOffset) {
+        if (d.article == null) listState.scrollToItem(0)
+    }
     var draftDialog by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<Obj, String>?>(null) }
@@ -71,6 +81,7 @@ fun DocumentsScreen(w: Workspace) {
         }
     if (d.article != null) {
         val value = d.article!!
+        val evidence = d.evidence
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(20.dp),
@@ -78,35 +89,50 @@ fun DocumentsScreen(w: Workspace) {
         ) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { d.article = null }) {
+                    TextButton(onClick = { d.closeArticle() }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp))
                         Text(tr("文档"))
                     }
                     Spacer(Modifier.weight(1f))
-                    IconButton(
-                        onClick = {
+                    if (evidence == null) {
+                        if (value.bool("search_enabled")) IconButton(onClick = {
+                            d.searchWithin(value)
+                            w.task { listState.scrollToItem(0) }
+                        }) {
+                            Icon(Icons.AutoMirrored.Outlined.ManageSearch, tr("搜索本页及子页"))
+                        }
+                        IconButton(onClick = {
                             d.loadVersions()
                             history = true
+                        }) {
+                            Icon(Icons.Outlined.History, tr("版本历史"))
                         }
-                    ) {
-                        Icon(Icons.Outlined.History, tr("版本历史"))
-                    }
-                    IconButton(onClick = { pending = value to "kb_trash_document" }) {
-                        Icon(Icons.Outlined.DeleteOutline, tr("移入回收站"))
+                        IconButton(onClick = { pending = value to "kb_trash_document" }) {
+                            Icon(Icons.Outlined.DeleteOutline, tr("移入回收站"))
+                        }
                     }
                 }
             }
             item {
                 Text(value.str("title"), fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Caption(
-                    timestamp(value.str("updated_at"), w.timezone) +
-                        " · " +
-                        if (value.bool("search_enabled")) tr("参与检索") else tr("仅阅读")
-                )
+                if (evidence == null) {
+                    Caption(
+                        timestamp(value.str("updated_at"), w.timezone) +
+                            " · " +
+                            if (value.bool("search_enabled")) tr("参与检索") else tr("仅阅读")
+                    )
+                    if (value.bool("parsed_preview"))
+                        value.items().firstOrNull()?.let {
+                            val warning = DocumentEvidence.freshness(it)
+                            if (warning.isNotEmpty()) Caption(warning)
+                        }
+                }
             }
+            if (evidence != null)
+                item { PinnedExcerpt(w, evidence) { d.open(value) } }
             if (
-                value["editable"] != JsonPrimitive(false) &&
+                evidence == null && value["editable"] != JsonPrimitive(false) &&
                     value.str("format") in listOf("html", "markdown", "text")
             )
                 item {
@@ -117,6 +143,8 @@ fun DocumentsScreen(w: Workspace) {
                 }
             item {
                 Panel {
+                    if (value.bool("original_unavailable"))
+                        Caption(tr("原件暂不可读，以下是同一修订的解析文字。"))
                     if (value.bool("parsed_preview") && value.str("body").isBlank())
                         Caption(tr("暂时没有解析文字，请等待后台处理完成后刷新。原件仍由服务器保存。"))
                     ContentView(
@@ -142,14 +170,19 @@ fun DocumentsScreen(w: Workspace) {
         }
     } else {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().testTag("documents.list"),
+            state = listState,
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
                 WorkspaceHeading(
                     if (d.trash) tr("回收站") else tr("我的资料"),
-                    if (d.trash) tr("可恢复到原资料库，彻底删除后无法找回。") else tr("已加载 {0} 份资料", d.items.size),
+                    when {
+                        d.trash -> tr("可恢复到原资料库，彻底删除后无法找回。")
+                        searching -> tr("显示 {0} 份文档", results.groups.size)
+                        else -> tr("已加载 {0} 份资料", d.items.size)
+                    },
                 )
             }
             item {
@@ -197,12 +230,7 @@ fun DocumentsScreen(w: Workspace) {
                         },
                         Modifier.weight(1f),
                     )
-                    IconButton(
-                        onClick = {
-                            d.trash = !d.trash
-                            w.task { d.reload() }
-                        }
-                    ) {
+                    IconButton(onClick = { d.toggleTrash() }) {
                         Icon(
                             if (d.trash) Icons.Outlined.FolderOpen
                             else Icons.Outlined.DeleteOutline,
@@ -212,10 +240,37 @@ fun DocumentsScreen(w: Workspace) {
                 }
             }
             item {
-                WorkspaceSearch(d.query, tr("筛选已加载的文档标题")) { d.query = it }
+                if (d.trash) WorkspaceSearch(d.trashQuery, tr("筛选已加载的文档标题")) { d.trashQuery = it }
+                else DocumentSearchControls(d)
+            }
+            if (searching) {
+                if (results.loading) item { Caption(tr("正在检索…")) }
+                else if (results.error.isNotEmpty()) item {
+                    Text(results.error, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { results.retry++ }) { Text(tr("重试")) }
+                }
+                else {
+                    items(results.notices) { Caption(it) }
+                    if (results.groups.isEmpty()) item {
+                        EmptyState(tr("没有找到相关资料"), tr("试试其他关键词。"), Icons.Outlined.Search)
+                    }
+                    items(results.groups, key = { "hit:" + it.first().id }) { hits ->
+                        DocumentResultCard(w, hits)
+                    }
+                    if (d.search.mode == "title" && (titleOffset > 0 || results.total > 20)) item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = { titleOffset -= 20 }, enabled = titleOffset > 0) { Text(tr("上一页")) }
+                            Caption((titleOffset / 20 + 1).toString() + " / " + maxOf(1, (results.total + 19) / 20))
+                            TextButton(onClick = { titleOffset += 20 },
+                                enabled = titleOffset < 100000 && titleOffset + 20 < results.total) { Text(tr("下一页")) }
+                        }
+                    }
+                }
+                return@LazyColumn
             }
             items(
-                d.items.filter { d.query.isBlank() || it.str("title").contains(d.query, true) },
+                d.items.filter { !d.trash || d.trashQuery.isBlank() || it.str("title").contains(d.trashQuery, true) },
                 key = { it.id },
             ) { value ->
                 OutlinedCard(

@@ -5,14 +5,27 @@ import UniformTypeIdentifiers
 
 struct KnowledgeView: View {
     @Environment(Workspace.self) private var workspace
-    @State private var search = ""
-    @State private var results: [JSONValue] = []
+    private struct SearchKey: Equatable {
+        let request: DocumentSearch
+        let account: String
+        let refresh: Int
+        let offset: Int
+    }
+    @State private var search = DocumentSearch()
+    @State private var searchPresented = false
+    @State private var showFilters = false
+    @State private var response: JSONValue = .null
+    @State private var loaded: SearchKey?
+    @State private var refreshSearch = 0
+    @State private var searchError = ""
+    @State private var titleOffset = 0
+    private var key: SearchKey { SearchKey(request: search, account: workspace.accountScope, refresh: refreshSearch, offset: titleOffset) }
+    private var library: String { search.library }
     @State private var searching = false
     @State private var showEditor = false
     @State private var showDrafts = false
     @State private var showTrash = false
     @State private var importing = false
-    @State private var library = ""
     @State private var pendingTrash: JSONValue?
     @State private var newLibraryName = ""
     @State private var showNewLibrary = false
@@ -21,7 +34,7 @@ struct KnowledgeView: View {
             List {
                 Section {
                     HStack {
-                        Label(search.isEmpty ? tr("最近的资料") : tr("搜索结果"), systemImage: "doc.on.doc")
+                        Label(search.active ? tr("搜索结果") : tr("最近的资料"), systemImage: "doc.on.doc")
                             .font(.headline)
                         Text("\(visible.count)").font(.footnote.monospacedDigit()).foregroundStyle(KC.muted)
                         Spacer()
@@ -30,44 +43,81 @@ struct KnowledgeView: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
                 if workspace.libraries.count > 1 {
-                    Picker(tr("资料库"), selection: $library) { Text(tr("全部资料")).tag(""); ForEach(workspace.libraries) { Text($0["name"].string).tag($0.id) } }
+                    Picker(tr("资料库"), selection: Binding(get: { library }, set: {
+                        search.library = $0; search.ancestor = ""; search.ancestorTitle = ""
+                    })) { Text(tr("全部资料")).tag(""); ForEach(workspace.libraries) { Text($0["name"].string).tag($0.id) } }
+                }
+                if search.active || search.filtered || search.mode != .search {
+                    Button { showFilters = true } label: {
+                        HStack {
+                            Label(search.mode.label, systemImage: "slider.horizontal.3")
+                            Spacer()
+                            Text([search.ancestorTitle, search.label, search.format == .all ? "" : search.format.label,
+                                  search.days == 0 ? "" : tr("近 {0} 天", search.days)]
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
                 }
                 if searching { ProgressView(tr("正在检索…")) }
-                ForEach(visible) { document in
-                    NavigationLink { DocumentView(document: document) } label: { DocumentRow(document: document) }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 12))
-                        .swipeActions { Button(tr("移入回收站"), systemImage: "trash", role: .destructive) { pendingTrash = document } }
+                if loaded == key && search.active {
+                    if !searchError.isEmpty {
+                        Text(searchError).foregroundStyle(KC.warning)
+                        Button(tr("重试")) { refreshSearch += 1 }
+                    } else {
+                        ForEach(DocumentSearch.notices(response), id: \.self) { notice in
+                            Text(notice).font(.footnote).foregroundStyle(KC.warning)
+                        }
+                    }
                 }
-                if visible.isEmpty && !searching {
-                    EmptyState(symbol: "books.vertical", title: search.isEmpty ? tr("这里还没有资料") : tr("没有找到相关资料"), message: search.isEmpty ? tr("写一篇文章，或者上传一份资料。") : tr("试试其他关键词。"))
+                ForEach(visible) { document in
+                    if search.active {
+                        DocumentResultRow(hit: document)
+                    } else {
+                        NavigationLink { DocumentView(document: document) } label: { DocumentRow(document: document) }
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 12))
+                            .swipeActions { Button(tr("移入回收站"), systemImage: "trash", role: .destructive) { pendingTrash = document } }
+                            .contextMenu {
+                                Button(tr("搜索本页及子页"), systemImage: "text.magnifyingglass") {
+                                    search.library = document["library_id"].string
+                                    search.ancestor = document.id
+                                    search.ancestorTitle = document["title"].string
+                                    searchPresented = true
+                                }
+                            }
+                    }
+                }
+                if loaded == key && search.mode == .title && search.active && searchError.isEmpty
+                    && (titleOffset > 0 || response["total"].int > 20) {
+                    HStack {
+                        Button(tr("上一页")) { titleOffset -= 20 }.disabled(titleOffset == 0)
+                        Spacer()
+                        Text("\(titleOffset / 20 + 1) / \(max(1, (response["total"].int + 19) / 20))")
+                            .font(.footnote.monospacedDigit())
+                        Spacer()
+                        Button(tr("下一页")) { titleOffset += 20 }
+                            .disabled(titleOffset >= 100000 || titleOffset + 20 >= response["total"].int)
+                    }.buttonStyle(.borderless)
+                }
+                if visible.isEmpty && !searching && searchError.isEmpty {
+                    EmptyState(symbol: "books.vertical", title: search.active ? tr("没有找到相关资料") : tr("这里还没有资料"), message: search.active ? tr("试试其他关键词。") : tr("写一篇文章，或者上传一份资料。"))
                         .listRowBackground(Color.clear)
                 }
-                if workspace.documents.count >= 100 && search.isEmpty { Text(tr("当前显示最近 100 份资料，使用搜索查找更多内容。")).font(.caption).foregroundStyle(.secondary) }
+                if workspace.documents.count >= 100 && !search.active { Text(tr("当前显示最近 100 份资料，使用搜索查找更多内容。")).font(.caption).foregroundStyle(.secondary) }
             }
             .workspaceList().navigationTitle(tr("知识库"))
-            .searchable(text: $search, prompt: tr("搜索文章与想法"))
-            .task(id: search) {
-                let term = search
-                results = []
-                searching = !term.isEmpty
-                guard searching else { return }
-                defer { if !Task.isCancelled { searching = false } }
-                do {
-                    try await Task.sleep(for: .milliseconds(350))
-                    let result = try await workspace.query("kb_search", ["query": .string(term)])
-                    try Task.checkCancellation()
-                    var seen = Set<String>()
-                    results = result["items"].array.compactMap { hit in
-                        guard let id = hit["document_id"].string.nonempty, seen.insert(id).inserted else { return nil }
-                        var document = hit
-                        document["id"] = .string(id)
-                        return document
-                    }
-                } catch { if !Task.isCancelled { workspace.error = error.localizedDescription } }
-            }
-            .refreshable { await workspace.refresh() }
+            .searchable(text: $search.term, isPresented: $searchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always), prompt: tr("搜索文章与想法"))
+            .task(id: key) { await retrieve(key) }
+            .onChange(of: search) { _, _ in titleOffset = 0 }
+            .refreshable { await workspace.refresh(); refreshSearch += 1 }
+            .sheet(isPresented: $showFilters) { DocumentSearchFilters(search: $search) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(tr("回收站"), systemImage: "trash") { showTrash = true }.labelStyle(.iconOnly) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(tr("查找方式"), systemImage: "slider.horizontal.3") { showFilters = true }
+                        .labelStyle(.iconOnly).accessibilityIdentifier("documents.filters")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(tr("新建文章"), systemImage: "square.and.pencil") { showEditor = true }
@@ -106,8 +156,25 @@ struct KnowledgeView: View {
         }
     }
     private var visible: [JSONValue] {
-        let rows = search.isEmpty ? workspace.documents : results
-        return library.isEmpty ? rows : rows.filter { $0["library_id"].string == library }
+        if search.active { return loaded == key ? search.groups(response) : [] }
+        return library.isEmpty ? workspace.documents : workspace.documents.filter { $0["library_id"].string == library }
+    }
+    private func retrieve(_ request: SearchKey) async {
+        guard key == request else { return }
+        loaded = nil; response = .null; searchError = ""; searching = request.request.active
+        guard searching else { return }
+        defer { if key == request && !Task.isCancelled { searching = false } }
+        do {
+            try await Task.sleep(for: .milliseconds(350))
+            let query = request.request
+            let result = try await workspace.query(query.action, query.payload(offset: request.offset))
+            guard key == request, !Task.isCancelled else { return }
+            response = result; loaded = request
+        } catch {
+            guard key == request, !Task.isCancelled else { return }
+            if error as? ClientError == .unauthenticated { workspace.expireSession() }
+            searchError = error.localizedDescription; loaded = request
+        }
     }
 }
 
@@ -124,8 +191,24 @@ struct DocumentRow: View {
             SymbolTile(symbol: document["source_path"].string.lowercased().hasSuffix("pdf") ? "doc.richtext" : "doc.text")
             VStack(alignment: .leading, spacing: 7) {
                 Text(document["title"].string).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                Text(document["text"].string.nonempty ?? Display.timestamp(document["updated_at"].string, timezone: workspace.timezone))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if let why = DocumentEvidence.reasons(document).nonempty {
+                    Text(why).font(.caption).foregroundStyle(KC.accent)
+                }
+                if let text = document["text"].string.nonempty {
+                    Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    Text(DocumentEvidence.location(document["location"])).font(.caption).foregroundStyle(.secondary)
+                    if let warning = DocumentEvidence.freshness(document).nonempty {
+                        Text(warning).font(.caption).foregroundStyle(KC.warning)
+                    }
+                } else {
+                    if document["title_only"].bool {
+                        Text(tr("仅标题匹配，未显示正文证据")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !document["updated_at"].string.isEmpty {
+                        Text(Display.timestamp(document["updated_at"].string, timezone: workspace.timezone))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
             }
             Spacer(minLength: 0)
         }.padding(.horizontal, inset).padding(.vertical, 11).contentShape(Rectangle())
@@ -136,43 +219,127 @@ struct DocumentView: View {
     @Environment(Workspace.self) private var workspace
     let document: JSONValue
     @State private var content: JSONValue?
+    @State private var excerpt: DocumentEvidence?
+    @State private var showCurrent = false
     @State private var showEditor = false
     @State private var loading = true
+    @State private var more = false
+    @State private var requestID = UUID()
+    @State private var loadError = ""
     @State private var contentHeight: CGFloat = 400
+
+    private var pinned: Bool { !showCurrent && !document["chunk_id"].string.isEmpty }
+    private var canEdit: Bool {
+        !pinned && content?["revision"] == .null && content?["editable"] != false && content?["body"].string.nonempty != nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(document["title"].string).font(.title.weight(.semibold)).tracking(-0.8)
-                Label(Display.timestamp(document["updated_at"].string, timezone: workspace.timezone), systemImage: "clock").font(.caption).foregroundStyle(.secondary)
-                Divider()
+                Text(content?["title"].string.nonempty ?? document["title"].string)
+                    .font(.title.weight(.semibold)).tracking(-0.8)
+                if let excerpt, pinned {
+                    PinnedExcerpt(evidence: excerpt) { content = nil; showCurrent = true }
+                } else if !pinned, let date = content?["updated_at"].string.nonempty ?? document["updated_at"].string.nonempty {
+                    Label(Display.timestamp(date, timezone: workspace.timezone), systemImage: "clock")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !loadError.isEmpty {
+                    Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(KC.warning)
+                    Button(tr("重试")) { Task { await load() } }
+                }
                 if loading { ProgressView().frame(maxWidth: .infinity).padding(40) }
                 else if let content {
-                    if content["format"].string == "html" { MobileContentView(bodyText: content["body"].string, onHeight: { contentHeight = $0 }).frame(height: contentHeight) }
-                    else { MarkdownView(text: content["body"].string.nonempty ?? content["items"].array.map { $0["text"].string }.joined(separator: "\n\n")) }
-                } else { EmptyState(symbol: "doc.text.magnifyingglass", title: tr("内容暂不可用"), message: tr("请下拉刷新；资料可能仍在导入中。")) }
-            }.padding(24).frame(maxWidth: 760)
+                    Divider()
+                    if content["format"].string == "html" {
+                        MobileContentView(bodyText: content["body"].string, onHeight: { contentHeight = $0 })
+                            .frame(height: contentHeight)
+                    } else if let body = content["body"].string.nonempty {
+                        MarkdownView(text: body)
+                    } else if !content["items"].array.isEmpty {
+                        if !pinned, let first = content["items"].array.first, let warning = DocumentEvidence.freshness(first).nonempty {
+                            Text(warning).foregroundStyle(KC.warning)
+                        }
+                        ForEach(Array(content["items"].array.enumerated()), id: \.offset) { _, part in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(DocumentEvidence.location(part["location"])).font(.caption).foregroundStyle(KC.muted)
+                                Text(part["text"].string).textSelection(.enabled)
+                            }
+                        }
+                        if content["next_cursor"] != .null {
+                            Button(tr("继续阅读")) { Task { await loadMore(content) } }.disabled(more)
+                        }
+                    } else {
+                        EmptyState(symbol: "doc.text.magnifyingglass", title: tr("内容暂不可用"), message: tr("请下拉刷新；资料可能仍在导入中。"))
+                    }
+                }
+            }.padding(24).frame(maxWidth: 760, alignment: .leading)
         }.frame(maxWidth: .infinity).background(KC.card)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if content?["body"].string.nonempty != nil { ToolbarItem(placement: .topBarTrailing) { Button(tr("编辑"), systemImage: "square.and.pencil") { showEditor = true }.labelStyle(.iconOnly) } } }
-            .task { await load() }.refreshable { await load() }
+            .toolbar { if canEdit { ToolbarItem(placement: .topBarTrailing) {
+                Button(tr("编辑"), systemImage: "square.and.pencil") { showEditor = true }.labelStyle(.iconOnly)
+            } } }
+            .task(id: showCurrent) { await load() }.refreshable { await load() }
             .sheet(isPresented: $showEditor, onDismiss: { Task { await load() } }) { ArticleEditor(existing: content) }
     }
+
     private func load() async {
-        loading = true; defer { loading = false }
-        await workspace.perform {
-            let suffix = URL(fileURLWithPath: document["source_path"].string).pathExtension.lowercased()
-            if ["md", "txt", "html", "htm"].contains(suffix) || workspace.isDemo {
-                content = try await workspace.query("kb_read_article", ["document_id": .string(document.id)])
-            } else {
-                var result = try await workspace.query("kb_read_document", ["document_id": .string(document.id)])
-                var chunks = result["items"].array
-                while result["next_cursor"] != .null {
-                    result = try await workspace.query("kb_read_document", ["document_id": .string(document.id), "revision": result["revision"], "cursor": result["next_cursor"]])
-                    chunks += result["items"].array
-                    if chunks.count > 3000 { break }
-                }
-                result["items"] = .array(chunks); content = result
+        let request = UUID(), scope = workspace.accountScope, fixed = pinned
+        requestID = request
+        loading = true; loadError = ""; excerpt = nil; content = nil
+        defer { if requestID == request { loading = false } }
+        do {
+            var payload: JSONValue = ["document_id": .string(document.id)]
+            var sourcePath = document["source_path"].string
+            if fixed {
+                let response = try await workspace.query("kb_read_chunk", DocumentEvidence.request(document))
+                guard requestID == request, scope == workspace.accountScope, !Task.isCancelled else { return }
+                let evidence = try DocumentEvidence(hit: document, response: response)
+                excerpt = evidence
+                payload["revision"] = evidence.selected["revision"]
+                sourcePath = evidence.selected["source_path"].string
             }
+            let suffix = URL(fileURLWithPath: sourcePath).pathExtension.lowercased()
+            let article = ["md", "txt", "html", "htm"].contains(suffix) || workspace.isDemo
+            let value: JSONValue
+            do {
+                value = try await workspace.query(article ? "kb_read_article" : "kb_read_document", payload)
+            } catch ClientError.originalUnavailable where fixed && article {
+                guard requestID == request, scope == workspace.accountScope, !Task.isCancelled else { return }
+                value = try await workspace.query("kb_read_document", payload)
+            }
+            guard requestID == request, scope == workspace.accountScope, !Task.isCancelled else { return }
+            guard value.id == document.id, !fixed || value["revision"] == document["revision"] else {
+                throw ClientError.message(tr("无法核对这条证据，请重新搜索。"))
+            }
+            content = value
+            if fixed && article && value["body"] == .null {
+                loadError = tr("原件暂不可读，以下是同一修订的解析文字。")
+            }
+        } catch {
+            guard requestID == request, scope == workspace.accountScope, !Task.isCancelled else { return }
+            excerpt = nil
+            if error as? ClientError == .unauthenticated { workspace.expireSession() }
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func loadMore(_ page: JSONValue) async {
+        guard !more, page["next_cursor"] != .null else { return }
+        let request = requestID, scope = workspace.accountScope
+        more = true
+        defer { more = false }
+        await workspace.perform {
+            let result = try await workspace.query("kb_read_document", [
+                "document_id": .string(document.id), "revision": page["revision"], "cursor": page["next_cursor"]
+            ])
+            guard requestID == request, scope == workspace.accountScope, !Task.isCancelled else { return }
+            guard result.id == document.id, result["revision"] == page["revision"] else {
+                throw ClientError.message(tr("无法核对这条证据，请重新搜索。"))
+            }
+            var combined = result
+            combined["items"] = .array(page["items"].array + result["items"].array)
+            content = combined
         }
     }
 }

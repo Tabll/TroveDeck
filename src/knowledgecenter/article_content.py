@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 from .common import Problem
-from .parsers import decode
+from .parsers import check_secret, decode
 
 ARTICLE_MAX_BYTES = 20 * 1024 * 1024
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
@@ -198,11 +198,14 @@ def pack_article(title: str, source: str, body: str) -> bytes:
     return result.encode()
 
 
-def unpack_article(raw: bytes, title: str) -> dict:
+def unpack_article(raw: bytes, title: str, *, for_retrieval=False) -> dict:
     if len(raw) > ARTICLE_MAX_BYTES:
         raise Problem("article_too_large", "此原件过大，请下载后编辑", 413)
     soup = BeautifulSoup(decode(raw), "html.parser")
     article = soup.find("article", attrs={"data-kc-article": "1"})
+    if for_retrieval:
+        # Formatting can split a sensitive token across adjacent inline elements.
+        check_secret((article or soup.body or soup).get_text())
     source = soup.find("meta", attrs={"name": "kc-source"}) if article else None
     stored_title = soup.title.get_text() if article and soup.title else title
     return {

@@ -201,7 +201,9 @@ class Api(private val store: PrivateStore? = null, private val debug: Boolean = 
     }
 
     suspend fun query(action: String, data: Obj = obj()) =
-        call("query/$action", parameters = mapOf("params" to data.toString()))
+        if (action == "kb_search" || (action == "kb_list_documents" && data.str("query").isNotEmpty()))
+            call("query/$action", "POST", data)
+        else call("query/$action", parameters = mapOf("params" to data.toString()))
 
     suspend fun command(action: String, data: Obj) =
         call("commands/$action", "POST", data, idempotent = true)

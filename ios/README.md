@@ -37,6 +37,8 @@
 
 本轮原生端重点覆盖日常使用。复杂图文排版、批量整理、账本导入/工资计划、周期日程与管理员模型/存储迁移仍在现有网页管理。原生列表显示最近 100 条，知识库可检索全部授权内容，不以列表子集推算财务总计。文档有加密本机故障恢复副本；发布、待办和记账仍需联网，没有自动重放的离线写队列或后台常驻 Agent。
 
+搜索支持综合、原词和仅标题三种方式，长按文档可搜本页及子页。搜索和助手来源可核对指定版本的命中段与前后文，也可复制证据链接。按[检索联调步骤](../tools/qa/retrieval/README.md)准备独立合成服务，再用 `KC_RETRIEVAL_QA=1 tools/ios/test_mobile_integration.sh` 运行额外的真实 REST 用例。
+
 ## 连接与安全
 
 默认占位地址为 `https://kb.example.com`，可在登录页展开服务器连接配置你的 HTTPS 根地址；仅 loopback 开发地址允许 HTTP。Cookie 和 CSRF 保存在设备 Keychain（WhenUnlockedThisDeviceOnly），密码不保存；接口请求使用私有无磁盘缓存 URLSession、拒绝重定向、系统 TLS 和既有服务端权限。资金通过 Decimal / 十进制字符串，不用 Double 计算。时间显示 `YYYY-MM-DD HH:mm:ss`，业务日期保持 `YYYY-MM-DD`。

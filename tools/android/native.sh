@@ -20,7 +20,13 @@ case "${1:-build}" in
     "${adb[@]}" get-state >/dev/null
     "${adb[@]}" reverse tcp:18066 tcp:18066
     # Real REST tests deliberately target only the separate 18066 preview.
-    "${gradle[@]}" -p android :app:connectedDebugAndroidTest --console=plain
+    retrieval=false
+    if [[ "${KC_RETRIEVAL_QA:-}" == 1 ]]; then retrieval=true; fi
+    offline=false
+    if [[ "${KC_RETRIEVAL_OFFLINE:-}" == 1 ]]; then offline=true; fi
+    "${gradle[@]}" -p android :app:connectedDebugAndroidTest \
+      "-Pandroid.testInstrumentationRunnerArguments.kcRetrieval=$retrieval" \
+      "-Pandroid.testInstrumentationRunnerArguments.kcRetrievalOffline=$offline" --console=plain
     ;;
   device-auth)
     [[ "$serial" == "emulator-5580" ]] || { echo 'Device PIN test is restricted to the project AVD on port 5580.' >&2; exit 1; }

@@ -88,10 +88,10 @@ struct SSEParser {
 }
 
 enum ClientError: LocalizedError, Equatable {
-    case message(String), unauthenticated
+    case message(String), originalUnavailable(String), unauthenticated
     var errorDescription: String? {
         switch self {
-        case .message(let text): text
+        case .message(let text), .originalUnavailable(let text): text
         case .unauthenticated: tr("登录已过期，请重新登录")
         }
     }

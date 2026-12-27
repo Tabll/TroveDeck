@@ -7,6 +7,14 @@ from io import StringIO
 from pathlib import Path
 
 from .common import Problem
+from .document_structure import (
+    CHUNK_VERSION,
+    LEGACY_CHUNK_VERSION,
+    docx_blocks,
+    html_blocks,
+    markdown_blocks,
+    pieces,
+)
 
 SUSPICIOUS = re.compile(
     r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{24,}|AKIA[A-Z0-9]{16})|(?:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*['\"]?[^\s'\"<]{8,}",
@@ -35,7 +43,10 @@ def check_archive(path):
             raise Problem("expanded_file_too_large", "文档解压后超过处理限额")
 
 
-def parse(path: Path):
+def parse(path: Path, *, structure_version=CHUNK_VERSION):
+    if structure_version not in {CHUNK_VERSION, LEGACY_CHUNK_VERSION}:
+        raise Problem("parser_version_mismatch", "不支持的解析规则")
+    structured = structure_version == CHUNK_VERSION
     ext = path.suffix.lower()
     blocks = []
     if ext in {".docx", ".pptx", ".xlsx"}:
@@ -74,13 +85,16 @@ def parse(path: Path):
         from docx import Document
 
         doc = Document(path)
-        for i, paragraph in enumerate(doc.paragraphs):
-            if paragraph.text.strip():
-                blocks.append((paragraph.text, {"paragraph": i + 1}))
-        for i, table in enumerate(doc.tables):
-            rows = [" | ".join(cell.text for cell in row.cells) for row in table.rows]
-            for n, row in enumerate(rows):
-                blocks.append(((rows[0] + "\n" if n else "") + row, {"table": i + 1, "row": n + 1}))
+        if structured:
+            blocks = docx_blocks(doc)
+        else:
+            for i, paragraph in enumerate(doc.paragraphs):
+                if paragraph.text.strip():
+                    blocks.append((paragraph.text, {"paragraph": i + 1}))
+            for i, table in enumerate(doc.tables):
+                rows = [" | ".join(cell.text for cell in row.cells) for row in table.rows]
+                for n, row in enumerate(rows):
+                    blocks.append(((rows[0] + "\n" if n else "") + row, {"table": i + 1, "row": n + 1}))
     elif ext == ".pptx":
         from pptx import Presentation
 
@@ -122,15 +136,21 @@ def parse(path: Path):
             blocks.append(((header + "\n" if i else "") + text, {"row_start": i + 1, "row_end": i + 1}))
     else:
         text = decode(path.read_bytes())
-        if ext in {".html", ".htm"}:
-            from bs4 import BeautifulSoup
+        if structured and ext in {".html", ".htm"}:
+            blocks = html_blocks(text)
+        elif structured and ext == ".md":
+            check_secret(text)
+            blocks = markdown_blocks(text)
+        else:
+            if ext in {".html", ".htm"}:
+                from bs4 import BeautifulSoup
 
-            soup = BeautifulSoup(text, "html.parser")
-            for tag in soup(["script", "style", "nav", "iframe", "object", "form"]):
-                tag.decompose()
-            text = soup.get_text("\n")
-        for i, line in enumerate(text.splitlines()):
-            blocks.append((line, {"line_start": i + 1, "line_end": i + 1}))
+                soup = BeautifulSoup(text, "html.parser")
+                for tag in soup(["script", "style", "nav", "iframe", "object", "form"]):
+                    tag.decompose()
+                text = soup.get_text("\n")
+            for i, line in enumerate(text.splitlines()):
+                blocks.append((line, {"line_start": i + 1, "line_end": i + 1}))
     total = 0
     chunks = []
     for text, location in blocks:
@@ -139,12 +159,15 @@ def parse(path: Path):
         if total > 10000000:
             raise Problem("text_too_large", "解析正文超过处理限额")
         # Conservative character bound; the model service additionally rejects any token truncation.
-        for start in range(0, len(text), 560):
-            piece = text[start : start + 640].strip()
-            if piece:
-                chunks.append({"text": piece, "location": {**location, "character_start": start}})
+        if structured:
+            chunks.extend(pieces(text, location))
+        else:
+            for start in range(0, len(text), 560):
+                piece = text[start : start + 640].strip()
+                if piece:
+                    chunks.append({"text": piece, "location": {**location, "character_start": start}})
+        if len(chunks) > 20000:
+            raise Problem("too_many_chunks", "文档片段数超过限制")
     if not chunks:
         raise Problem("no_extractable_text", "没有可提取的正文")
-    if len(chunks) > 20000:
-        raise Problem("too_many_chunks", "文档片段数超过限制")
     return chunks

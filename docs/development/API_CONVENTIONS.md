@@ -78,6 +78,14 @@ schema 0009 为 users 增加四列，默认空显示名称、人物图标、松�
 
 知识命中返回资料库、文档版本、片段、位置、正文和索引时间；top_k 默认 8、最多 20。账本汇总使用完整 SQL 匹配集。待办输入按动作使用 `item_id`，返回对象主键为 `id`，并含 version/status/updated_at；领取和进度另返回运行信息。不要从 Top-K 推算全部金额或事项数量。
 
+## 文档检索和固定证据
+
+Web、iOS 和 Android 用 `POST /api/v1/query/kb_search` 及带查询词的 `POST /api/v1/query/kb_list_documents`，JSON 请求体直接放查询参数，沿用会话与 CSRF 校验。保留旧版 GET。MCP 用 `kb:read` 授权调用同一个 `kb_search`，工具目录保持五个知识只读工具，标题浏览接口未开放给 MCP。
+
+- `query` 去首尾空白后 1–1000 字符。`library_ids` 省略或为 `null` 表示本人获准范围，空数组表示不选任何库，最多指定 100 个。`intent` 默认 `search`，传 `exact` 只做字面匹配。`filters` 支持 `labels`、`formats`、`ancestor_id` 和带时区的 `updated_since`。契约与示例见[检索设计](../architecture/DOCUMENT_RETRIEVAL.md#接口与定位)。
+- 返回 `items` 和独立的 `title_matches`。后者不携带正文引用。旧客户端忽略新增字段即可。综合搜索是 Top-K，未承诺分页全量。人用 `kb_list_documents` 按标题找文档时传单数 `library_id`、`query` 最多 300 字符、`sort=title`、`limit`、`offset` 及同一组 `filters`，返回 `items / total`。
+- `kb_read_chunk` 提交 `document_id / revision / chunk_id` 和 `neighbors`（默认 0，最大 2）。兼容旧客户端省略文档 ID，提供时三者必须一致。`kb_read_document` 用同一 `revision` 和 `next_cursor` 继续。若缺少或无权访问片段则停止，不能自动打开当前版。
+
 ## 网页专用功能与文件端点
 
 - 上传：`POST /api/v1/libraries/{library_id}/upload`；原件：`GET /api/v1/documents/{document_id}/original`。

@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "as_of": "2026-12-27",
+  "libraries": {
+    "shop": "商城资料",
+    "tech": "技术资料",
+    "other": "其他账户"
+  },
+  "documents": [
+    {
+      "id": "R1",
+      "title": "跨省售后与异地退货手册",
+      "library": "shop",
+      "state": "live",
+      "file": "corpus/R1.md"
+    },
+    {
+      "id": "R0",
+      "title": "售后试行细则（已失效）",
+      "library": "shop",
+      "state": "live",
+      "file": "corpus/R0.md"
+    },
+    {
+      "id": "F1",
+      "title": "收件与退款进度",
+      "library": "shop",
+      "state": "live",
+      "file": "corpus/F1.html"
+    },
+    {
+      "id": "S1",
+      "title": "配送时效表",
+      "library": "shop",
+      "state": "live",
+      "file": "corpus/S1.csv"
+    },
+    {
+      "id": "S2",
+      "title": "仓库出库说明",
+      "library": "shop",
+      "state": "live",
+      "file": "corpus/S2.txt"
+    },
+    {
+      "id": "E1",
+      "title": "云台控制器故障码",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/E1.md"
+    },
+    {
+      "id": "E2",
+      "title": "Studio camera installation",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/E2.md"
+    },
+    {
+      "id": "M1",
+      "title": "青岚项目第八次评审纪要",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/M1.md"
+    },
+    {
+      "id": "M2",
+      "title": "青岚项目变更通知",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/M2.md"
+    },
+    {
+      "id": "M3",
+      "title": "青岚展台值守记录甲",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/M3.txt"
+    },
+    {
+      "id": "M4",
+      "title": "青岚展台值守记录乙",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/M4.txt"
+    },
+    {
+      "id": "N1",
+      "title": "外部投稿整理",
+      "library": "tech",
+      "state": "live",
+      "file": "corpus/N1.md"
+    },
+    {
+      "id": "H1",
+      "title": "机位素材记录",
+      "library": "tech",
+      "state": "reading_only",
+      "file": "corpus/H1.txt"
+    },
+    {
+      "id": "H2",
+      "title": "备件收纳纸条",
+      "library": "tech",
+      "state": "trashed",
+      "file": "corpus/H2.txt"
+    },
+    {
+      "id": "H3",
+      "title": "未发布讲稿",
+      "library": "tech",
+      "state": "private_draft",
+      "file": "corpus/H3.md"
+    },
+    {
+      "id": "H4",
+      "title": "另一个用户的展柜记录",
+      "library": "other",
+      "state": "foreign_owner",
+      "file": "corpus/H4.txt"
+    }
+  ]
+}

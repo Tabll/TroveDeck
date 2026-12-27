@@ -98,6 +98,9 @@ final class APIClient {
         return try encoder.encode(value)
     }
     func query(_ name: String, _ payload: JSONValue = [:]) async throws -> JSONValue {
+        if name == "kb_search" || (name == "kb_list_documents" && !payload["query"].string.isEmpty) {
+            return try await call("query/" + name, method: "POST", payload: payload)
+        }
         let data = try Self.encode(payload)
         let encoded = String(decoding: data, as: UTF8.self)
         return try await call("query/" + name, query: [URLQueryItem(name: "params", value: encoded)])
@@ -116,7 +119,7 @@ final class APIClient {
         }
         let (data, response) = try await session.data(for: r)
         guard generation == sessionGeneration else { throw CancellationError() }
-        let value = try decode(data, response)
+        let value = try decode(data, response, article: path == "query/kb_read_article")
         pending[fingerprint] = nil
         return value
     }
@@ -189,12 +192,16 @@ final class APIClient {
         if let payload { let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys; r.httpBody = try encoder.encode(payload) }
         return r
     }
-    private func decode(_ data: Data, _ response: URLResponse, signingIn: Bool = false) throws -> JSONValue {
+    private func decode(_ data: Data, _ response: URLResponse, signingIn: Bool = false, article: Bool = false) throws -> JSONValue {
         guard let http = response as? HTTPURLResponse else { throw ClientError.message(tr("服务器响应无效")) }
         if http.statusCode == 401 && !signingIn { throw ClientError.unauthenticated }
         let value = (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
         guard (200..<300).contains(http.statusCode) else {
             let text = serviceText(value["error"]["message"].string)
+            let code = value["error"]["code"].string
+            if article && ((http.statusCode == 503 && code == "source_offline") || (http.statusCode == 404 && code == "revision_not_found")) {
+                throw ClientError.originalUnavailable(text.isEmpty ? tr("内容暂不可用") : text)
+            }
             throw ClientError.message(text.isEmpty ? tr("请求未完成（{0}）", http.statusCode) : text)
         }
         guard case .object = value else { throw ClientError.message(tr("服务器响应不完整，请先核对操作结果再重试")) }

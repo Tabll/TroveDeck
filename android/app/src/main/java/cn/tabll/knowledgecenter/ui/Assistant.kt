@@ -457,10 +457,19 @@ fun AssistantScreen(w: Workspace, options: Boolean, changeOptions: (Boolean) -> 
             text = {
                 Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
                     Caption(tr("实际引用的资料版本"))
+                    EvidenceDetails(value)
                     Text(value.str("text").ifBlank { tr("来源内容暂不可用") }, fontSize = 14.sp)
                 }
             },
             confirmButton = { TextButton(onClick = { source = null }) { Text(tr("关闭")) } },
+            dismissButton = {
+                if (listOf("document_id", "chunk_id", "revision").all { value.str(it).isNotBlank() })
+                    TextButton(onClick = {
+                        source = null
+                        w.tab = 1
+                        w.documents.open(value.with("id" to value["document_id"]), value)
+                    }) { Text(tr("查看上下文")) }
+            },
         )
     }
 }

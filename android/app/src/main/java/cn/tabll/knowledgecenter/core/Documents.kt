@@ -47,10 +47,24 @@ private data class DraftStatus(val state: DraftState, val detail: String? = null
 class DocumentsState(private val w: Workspace, private val scope: CoroutineScope) {
     var items by mutableStateOf<List<Obj>>(emptyList())
     var total by mutableIntStateOf(0)
-    var library by mutableStateOf("")
+    var search by mutableStateOf(DocumentSearch())
+    var library: String
+        get() = search.library
+        set(value) {
+            if (value == library) return
+            items = emptyList()
+            total = 0
+            search = search.copy(library = value, ancestor = "", ancestorTitle = "")
+        }
     var trash by mutableStateOf(false)
-    var query by mutableStateOf("")
+    var trashQuery by mutableStateOf("")
+    var searchRevision by mutableIntStateOf(0)
+        private set
     var article by mutableStateOf<Obj?>(null)
+    var evidence by mutableStateOf<DocumentEvidence?>(null)
+        private set
+    private var opening: Job? = null
+    private var listGeneration = 0L
     var editor by mutableStateOf<Obj?>(null)
     var editorKey by mutableStateOf("")
         private set
@@ -81,51 +95,96 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
         capture = null
         autosave?.cancel()
         maximumWait?.cancel()
+        listGeneration++
         editor = null
-        article = null
+        closeArticle()
         items = emptyList()
         drafts = emptyList()
         versions = emptyList()
         comparison = null
         pendingSave = null
         localBuffers = emptyList()
-        library = ""
-        query = ""
+        search = DocumentSearch()
+        trashQuery = ""
         trash = false
         total = 0
         editorKey = UUID.randomUUID().toString()
     }
 
     suspend fun reload(more: Boolean = false) {
-        val context = "${library}|${trash}|${query}"
+        val context = Triple(w.accountScope, library, trash)
+        val generation = ++listGeneration
         val input =
             obj("limit" to 50, "offset" to if (more) items.size else 0).let {
                 if (library.isNotEmpty()) it.with("library_id" to library) else it
             }
         val result = w.api.query(if (trash) "kb_list_trash" else "kb_list_documents", input)
-        if (context != "${library}|${trash}|${query}") return
+        if (generation != listGeneration || context != Triple(w.accountScope, library, trash)) return
         items = (if (more) items else emptyList()) + result.items()
         total = result.int("total")
+        if (!more) searchRevision++
     }
 
-    fun open(value: Obj) = w.task {
+    fun closeArticle() {
+        opening?.cancel()
+        opening = null
         article = null
+        evidence = null
+    }
+
+    fun toggleTrash() {
+        items = emptyList()
+        total = 0
+        trashQuery = ""
+        trash = !trash
+        w.task { reload() }
+    }
+
+    fun searchWithin(value: Obj) {
+        closeArticle()
+        search = search.copy(ancestor = value.id, ancestorTitle = value.str("title"))
+    }
+
+    fun open(value: Obj, hit: Obj? = null) {
+        closeArticle()
         versions = emptyList()
         comparison = null
-        val path = value.str("source_path").substringAfterLast('.').lowercase()
-        if (path in listOf("html", "htm", "md", "txt"))
-            article = w.api.query("kb_read_article", obj("document_id" to value.id))
-        else {
-            val result = w.api.query("kb_read_document", obj("document_id" to value.id))
-            article =
-                value.with(
-                    "body" to result.items().joinToString("\n\n") { it.str("text") },
-                    "format" to "text",
-                    "editable" to false,
-                    "parsed_preview" to true,
-                    "preview_cursor" to result["next_cursor"],
-                    "preview_revision" to result["revision"],
-                )
+        val account = w.accountScope
+        val currentSearch = search
+        val fromTrash = trash
+        opening = w.task {
+            val pinned = hit?.let {
+                require(value.id == it.str("document_id")) { tr("无法核对这条证据，请重新搜索。") }
+                DocumentEvidence.checked(it, w.api.query("kb_read_chunk", DocumentEvidence.request(it)))
+            }
+            val path = (pinned?.selected ?: value).str("source_path").substringAfterLast('.').lowercase()
+            val payload = obj("document_id" to value.id, "revision" to pinned?.selected?.get("revision"))
+            val rich = path in listOf("html", "htm", "md", "txt")
+            var parsedFallback = false
+            val result = try {
+                w.api.query(if (rich) "kb_read_article" else "kb_read_document", payload)
+            } catch (e: ApiFailure) {
+                if (!rich || pinned == null || !DocumentEvidence.originalUnavailable(e)) throw e
+                currentCoroutineContext().ensureActive()
+                if (account != w.accountScope || currentSearch != search || fromTrash != trash) return@task
+                parsedFallback = true
+                w.api.query("kb_read_document", payload)
+            }
+            currentCoroutineContext().ensureActive()
+            if (account != w.accountScope || currentSearch != search || fromTrash != trash) return@task
+            require(result.id == value.id && (pinned == null || result["revision"] == pinned.selected["revision"])) {
+                tr("无法核对这条证据，请重新搜索。")
+            }
+            evidence = pinned
+            article = if (rich && !parsedFallback) result else result.with(
+                "original_unavailable" to parsedFallback,
+                "body" to result.items().joinToString("\n\n") { it.str("text") },
+                "format" to "text",
+                "editable" to false,
+                "parsed_preview" to true,
+                "preview_cursor" to result["next_cursor"],
+                "preview_revision" to result["revision"],
+            )
         }
     }
 
@@ -140,7 +199,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                     "cursor" to value["preview_cursor"],
                 ),
             )
-        if (article?.id == value.id && article?.get("preview_cursor") == value["preview_cursor"])
+        if (article === value && result.id == value.id && result["revision"] == value["preview_revision"])
             article =
                 value.with(
                     "body" to
@@ -326,6 +385,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
             pendingSave = null
             editor = null
             editorKey = UUID.randomUUID().toString()
+            closeArticle()
             article =
                 w.api.query("kb_read_article", obj("document_id" to result.child("document").id))
             reload()
@@ -394,7 +454,7 @@ class DocumentsState(private val w: Workspace, private val scope: CoroutineScope
                 if (operation == "kb_purge_document") it.with("confirmed" to true) else it
             },
         )
-        article = null
+        closeArticle()
         reload()
     }
 

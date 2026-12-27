@@ -3,6 +3,7 @@ package cn.tabll.knowledgecenter
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import cn.tabll.knowledgecenter.core.*
 import java.io.File
 import java.util.UUID
@@ -115,6 +116,46 @@ class LiveIntegrationTest {
     }
 
     @Test
+    fun retrievalKeepsThePinnedVersionAcrossPagesAndSourceUpdates() = runBlocking {
+        org.junit.Assume.assumeTrue(
+            "Requires the optional local long-document fixture",
+            InstrumentationRegistry.getArguments().getString("kcRetrieval") == "true",
+        )
+        val query = DocumentSearch(term = "CL-042", mode = "exact", label = "售后", format = "html")
+        val hit = query.groups(api.query(query.action, query.payload())).single().first()
+        assertTrue(hit.child("location").int("chunk_position") > 30)
+        val offline = InstrumentationRegistry.getArguments().getString("kcRetrievalOffline") == "true"
+        val combined = query.copy(mode = "search")
+        val ranked = api.query(combined.action, combined.payload())
+        assertEquals(if (offline) "text-only" else "hybrid", ranked.str("mode"))
+        assertEquals(offline, ranked.bool("degraded"))
+        if (offline) assertTrue(DocumentSearch.notices(ranked).isNotEmpty())
+        assertEquals(hit["chunk_id"], combined.groups(ranked).single().first()["chunk_id"])
+        val result = api.query("kb_read_chunk", DocumentEvidence.request(hit))
+        val evidence = DocumentEvidence.checked(hit, result)
+        assertEquals(3, evidence.items.size)
+        assertTrue(evidence.selected.str("text").contains("CL-042"))
+        val original = api.query(
+            "kb_read_article", obj("document_id" to hit.id, "revision" to hit["revision"]),
+        )
+        assertEquals(hit["revision"], original["revision"])
+        assertTrue(original.str("body").contains("CL-042"))
+        val policy = query.copy(term = "七个自然日", label = "", library = hit.str("library_id"))
+        val old = policy.groups(api.query(policy.action, policy.payload())).single().first()
+        assertEquals("stale", old.str("freshness"))
+        val now = api.query("kb_read_article", obj("document_id" to old.id))
+        assertTrue(now.str("body").contains("十个自然日"))
+        assertFalse(now.str("body").contains("七个自然日"))
+        val titles = DocumentSearch(term = "验收目录", mode = "title")
+        val second = api.query(titles.action, titles.payload(offset = 20))
+        assertEquals(21, second.int("total"))
+        val last = titles.groups(second).single().first()
+        assertEquals("验收目录 21", last.str("title"))
+        assertFalse(last.bool("search_enabled"))
+        assertNull(last["chunk_id"])
+    }
+
+    @Test
     fun draftsPublishConflictVersionRestoreAndTrash() = runBlocking {
         val library = api.query("kb_list_libraries").items().first().id
         val draftId = UUID.randomUUID().toString()
@@ -154,6 +195,10 @@ class LiveIntegrationTest {
                 .child("document")
         val first = api.query("kb_read_article", obj("document_id" to published.id))
         assertFalse(first.bool("search_enabled"))
+        val lookup = DocumentSearch(term = published.str("title"), library = library, mode = "title")
+        assertEquals(published.id, lookup.groups(api.query(lookup.action, lookup.payload())).single().single().id)
+        val excluded = lookup.copy(mode = "exact")
+        assertTrue(excluded.groups(api.query(excluded.action, excluded.payload())).isEmpty())
         val originalVersion =
             api.query("kb_list_source_versions", obj("document_id" to first.id)).items().first().id
         draft =
