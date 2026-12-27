@@ -153,7 +153,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
           <UiButton class="icon-button" :aria-label="tr('全局搜索')" :title="tr('全局搜索')" @click="openSearch"><Search :size="18"/></UiButton>
           <WorkspaceTheme v-if="page !== 'settings'"/>
           <UiButton class="icon-button top-settings" :aria-label="tr('个人设置')" :title="tr('个人设置')" @click="router.push('/settings')"><Settings2 :size="18"/></UiButton>
-          <UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + tr('：编辑个人资料')" @click="router.push('/settings')">
+          <UiButton class="profile-shortcut" :aria-label="profileName(ui.user) + tr('：编辑个人资料')" @click="router.push('/settings#profile')">
             <UserAvatar :icon="ui.user.avatar_icon" :color="ui.user.avatar_color" size="small"/>
           </UiButton>
         </div>
@@ -173,7 +173,7 @@ onMounted(async () => { try { ui.user = await api('auth/me') } catch { /* Public
         <SearchPage v-else-if="page === 'search'" :key="route.fullPath"/>
         <MembershipPage v-else-if="page === 'membership'"/>
         <AdminPage v-else-if="page === 'admin'"/>
-        <SettingsPage v-else :layout="appearance.layout" v-model:mark="appearance.mark" v-model:reduced="appearance.reduced"/>
+        <SettingsPage v-else :key="ui.user.user_id" :layout="appearance.layout" v-model:mark="appearance.mark" v-model:reduced="appearance.reduced" @logout="logout()"/>
       </main>
     </div>
     <nav v-if="!inChat" class="bottom-nav" :aria-label="tr('工作台')"><RouterLink v-for="item in nav" :key="item.path" :aria-label="item.label" :to="'/' + item.path" :class="{ active: page === item.path }"><component :is="item.icon" :size="21"/><span>{{ mobileLabel(item) }}</span></RouterLink></nav>

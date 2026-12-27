@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { tr } from '../i18n.ts'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { Check, FileText, Monitor, Moon, Palette, RefreshCw, RotateCcw, Search, Sun } from '@lucide/vue'
 import { api, command, ui } from '../api'
 import { defaultThemeColor, normalizeThemeColor, normalizeThemeMode, resolvedThemeMode, themePresets, type ThemeMode } from '../theme'
@@ -16,9 +16,20 @@ const modes = computed(() => [{value:'light',label:tr('浅色'),icon:Sun},{value
 const resolved = computed(() => resolvedThemeMode(mode.value, ui.systemDark))
 const color = computed(() => normalizeThemeColor(draft.value))
 const dirty = computed(() => color.value !== baseline.value.color || mode.value !== baseline.value.mode)
-watch([color,mode], ([value,selected]) => {
-  if (ui.user?.user_id === owner) ui.themePreview = {userId:owner,color:value || ui.themePreview?.color || baseline.value.color,mode:selected}
-})
+// Keep the draft while switching categories, but only preview it on the appearance page.
+let visible = true
+function clearPreview() {
+  if (ui.themePreview?.userId === owner) ui.themePreview = null
+}
+function preview() {
+  if (!visible || ui.user?.user_id !== owner) return
+  if (!dirty.value) return clearPreview()
+  ui.themePreview = { userId: owner, color: color.value || ui.themePreview?.color || baseline.value.color, mode: mode.value }
+}
+watch([color, mode], preview)
+onActivated(() => { visible = true; preview() })
+onDeactivated(() => { visible = false; clearPreview() })
+onBeforeUnmount(clearPreview)
 watch(() => ui.user?.theme_version, () => {
   if (!busy.value && ui.user?.user_id === owner && ui.user.theme_version !== baseline.value.version) {
     if (dirty.value) { conflict.value = true; error.value = tr('外观已更新，请载入最新设置后再修改。') }
@@ -32,7 +43,7 @@ function resetFromUser() {
 function reset() {
   if (ui.user?.user_id === owner && ui.user.theme_version > baseline.value.version) baseline.value = savedAppearance()
   draft.value = baseline.value.color; mode.value = baseline.value.mode; error.value = ''; conflict.value = false
-  ui.themePreview = {userId:owner,color:baseline.value.color,mode:baseline.value.mode}
+  clearPreview()
 }
 async function reload() {
   if (busy.value) return
@@ -56,7 +67,6 @@ async function save() {
     conflict.value = cause.code === 'version_conflict'
   } finally { busy.value = false }
 }
-onBeforeUnmount(() => { if (ui.themePreview?.userId === owner) ui.themePreview = null })
 </script>
 <template>
   <section id="appearance" class="panel appearance-panel" aria-labelledby="appearance-title">

@@ -7,7 +7,7 @@ import { fieldKey } from './context'
 defineOptions({ inheritAttrs: false })
 type Value = string | number | null
 type Option = { label: string; value: Value; disabled?: boolean }
-const props = withDefaults(defineProps<{ options: Option[]; placeholder?: string; disabled?: boolean; required?: boolean; editable?: boolean; menuWidth?: number }>(), { menuWidth: 220 })
+const props = withDefaults(defineProps<{ options: Option[]; placeholder?: string; disabled?: boolean; required?: boolean; editable?: boolean; menuWidth?: number; listClass?: string }>(), { menuWidth: 220 })
 const model = defineModel<Value>()
 const emit = defineEmits<{ change: [value: Value] }>()
 const attrs = useAttrs(), field = inject(fieldKey, undefined), uid = useId()
@@ -67,7 +67,7 @@ watch(() => props.disabled, value => { if (value) close() })
     <input v-if="required && !editable" class="validation-proxy" tabindex="-1" aria-hidden="true" :value="selected ? model : ''" :disabled="disabled" required @invalid="validate">
     <small v-if="invalid" class="field-error">{{ tr('请选择一项') }}</small>
     <UiPopover :open="opened" :anchor="trigger" :width="menuWidth" @close="close">
-      <div :id="listId" class="ui-select-list" role="listbox" :aria-label="(attrs['aria-label'] as string) || tr('可选项')" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId">
+      <div :id="listId" class="ui-select-list" :class="listClass" role="listbox" :aria-label="(attrs['aria-label'] as string) || tr('可选项')" :aria-labelledby="attrs['aria-label'] ? undefined : field?.labelId">
         <div v-for="(option, index) in filtered" :key="String(option.value)" :id="`${uid}-option-${index}`" class="ui-select-option" :class="{ 'is-active': active === index, 'is-selected': model === option.value, 'is-disabled': option.disabled }" role="option" :aria-selected="model === option.value" :aria-disabled="option.disabled" @pointermove="active = index" @pointerdown.prevent @click="choose(option)"><span>{{ option.label }}</span><Check v-if="model === option.value" :size="15"/></div>
         <p v-if="!filtered.length" class="ui-select-empty">{{ editable ? tr('使用输入的内容') : tr('暂无可选项') }}</p>
       </div>

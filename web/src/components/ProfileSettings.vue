@@ -8,13 +8,18 @@ import { useReadState } from '../readState'
 import UserAvatar from './UserAvatar.vue'
 import UiChoiceGrid from './ui/UiChoiceGrid.vue'
 
-const emit = defineEmits<{ saved: [] }>()
 const { state, run } = useReadState()
+const owner = ui.user.user_id
 const baseline = ref({ ...ui.user }), draft = ref(profileDraft(ui.user)), busy = ref(false), error = ref(''), conflict = ref(false)
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(profileDraft(baseline.value)))
 function reset() { draft.value = profileDraft(baseline.value); error.value = ''; conflict.value = false }
 async function load() {
-  await run(() => api('auth/me'), user => { ui.user = user; baseline.value = { ...user }; reset() })
+  await run(() => api('auth/me'), user => {
+    if (user.user_id !== owner || ui.user?.user_id !== owner) return
+    ui.user = user
+    baseline.value = { ...user }
+    reset()
+  })
 }
 async function save() {
   if (busy.value || !dirty.value) return
@@ -25,7 +30,6 @@ async function save() {
     const renamed = baseline.value.username !== result.username
     Object.assign(ui.user, result); baseline.value = { ...ui.user }; reset()
     ui.message = renamed ? tr('个人资料已保存。下次登录请使用新用户名。') : tr('个人资料已保存。')
-    emit('saved')
   } catch (cause: any) {
     error.value = cause.message === 'Failed to fetch' ? tr('网络未连接，保存结果尚未确认。恢复连接后可重试。') : cause.message
     conflict.value = cause.code === 'version_conflict'

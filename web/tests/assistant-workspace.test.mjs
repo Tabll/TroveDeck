@@ -34,14 +34,14 @@ before(async () => {
           const router = createRouter({ history: createMemoryHistory(), routes: [{path: '/:page?', component: Page}] })
           ui.user = { user_id: 'synthetic', admin: false }
           const state = reactive({ layout: 'flow', mark: 'bloom', pinned: false })
-          const app = createApp(window.openSettings ? App : { render() { return h(Page, {
+          const app = createApp(window.settingsPath ? App : { render() { return h(Page, {
             ...state, ref: 'page', 'onUpdate:layout': v => state.layout = v,
           }) } })
           for (const [name, component] of Object.entries({ ${controls.join(',')} })) app.component(name, component)
-          window.ready = router.push(window.openSettings ? '/settings' : '/assistant?conversation=one').then(() => {
+          window.ready = router.push(window.settingsPath || '/assistant?conversation=one').then(() => {
             installDialogs()
             const view = app.use(router).mount('#app')
-            return { app, view, state, language }
+            return { app, view, state, language, router, ui }
           })
         `
       },
@@ -60,7 +60,7 @@ const tool = state => ({
   key: '1:call', kind: 'tool', name: 'todo_create_list', id: 'call', state, fingerprint: 'current',
   preview: { label: '新建清单', risk: '需要授权', approval: true, stream_key: '1:call' }, arguments: { name: '试用清单' },
 })
-async function mount(t, record, answer, appearance) {
+async function mount(t, record, answer, settings) {
   const errors = [], requests = [], streams = []
   const virtualConsole = new VirtualConsole()
   virtualConsole.on('jsdomError', e => errors.push(e.message)).on('error', e => errors.push(String(e)))
@@ -70,6 +70,7 @@ async function mount(t, record, answer, appearance) {
   const win = dom.window, doc = win.document
   win.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   win.innerWidth = 1360
+  win.HTMLElement.prototype.scrollIntoView = () => {}
   win.EventSource = class {
     constructor(url) { this.url = url; streams.push(this) }
     addEventListener() {}
@@ -96,12 +97,16 @@ async function mount(t, record, answer, appearance) {
     if (!responses[path]) { errors.push('Unexpected endpoint ' + path); throw Error(path) }
     return { ok: true, json: async () => structuredClone(responses[path]) }
   }
-  if (appearance) {
-    win.openSettings = true
-    win.localStorage.setItem('trovedeck.ui.synthetic', JSON.stringify(appearance))
+  const media = new win.EventTarget()
+  if (settings) {
+    win.settingsPath = settings.path
+    win.innerWidth = settings.width
+    media.matches = settings.width < 768
+    win.matchMedia = () => media
+    win.localStorage.setItem('trovedeck.ui.synthetic', JSON.stringify(settings.preference))
   }
   win.eval(script)
-  const { app, state, view, language } = await win.ready
+  const { app, state, view, language, router, ui } = await win.ready
   t.after(() => {
     app.unmount()
     win.close()
@@ -120,7 +125,7 @@ async function mount(t, record, answer, appearance) {
     box.value = value
     box.dispatchEvent(new win.Event('input', { bubbles: true }))
   }
-  return { doc, requests, streams, state, language, storage: win.localStorage, page: view.$refs.page, button, click, type }
+  return { doc, requests, streams, state, language, router, ui, media, storage: win.localStorage, page: view.$refs.page, button, click, type }
 }
 
 test('all three layouts keep approval actions visible and a double click authorizes one exact proposal', async t => {
@@ -195,19 +200,34 @@ test('the composer keeps its draft and scope controls without offering motion pr
   assert.ok(!requests.some(r => r.body))
 })
 
-test('personal settings own language and local motion, and preserve other workspace choices', async t => {
-  const preference = { layout: 'desk', mark: 'orbit', reduced: false, collapsed: false }
+const preference = { layout: 'desk', mark: 'orbit', reduced: false, collapsed: false }
+async function mountSettings(t, { path = '/settings', width = 1360, failActivity = false } = {}) {
   const fixtures = {
     'auth/me': { user_id: 'synthetic', username: 'demo', timezone: 'UTC' },
     'auth/recovery-email': { available: false },
     'assistant/attachments': { bytes: 0, limit: 1024, count: 0, drafts: 0, draft_items: [] },
     'assistant/memories': { allowed: true, settings: {}, usage: { count: 0, bytes: 0 }, limits: { count: 5, bytes: 512 }, items: [] },
-    clients: { items: [] }, audit: { items: [] },
+    clients: { items: [] }, audit: failActivity ? { error: { message: 'Unavailable' } } : { items: [] },
   }
-  const { doc, click, storage, requests } = await mount(t, null, ({ path }) => fixtures[path], preference)
+  const view = await mount(t, null, ({ path }) => fixtures[path], { preference, path, width })
+  async function select(id) {
+    const link = view.doc.querySelector('.settings-nav a[href$="#' + id + '"]')
+    assert.ok(link, id)
+    link.click()
+    await flush()
+    assert.equal(link.getAttribute('aria-current'), 'page')
+    assert.equal(view.doc.querySelectorAll('.settings-nav [aria-current]').length, 1)
+  }
+  return { ...view, select }
+}
+
+test('personal settings own language and local motion, and preserve other workspace choices', async t => {
+  const { doc, click, storage, requests } = await mountSettings(t)
   assert.ok(doc.querySelector('.workspace-sidebar a[href$="/settings"]'))
   assert.equal(doc.querySelector('.workspace-sidebar .language-toggle'), null)
-  assert.ok(doc.querySelector('#recovery-email .notice.warning'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me'])
+  assert.equal(doc.querySelectorAll('.settings-nav a').length, 9)
+  assert.ok(!doc.querySelector('#recovery-email, #ai-memory, .profile-panel'))
   const open = doc.querySelector('.settings-page .motion-choice')
   assert.match(open.textContent, /星轨/)
   const count = requests.length
@@ -236,6 +256,107 @@ test('personal settings own language and local motion, and preserve other worksp
   assert.ok(doc.querySelector('.assistant-welcome .agent-mark.wave'))
   assert.equal(doc.querySelector('.motion-choice, .language-toggle'), null)
   assert.ok(!requests.some(request => request.path === 'assistant/runs'))
+})
+
+test('timezone follows account refreshes without saving or losing edits between categories', async t => {
+  const { doc, requests, select, ui, button } = await mountSettings(t)
+  const zone = () => doc.querySelector('.settings-content [role=combobox]')
+  assert.equal(zone().textContent.trim(), 'UTC')
+  ui.user.timezone = 'Europe/London'
+  await flush()
+  assert.equal(zone().textContent.trim(), 'Europe/London')
+  zone().click()
+  await flush()
+  const tokyo = [...doc.querySelectorAll('[role=option]')].find(el => el.textContent.trim() === 'Asia/Tokyo')
+  tokyo.click()
+  await flush()
+  await select('profile')
+  await select('general')
+  assert.equal(zone().textContent.trim(), 'Asia/Tokyo')
+  assert.equal(button('保存时区').disabled, false)
+  assert.ok(requests.every(r => !r.body))
+})
+
+test('personal links isolate data loads, preserve query and drafts, and support history', async t => {
+  const { doc, requests, router, select, ui } = await mountSettings(t, { path: '/settings?from=profile#profile' })
+  const field = doc.querySelector('#profile input[autocomplete=nickname]')
+  field.value = '草稿'
+  field.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }))
+  await select('appearance')
+  assert.equal(router.currentRoute.value.query.from, 'profile')
+  assert.ok(!doc.querySelector('#profile'))
+  doc.querySelectorAll('.theme-modes [role=radio]')[1].click()
+  await flush()
+  assert.equal(ui.themePreview.mode, 'dark')
+  router.back()
+  await flush()
+  assert.equal(ui.themePreview, null)
+  assert.equal(doc.querySelector('#profile input[autocomplete=nickname]').value, '草稿')
+  router.forward()
+  await flush()
+  assert.equal(ui.themePreview.mode, 'dark')
+  await select('general')
+  assert.equal(ui.themePreview, null)
+  assert.ok(requests.every(r => r.path === 'auth/me' && !r.body))
+  await select('assistant-attachments')
+  assert.ok(doc.querySelector('#assistant-attachments'))
+  assert.equal(requests.at(-1).path, 'assistant/attachments')
+  await select('ai-memory')
+  assert.ok(doc.querySelector('#ai-memory'))
+  assert.deepEqual(requests.slice(-2).map(r => r.path), ['assistant/memories', 'query/kb_list_libraries'])
+  await select('personal-mcp')
+  assert.ok(doc.querySelector('#personal-mcp'))
+  assert.equal(requests.at(-1).path, 'assistant/connections')
+  assert.ok(!requests.some(r => ['audit', 'clients', 'auth/recovery-email'].includes(r.path)))
+})
+
+test('category changes discard credentials and a failed activity load leaves other sections usable', async t => {
+  const { doc, requests, router, select, click } = await mountSettings(t, { path: '/settings#recovery-email', failActivity: true })
+  assert.ok(doc.querySelector('#recovery-email .notice.warning'))
+  const pass = doc.querySelector('input[type=password]')
+  pass.value = 'placeholder'
+  pass.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }))
+  await select('activity')
+  assert.ok(!doc.querySelector('input[type=password]'))
+  assert.ok(doc.querySelector('.settings-content [role=alert]'))
+  assert.deepEqual(requests.map(r => r.path), ['auth/me','auth/recovery-email','audit'])
+  await select('mcp-clients')
+  assert.ok(!doc.querySelector('.settings-content [role=alert]'))
+  assert.equal(requests.at(-1).path, 'clients')
+  await click('添加客户端')
+  assert.ok(doc.querySelector('[role=dialog]'))
+  await router.push('/settings#security')
+  await flush()
+  assert.ok(!doc.querySelector('[role=dialog]'))
+  assert.equal(doc.querySelector('input[type=password]').value, '')
+  await router.push('/settings#unknown')
+  await flush()
+  assert.ok(doc.querySelector('.interface-settings'))
+  assert.ok(requests.every(r => !r.body))
+})
+
+test('mobile settings support keyboard selection, actions, and switching to the desktop rail', async t => {
+  const { doc, router, click, media } = await mountSettings(t, { width: 390 })
+  const selector = doc.querySelector('.settings-switcher [role=combobox]')
+  assert.ok(selector && !doc.querySelector('.settings-nav'))
+  selector.click()
+  await flush()
+  assert.equal(doc.querySelectorAll('[role=option]').length, 9)
+  for (const key of ['End', 'Enter']) {
+    selector.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
+    await flush()
+  }
+  assert.equal(router.currentRoute.value.hash, '#activity')
+  assert.equal(selector.textContent.trim(), '最近操作')
+  assert.ok(doc.querySelector('.settings-content .empty'))
+  await click('更多账户操作')
+  assert.ok(doc.querySelector('.settings-more a[href$="/membership"]'))
+  assert.ok(!doc.querySelector('.settings-more a[href$="/admin"]'))
+  media.matches = false
+  media.dispatchEvent(new doc.defaultView.Event('change'))
+  await flush()
+  assert.ok(!doc.querySelector('.settings-more, .settings-switcher'))
+  assert.equal(doc.querySelector('.settings-nav [aria-current]').textContent.trim(), '最近操作')
 })
 
 test('reviewing a proposal in split view survives new results and a list refresh', async t => {
