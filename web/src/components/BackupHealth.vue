@@ -20,7 +20,9 @@ defineProps<{ health: BackupHealth; mode: string }>()
     <p v-if="health.last_full_gap" class="footnote">{{ tr('最近一次完整备份中断已恢复。两次成功备份相隔 {0} 小时（{1} 至 {2}）。', health.last_full_gap.hours, dateText(health.last_full_gap.start), dateText(health.last_full_gap.end)) }}</p>
     <details class="storage-history">
       <summary>{{ tr('自动保留策略') }}</summary>
-      <p class="footnote">{{ tr('服务器保留最近 24 份数据库包和 3 份完整包。升级前受保护的完整包额外保留。') }}</p>
+      <p class="footnote">{{ tr('服务器保留最近 24 份数据库包和 3 份完整包。') }}</p>
+      <p v-if="health.retention?.upgrade_review" class="footnote">{{ tr('旧版升级保护名单仍然生效。请在服务器预演并确认切换到最近 3 次升级。') }}</p>
+      <p v-else class="footnote">{{ tr('最近 3 次成功升级前的完整包额外保留。更早的包按常规策略轮换。') }}</p>
       <p v-if="health.retention_running" class="footnote">{{ tr('正在核对保留的备份，完成后将更新清理结果。') }}</p>
       <p v-else-if="mode === 'nas' && !health.alerts.includes('retention_failed')" class="footnote">{{ health.retention?.nas_enabled ? tr('NAS 保留最近 24 份数据库包，完整包近 7 天每日一份、此前 4 周每周一份，并保留服务器仍在使用的副本。') : tr('NAS 自动清理尚未启用。') }}</p>
       <p v-if="mode === 'object'" class="footnote">{{ tr('对象存储中的历史包由存储端管理。') }}</p>

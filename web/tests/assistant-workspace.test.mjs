@@ -701,7 +701,7 @@ test('admin backup alert opens status on mobile, shows recovery history and vani
     last_full_gap: { hours: 696, start: '2026-07-17T19:00:00Z', end },
     retention: { at: end, nas_enabled: true, server_removed: 2, nas_removed: 5, server_protected: 1, nas_protected: 3 },
   }
-  const { doc, requests, router, ui } = await mountAdmin(t, { width: 320, health })
+  const { doc, requests, router, ui, language } = await mountAdmin(t, { width: 320, health })
   const alert = doc.querySelector('[role=alert].warning')
   assert.match(alert.textContent, /备份需要处理/)
   alert.querySelector('a').click()
@@ -712,10 +712,32 @@ test('admin backup alert opens status on mobile, shows recovery history and vani
   assert.match(panel.textContent, /5 分钟/)
   assert.match(panel.textContent, /696 小时/)
   assert.match(panel.textContent, /NAS 上有 3 份/)
+  assert.match(panel.textContent, /最近 3 次成功升级/)
+  assert.match(panel.textContent, /更早的包按常规策略轮换/)
+  language.value = 'en'
+  await flush()
+  assert.match(panel.textContent, /last 3 successful upgrades/)
+  assert.match(panel.textContent, /regular retention policy/)
   assert.ok(requests.every(r => r.method === 'GET'))
   ui.user.admin = false
   await flush()
   assert.ok(!doc.querySelector('.backup-health, [role=alert].warning'))
+})
+
+test('admin shows legacy protection until host review and translates the three-upgrade policy', async t => {
+  const health = {
+    monitoring: true, alerts: [],
+    retention: { at: '2026-08-15T19:00:00Z', nas_enabled: true, server_removed: 0, nas_removed: 0,
+      server_protected: 3, nas_protected: 12, upgrade_review: true },
+  }
+  const { doc, language, requests } = await mountAdmin(t, { path: '/admin#storage-config', health })
+  const panel = doc.querySelector('.backup-health details')
+  assert.match(panel.textContent, /旧版升级保护名单仍然生效/)
+  assert.doesNotMatch(panel.textContent, /最近 3 次成功升级/)
+  language.value = 'en'
+  await flush()
+  assert.match(panel.textContent, /previous upgrade protection list is still active/)
+  assert.ok(requests.every(r => r.method === 'GET'))
 })
 
 test('admin links keep the query, highlight only one section and preserve browser history', async t => {

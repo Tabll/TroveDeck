@@ -78,7 +78,7 @@ scp -F .local/access/ssh_config .local/kc-application-amd64.tar kc-local:kc-appl
 
 - [push.py](../../tools/ops/push.py) 按白名单打包，绝不包含 `.local/`、真实 `.env`、凭据、原件、模型权重或 `.git`；可用 `--prepare-only` 仅生成本地发布包。
 - 在多架构开发机（如 Apple Silicon Mac）上必须显式指定 `--platform linux/amd64`，载入目标服务器后核对架构与 Image ID。
-- 更新前先[创建完整备份并核对独立副本](BACKUP_RECOVERY.md#独立加密备份目的地nas--oss--s3)。即使不改数据库，也使用 `--protect-checkpoint` 核对一小时内的完整包并为它留存独立保护记录。升级后确认 `/healthz/backup`、定时器心跳、轮换状态和升级保护数量。
+- 更新前先[创建完整备份并核对独立副本](BACKUP_RECOVERY.md#独立加密备份目的地nas--oss--s3)。即使不改数据库，也使用 `--protect-checkpoint` 核对一小时内的完整包并为它留存独立保护记录。安装脚本会在服务就绪、运行镜像及数据库版本核对成功并写完报告后确认本次升级。升级后检查 `/healthz/backup`、定时器心跳和保护数量。最近 3 次成功升级前的完整包额外保留。首次从已启用 NAS 清理的旧版本切换时，先按[备份手册](BACKUP_RECOVERY.md#启用-nas-清理)预演并确认。日常升级在下次成功备份后自动轮换。
 - [install_update.py](../../tools/ops/install_update.py) 默认从当前运维用户的家目录（或环境变量 `KC_STAGE_DIR` 指定目录）读取发布包与镜像包，保存旧源码回滚包与旧镜像标签后更新 `kb-service` 和 `kb-worker`，并持有与备份/索引维护相同的互斥锁：
 
 ```sh

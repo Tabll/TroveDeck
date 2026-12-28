@@ -82,7 +82,7 @@ def test_stable_tiers_across_year_week_and_repeated_rotation():
         names = keep
 
 
-def test_enrollment_pins_upgrade_history_and_explicit_receipts_then_is_idempotent(folders, package):
+def test_enrollment_keeps_upgrades_but_reports_cannot_pin_and_reenrollment_is_stable(folders, package):
     root, local, remote = folders
     catalog, names = seed(folders, package, 52)
     jobs = {name: len(package) for name in names[:-3]}
@@ -102,23 +102,27 @@ def test_enrollment_pins_upgrade_history_and_explicit_receipts_then_is_idempoten
     assert retention.enroll(root, remote, ID, fresh, jobs) == 0
     assert not set(names[-3:]) & fresh["files"].keys()
     cutoff = retention.timestamp(names[-4])
+    fresh = retention.read_catalog(root / CATALOG)
     assert retention.enroll(root, remote, ID, fresh, jobs, cutoff) == 3
     preview = retention.plan(root, fresh, NOW, remote, ID)
     assert not (root / CATALOG).exists()
-    assert set(fresh["pins"]) == {names[-2], names[17], names[23]}
-    assert preview.summary["server_full"] == 5
-    assert preview.summary["server_protected"] == 2
-    assert preview.summary["nas_protected"] == 3
+    assert set(fresh["pins"]) == {names[-2], names[23]}
+    assert preview.summary["server_full"] == 4
+    assert preview.summary["server_protected"] == 1
+    assert preview.summary["nas_protected"] == 2
     assert preview.fingerprint == retention.plan(root, fresh, NOW, remote, ID).fingerprint
     retention.apply(root, fresh, preview, remote, ID)
     assert (root / CATALOG).stat().st_mode & 0o777 == 0o600
-    assert retention.inventory(local) == {*names[:3], names[17], names[23]}
+    assert retention.inventory(local) == {*names[:3], names[23]}
     assert retention.inventory(remote) >= retention.inventory(local) | {names[-2]}
     assert all(
         (remote / n).read_bytes() == b"untouched" for n in ["other.kcb", "foreign.partial", "notes.txt"]
     )
     next_plan = retention.plan(root, retention.read_catalog(root / CATALOG), NOW, remote, ID)
     assert not next_plan.local and not next_plan.remote
+    reloaded = retention.read_catalog(root / CATALOG)
+    retention.enroll(root, remote, ID, reloaded, jobs)
+    assert reloaded == fresh
 
 
 def test_nas_is_opt_in_and_keeps_server_overflow_from_same_day(folders, package):
@@ -348,6 +352,31 @@ def runner(command, *args):
     with pytest.raises(ValueError, match="preview_changed"):
         tool.manage(root, preview["fingerprint"], None)
 
+    # Recreate a pre-window NAS catalog. Only protection changes, no file is due yet.
+    earlier = {
+        "version": 1,
+        "nas": retention._hash(ID),
+        "files": dict.fromkeys(names, proof["sha256"]),
+        "pins": sorted(names),
+    }
+    retention.write_json(root / CATALOG, earlier)
+    for name in names[:4]:
+        install_point(root, name, package)
+    migration = tool.manage(root, None, None)
+    assert migration["released"] == migration["upgrades"] == migration["upgrade_limit"] == 3
+    assert migration["server_removed"] == migration["nas_removed"] == 0
+    assert retention.read_catalog(root / CATALOG) == earlier
+    # Even when the predicted deletion set is identical, the authorization is stale.
+    earlier["pins"].remove(names[-1])
+    retention.write_json(root / CATALOG, earlier)
+    with pytest.raises(ValueError, match="preview_changed"):
+        tool.manage(root, migration["fingerprint"], None)
+    reviewed = tool.manage(root, None, None)
+    assert reviewed["released"] == 2
+    assert tool.manage(root, reviewed["fingerprint"], None)["applied"]
+    assert tool.manage(root, None, None)["released"] == 0
+    assert set(retention.read_catalog(root / CATALOG)["pins"]) == set(names[:3])
+
 
 def test_replaced_inode_is_rejected_at_commit(folders, package, monkeypatch):
     root, local, remote = folders
@@ -365,3 +394,251 @@ def test_replaced_inode_is_rejected_at_commit(folders, package, monkeypatch):
     with pytest.raises(ValueError, match="checkpoint_changed"):
         retention.apply(root, catalog, decision, remote, ID)
     assert retention.inventory(local) == retention.inventory(remote) == set(names)
+
+
+def install_point(root, name, package, when=None, state="success"):
+    stamp = (when or retention.timestamp(name)).strftime(retention.STAMP)
+    receipt = root / "private" / f"application-before-{stamp}.checkpoint"
+    record = {"filename": name, "sha256": hashlib.sha256(package).hexdigest()}
+    if state is not None:
+        record["state"] = state
+    retention.write_json(receipt, record)
+    return receipt
+
+
+def test_active_nas_requires_review_then_imports_legacy_once_without_report_pins(folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 70)
+    catalog["pins"] = sorted(names[40:])
+    for name in names[41:]:
+        when = retention.timestamp(name).strftime(retention.STAMP)
+        (root / "private" / f"application-before-{when}.tar.gz").touch()
+    (root / "reports/history.json").write_text(json.dumps({"anchors": names[40:]}))
+    install_point(root, names[39], package, state=None)
+    install_point(root, names[0], package)
+    retention.write_json(root / CATALOG, catalog)
+    automatic = retention.plan(root, catalog, NOW, remote, ID)
+    assert automatic.summary["upgrade_review"]
+    assert not (automatic.local | automatic.remote) & set(names[39:])
+    history = dict.fromkeys(names, len(package))
+    retention.enroll(root, remote, ID, catalog, history)
+    assert retention.read_catalog(root / CATALOG)["version"] == 1
+    reviewed = retention.plan(root, catalog, NOW, remote, ID)
+    assert not reviewed.summary["upgrade_review"]
+    assert set(catalog["pins"]) == {names[0], names[39], names[41]}
+    assert set(names[40:]) - {names[41]} <= reviewed.remote
+    retention.apply(root, catalog, reviewed, remote, ID)
+    # An old report and source archives remain on disk. Neither may move the window on rerun.
+    previous = retention.read_catalog(root / CATALOG)
+    assert previous["version"] == 2
+    assert retention.inventory(local) == {*names[:3], names[39], names[41]}
+    assert retention.inventory(remote) == retention.nas_keep(names, NOW.date()) | set(previous["pins"])
+    retention.enroll(root, remote, ID, previous, history)
+    assert previous == catalog
+    again = retention.plan(root, previous, NOW, remote, ID)
+    assert not again.local and not again.remote
+
+
+def test_roll_in_install_order_and_keep_released_daily_or_weekly_points(folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 65)
+    catalog.update(version=2, upgrades={})
+    # A reused, earlier backup can be the latest successful installation's checkpoint.
+    for age, index in enumerate([49, 42, 47, 4, 1]):
+        install_point(root, names[index], package, NOW - dt.timedelta(hours=age))
+    plan = retention.plan(root, catalog, NOW, remote, ID)
+    assert set(catalog["pins"]) == {names[49], names[42], names[47]}
+    assert names[4] in plan.local and names[4] not in plan.remote
+    assert names[0] not in plan.local | plan.remote
+    retention.apply(root, catalog, plan, remote, ID)
+    # Superseded receipts can point to files no longer present.
+    for i in range(3):
+        install_point(root, names[i], package, NOW + dt.timedelta(minutes=i + 1))
+        catalog = retention.read_catalog(root / CATALOG)
+        next_plan = retention.plan(root, catalog, NOW + dt.timedelta(minutes=i + 1), remote, ID)
+        retention.apply(root, catalog, next_plan, remote, ID)
+        assert len(catalog["upgrades"]) == 3
+    assert set(catalog["pins"]) == set(names[:3])
+    assert retention.inventory(local) == set(names[:3])
+    assert retention.inventory(remote) == retention.nas_keep(names, NOW.date())
+    assert not set(names[42:]) & catalog["files"].keys()
+    assert not retention.plan(root, catalog, NOW + dt.timedelta(minutes=4), remote, ID).remote
+
+
+def test_pending_or_interrupted_upgrade_keeps_old_recovery_points(folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 50)
+    catalog.update(version=2, upgrades={})
+    for name in names[-3:]:
+        install_point(root, name, package)
+    retention.plan(root, catalog, NOW, remote, ID)
+    retention.write_json(root / CATALOG, catalog)
+    before = (root / CATALOG).read_bytes()
+    receipt = install_point(root, names[1], package, state="pending")
+    for _ in range(2):
+        with pytest.raises(ValueError, match="upgrade_not_confirmed"):
+            retention.plan(root, catalog, NOW, remote, ID)
+        assert (root / CATALOG).read_bytes() == before
+        assert retention.inventory(remote) == retention.inventory(local) == set(names)
+    install_point(root, names[0], package)
+    decision = retention.plan(root, catalog, NOW, remote, ID)
+    assert set(catalog["pins"]) == {names[0], *names[-3:-1]}
+    assert names[-1] in decision.local & decision.remote
+    assert json.loads(receipt.read_text())["state"] == "pending"
+
+
+@pytest.mark.parametrize("issue", ["unknown_state", "bad_digest", "future", "changed", "link", "clock"])
+def test_invalid_receipt_does_not_advance_window(issue, folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 10)
+    catalog.update(version=2, upgrades={})
+    receipt = install_point(root, names[3], package)
+    retention.plan(root, catalog, NOW, remote, ID)
+    retention.write_json(root / CATALOG, catalog)
+    if issue == "unknown_state":
+        install_point(root, names[0], package, state="maybe")
+    elif issue == "bad_digest":
+        install_point(root, names[0], b"changed")
+    elif issue == "future":
+        install_point(root, names[0], package, NOW + dt.timedelta(days=1))
+    elif issue == "changed":
+        install_point(root, names[4], package, retention.timestamp(names[3]))
+    elif issue == "link":
+        os.link(receipt, root / "untrusted")
+    elif issue == "clock":
+        install_point(root, names[0], package, NOW - dt.timedelta(seconds=1))
+    with pytest.raises(ValueError):
+        retention.plan(root, retention.read_catalog(root / CATALOG), NOW, remote, ID)
+    assert retention.read_catalog(root / CATALOG) == catalog
+    assert retention.inventory(local) == retention.inventory(remote) == set(names)
+
+
+def test_review_must_not_release_unattributed_list_or_accept_changed_state(folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 7)
+    catalog["pins"] = sorted(names[3:])
+    with pytest.raises(ValueError, match="incomplete_upgrade_history"):
+        retention.enroll(root, remote, ID, catalog, dict.fromkeys(names, len(package)))
+    reviewed = retention.plan(root, catalog, NOW, remote, ID)
+    retention.write_json(root / CATALOG, catalog)
+    with pytest.raises(ValueError, match="retention_catalog_changed"):
+        retention.apply(root, catalog, reviewed, remote, ID)
+    assert retention.inventory(local) == retention.inventory(remote) == set(names)
+
+
+def test_server_only_duplicate_receipts_and_regular_tier_overlap(folders, package):
+    root, local, _ = folders
+    catalog, names = seed(folders, package, 8)
+    catalog["nas"] = None
+    install_point(root, names[7], package)
+    install_point(root, names[5], package)
+    install_point(root, names[5], package, NOW - dt.timedelta(hours=2))
+    install_point(root, names[0], package)
+    decision = retention.plan(root, catalog, NOW)
+    assert len(catalog["upgrades"]) == 3
+    assert set(catalog["pins"]) == {names[0], names[5]}
+    retention.apply(root, catalog, decision)
+    assert retention.inventory(local) == {*names[:3], names[5]}
+    assert not retention.plan(root, catalog, NOW).local
+
+
+@pytest.mark.parametrize("issue", ["too_many", "not_pinned", "malformed", "downgrade", "future_backup"])
+def test_broken_upgrade_catalog_is_rejected(issue, folders, package):
+    root, _, _ = folders
+    catalog, names = seed(folders, package)
+    records = {retention.timestamp(n).strftime(retention.STAMP): n for n in names[:3]}
+    catalog.update(version=2, upgrades=records, pins=sorted(records.values()))
+    if issue == "too_many":
+        records[retention.timestamp(names[3]).strftime(retention.STAMP)] = names[3]
+        catalog["pins"] = sorted(records.values())
+    elif issue == "not_pinned":
+        catalog["pins"] = []
+    elif issue == "malformed":
+        records["invalid"] = records.pop(NOW.strftime(retention.STAMP))
+    elif issue == "downgrade":
+        catalog["version"] = 1
+    elif issue == "future_backup":
+        records[retention.timestamp(names[4]).strftime(retention.STAMP)] = records.pop(
+            NOW.strftime(retention.STAMP)
+        )
+    retention.write_json(root / CATALOG, catalog)
+    with pytest.raises(ValueError):
+        retention.read_catalog(root / CATALOG)
+
+
+def test_new_upgrade_between_preview_and_commit_stops_deletion(folders, package):
+    root, local, remote = folders
+    catalog, names = seed(folders, package, 40)
+    catalog.update(version=2, upgrades={})
+    decision = retention.plan(root, catalog, NOW, remote, ID)
+    assert names[-1] in decision.local & decision.remote
+    install_point(root, names[-1], package)
+    with pytest.raises(ValueError, match="retention_catalog_changed"):
+        retention.apply(root, catalog, decision, remote, ID)
+    assert retention.inventory(local) == retention.inventory(remote) == set(names)
+    second = retention.plan(root, catalog, NOW, remote, ID)
+    assert second.fingerprint != decision.fingerprint
+    assert names[-1] not in second.local | second.remote
+
+
+def test_active_pin_readback_required_even_if_no_file_is_due_for_deletion(folders, package):
+    root, _, remote = folders
+    catalog, names = seed(folders, package, 3)
+    catalog.update(version=2, upgrades={})
+    install_point(root, names[2], package)
+    preview = retention.plan(root, catalog, NOW, remote, ID)
+    assert not preview.local and not preview.remote
+    (remote / names[2]).write_bytes(package[:-1] + bytes([package[-1] ^ 1]))
+    with pytest.raises(ValueError, match="checkpoint_digest_mismatch"):
+        retention.apply(root, catalog, preview, remote, ID)
+    assert not (root / CATALOG).exists()
+
+
+def test_released_object_copy_still_needs_verification_at_current_destination(folders, package):
+    root, local, _ = folders
+    catalog, names = seed(folders, package, 10)
+    catalog["nas"] = None
+    for name in names[-4:]:
+        install_point(root, name, package)
+    decision = retention.plan(root, catalog, NOW, cloud_verified=set(names) - {names[-1]})
+    assert names[-1] not in catalog["pins"] and names[-1] not in decision.local
+    retention.apply(root, catalog, decision)
+    assert retention.inventory(local) == set(names[:3] + names[-4:])
+    verified = retention.plan(root, catalog, NOW, cloud_verified=set(names))
+    assert verified.local == {names[-1]} and not verified.remote
+
+
+def test_real_rotation_converges_after_multiple_successful_installations(folders, package):
+    root, local, remote = folders
+    current = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    initial = [checkpoint(current - dt.timedelta(days=d)) for d in [60, 59, 58]]
+    records = []
+    for name in initial:
+        install_point(root, name, package)
+        records.append(name)
+    for name in [*initial, checkpoint(current - dt.timedelta(hours=2))]:
+        (local / name).write_bytes(package)
+        (remote / name).write_bytes(package)
+    catalog = catalog_for(root, retention.inventory(local), package)
+    catalog.update(version=2, upgrades={})
+    retention.write_json(root / CATALOG, catalog)
+    config = {"KB_NAS_BACKUP_DIRECTORY": str(remote), "KB_NAS_BACKUP_STORAGE_ID": ID}
+    for step in range(10):
+        when = current - dt.timedelta(minutes=10 - step)
+        upgrade = checkpoint(when)
+        sql = checkpoint(when, "database")
+        for name in (upgrade, sql):
+            (local / name).write_bytes(package)
+            (remote / name).write_bytes(package)
+        retention.rotate(root, upgrade, "nas", config)
+        records.append(upgrade)
+        install_point(root, upgrade, package)
+        summary = retention.rotate(root, sql, "nas", config)
+        assert summary["nas_protected"] == summary["server_protected"] == 3
+        assert summary["unmanaged"] == 0
+        catalog = retention.read_catalog(root / CATALOG)
+        assert set(catalog["pins"]) == set(records[-3:])
+        assert set(records[-3:]) <= retention.inventory(local) <= retention.inventory(remote)
+        assert len(catalog["upgrades"]) == 3
+        assert set(catalog["files"]) == retention.inventory(remote)
+    assert set(initial).isdisjoint(retention.inventory(remote))
