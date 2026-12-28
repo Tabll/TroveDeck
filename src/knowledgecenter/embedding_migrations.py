@@ -2,7 +2,7 @@
 
 from sqlalchemy import func, select
 
-from . import embedding
+from . import backup_health, embedding
 from .common import Problem, audit, expected, fields, idempotent
 from .db import transaction
 from .embedding_config import admin_only, descriptor
@@ -59,6 +59,8 @@ def start(actor, target_id, version, key):
         binding = embedding.fence(db, exclusive=True)
 
         def execute():
+            if backup_health.rotating():
+                raise Problem("backup_busy", "请等待备份轮换结束后再重建索引", 409)
             if binding.version != version or binding.migration_id or storage.migration_id:
                 raise Problem("version_conflict", "已有迁移或配置已变化，请刷新后重试", 409)
             if settings_restore():

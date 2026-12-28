@@ -22,12 +22,17 @@ export type BackupHealth = {
   monitoring: boolean; alerts: string[]; retention_running: boolean
   last_database_at: string | null; last_full_at: string | null; last_heartbeat_at: string | null
   last_full_gap: { start: string; end: string; hours: number } | null
+  special?: { at: string; status: 'running' | 'review' }
+    | { at: string; status: 'success'; models: number; model_tags: number; migration_tags: number; migrations: number;
+        observing: number; awaiting: number; approved: number } | null
   rollback?: { at: string; status: 'running' | 'review' }
     | { at: string; status: 'success'; upgrades: number; archives_removed: number; tags_removed: number } | null
   retention: { at: string; nas_enabled: boolean; upgrade_review: boolean; server_removed: number; nas_removed: number;
     server_protected: number; nas_protected: number; unmanaged: number } | null
 }
 const backupAlerts: Record<string, string> = translatedLabels({
+  special_failed: '专项回滚材料核对或清理失败。请检查模型镜像、迁移记录、挂载和恢复验收，重新预演后再处理。',
+  special_acceptance_required: '专项回滚材料已满观察期，请先完成最新完整备份的隔离恢复验收。',
   database_overdue: '超过 2 小时没有成功的数据库备份，请检查定时器和备份位置。',
   full_overdue: '超过 26 小时没有成功的完整备份，请检查任务记录并安排完整备份。',
   timer_stale: '超过 5 分钟未收到备份定时器心跳，请检查宿主机。',

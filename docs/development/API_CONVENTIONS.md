@@ -21,6 +21,8 @@
 
 管理端备份健康的 `rollback` 仅返回应用材料轮换的时间和状态（`running`、`review`、`success`）。成功时还返回 `upgrades`、`archives_removed` 和 `tags_removed`。失败或没有可信记录时为 `null`，异常用 `rollback_failed` 告警。未启用时允许没有该字段。响应不含主机路径、标签、镜像 ID、摘要或恢复材料。
 
+同一管理员响应可选 `special`。`running` 和 `review` 只给出 `status` 和 `at`。`success` 还包含 `models`（已验证的回退镜像数，0 或 1）、`model_tags` 和 `migration_tags`（本次移除标签数）、`migrations`（本次清理组数）、`observing`、`awaiting`、`approved`（观察中、待验收、已批准待清理组数）。失败、报告不可信或未启用时为 `null`。`special_failed` 和 `special_acceptance_required` 分别表示专项异常和等待隔离恢复验收。公开探针仍只给整体健康状态。客户端、MCP 均无回执签发、镜像管理或删除权限。
+
 身份、拥有者与允许范围由服务端决定，再与请求过滤条件取交集。库、账本、清单及凭据引用分别授权；按 ID、关联、下载、统计和工具发现都检查范围。客户端传入的身份字段不能决定审计操作者。
 
 网页登录、退出、当前用户、密码变更分别由 `/api/v1/auth/login`、`logout`、`me`、`password` 提供；公开注册配置为 `GET /api/v1/auth/registration`，注册为 `POST /api/v1/auth/register`，需要同源检查和幂等键，密码至少12位，新账户只能是免费普通用户。没有找回密码自助入口。修改密码撤销该用户所有网页会话，MCP Token 需另行撤销。客户端管理入口 `/api/v1/clients` 只允许网页登录；明文 Token 只返回一次，数据库仅保存摘要。

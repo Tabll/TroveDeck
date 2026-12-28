@@ -30,13 +30,17 @@ class Images:
     references: set[str]
 
     @classmethod
-    def read(cls):
+    def read(cls, *, include_models=False):
         tags = {}
+        repositories = set(REPOSITORIES.values())
+        if include_models:
+            repositories.add("knowledgecenter/models")
         for line in docker(
             "image", "ls", "--all", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"
         ):
             tag, image = line.split()
-            if tag.split(":")[0] not in REPOSITORIES.values() or tag.endswith(":<none>"):
+            tag = tag.removeprefix("docker.io/")
+            if tag.split(":")[0] not in repositories or tag.endswith(":<none>"):
                 continue
             if not DIGEST.fullmatch(image) or tags.setdefault(tag, image) != image:
                 raise ValueError("ambiguous_application_image")

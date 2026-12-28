@@ -72,6 +72,19 @@ if os.path.lexists(material_catalog):
         raise RuntimeError("Reconcile interrupted rollback cleanup before installing another update")
 
 
+special_catalog = root / "private/special-retention.json"
+if os.path.lexists(special_catalog) or os.path.lexists(root / "private/special-retention.enabled"):
+    if special_catalog.is_symlink() or not special_catalog.is_file() or special_catalog.stat().st_mode & 0o077:
+        raise RuntimeError("Missing or unsafe special catalog")
+    special_state = json.loads(special_catalog.read_bytes())
+    checksum = special_state.pop("checksum", None)
+    canonical = json.dumps(special_state, sort_keys=True, separators=(",", ":")).encode()
+    if special_state["retiring"] is not None or hashlib.sha256(canonical).hexdigest() != checksum:
+        raise RuntimeError("Reconcile interrupted special cleanup before installing another update")
+if any((root / "private").glob(".retiring-*")):
+    raise RuntimeError("Review incomplete migration cleanup before installing another update")
+
+
 def schema_revision():
     result = subprocess.run(
         [

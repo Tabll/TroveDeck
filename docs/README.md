@@ -31,7 +31,7 @@
 
 ## 历史记录与验收证据
 
-- [2026-12-28 备份轮换与中断监测](development/BACKUP_RETENTION_QA.md)记录最近 3 次成功升级的完整包、源码和应用镜像保留策略，包含旧名单切换、真实 Docker 隔离检查、故障注入和合成恢复演练。
+- [2026-12-28 备份轮换与中断监测](development/BACKUP_RETENTION_QA.md)记录最近 3 次成功升级的完整包、源码和应用镜像保留策略，涵盖[模型、数据库与 NAS 专项材料](operations/BACKUP_RECOVERY.md#模型与专项迁移回滚材料)、真实 Docker 引用检查、故障注入和隔离恢复演练。
 - [2026-12-27 文档复用与 AI 修改第二阶段](development/DOCUMENT_BLOCKS_QA.md)记录相邻迁移、恢复、四端联调和权限边界。[复现步骤](../tools/qa/blocks/README.md)只使用合成资料。
 - [2026-12-27 文档检索第一阶段](development/DOCUMENT_RETRIEVAL_QA.md)记录切分和排序对照、原生与网页测试、MCP、模型降级及旧索引重建。[复现步骤](../tools/qa/retrieval/README.md)只使用合成资料。
 - 其他版本按[里程碑记录](development/PROGRESS.md)查找。当前开放验证项见 [TODO](../TODO.md)。

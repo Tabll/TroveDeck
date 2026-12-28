@@ -6,7 +6,7 @@ import re
 
 from sqlalchemy import delete, select, text, update
 
-from . import error_reporting
+from . import backup_health, error_reporting
 from .common import Actor, Problem, audit, fields, idempotent
 from .db import transaction
 from .models import (
@@ -97,6 +97,8 @@ def start(actor, target, expected_version, key):
         embedding_fence(db, write=True)
 
         def execute():
+            if backup_health.rotating():
+                raise Problem("backup_busy", "请等待备份轮换结束后再启动存储迁移", 409)
             if binding.version != expected_version or binding.migration_id:
                 raise Problem("version_conflict", "存储状态已经变化或已有迁移，请刷新后重试", 409)
             if target:

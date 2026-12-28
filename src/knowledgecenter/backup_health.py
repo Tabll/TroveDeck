@@ -43,7 +43,11 @@ def rotating():
     stamp = now()
     return any(
         record and record[0].get("status") == "running" and timedelta(0) <= stamp - record[1] <= RUN_LIMIT
-        for record in (_read("retention.json"), _read("rollback-retention.json"))
+        for record in (
+            _read("retention.json"),
+            _read("rollback-retention.json"),
+            _read("special-retention.json"),
+        )
     )
 
 
@@ -84,6 +88,36 @@ def _last_gap(db, target, stamp):
             "end": gap.end,
             "hours": round((gap.end - gap.start).total_seconds() / 3600, 1),
         }
+
+
+def _special(stamp, retention, alerts):
+    materials = _read("special-retention.json")
+    if not materials:
+        if (settings().backup_root / "special-retention.json").exists() or (
+            retention and retention[0].get("special_required") is True
+        ):
+            alerts.append("special_failed")
+        return None
+    record, at = materials
+    age = stamp - at
+    state = record.get("status")
+    if state == "running" and timedelta(0) <= age <= RUN_LIMIT:
+        return {"status": state, "at": at}
+    if -timedelta(minutes=1) <= age <= DATABASE_LIMIT:
+        if state == "review":
+            return {"status": state, "at": at}
+        fields = ("models", "model_tags", "migration_tags", "migrations", "awaiting", "observing", "approved")
+        if (
+            state == "success"
+            and all(type(record.get(k)) is int and record[k] >= 0 for k in fields)
+            and record["models"] <= 1
+            and sum(record[k] for k in ("migrations", "awaiting", "observing", "approved")) <= 3
+        ):
+            if record["awaiting"]:
+                alerts.append("special_acceptance_required")
+            return {"status": state, "at": at, **{k: record[k] for k in fields}}
+    alerts.append("special_failed")
+    return None
 
 
 def summary(db, target, stamp):
@@ -151,12 +185,15 @@ def summary(db, target, stamp):
         retention and retention[0].get("rollback_required") is True
     ):
         alerts.append("rollback_failed")
+    special = _special(stamp, retention, alerts)
     rotating_now = bool(
         retention
         and retention[0].get("status") == "running"
         and timedelta(0) <= stamp - retention[1] <= RUN_LIMIT
         or rollback
         and rollback["status"] == "running"
+        or special
+        and special["status"] == "running"
     )
     for value, limit, code in (
         (last_sql, DATABASE_LIMIT, "database_overdue"),
@@ -213,6 +250,7 @@ def summary(db, target, stamp):
         "retention_running": rotating_now,
         "retention": rotation,
         "rollback": rollback,
+        "special": special,
     }
 
 

@@ -1,4 +1,10 @@
 {
+  "专项回滚材料核对或清理失败。请检查模型镜像、迁移记录、挂载和恢复验收，重新预演后再处理。": "Special rollback checks or cleanup failed. Check model images, migration records, mounts and recovery evidence, then preview again.",
+  "专项回滚材料已满观察期，请先完成最新完整备份的隔离恢复验收。": "The observation period is over. Verify an isolated recovery of the latest full backup before cleanup.",
+  "专项回滚材料等待管理员在服务器核对。": "An administrator needs to review special rollback materials on the server.",
+  "模型保留上一个验证可用的镜像，当前保留 {0} 个。": "The previous verified model image is kept. Currently retained: {0}.",
+  "数据库和 NAS 迁移需成功运行满 30 天并通过验收。观察中 {0} 项，待验收 {1} 项，已批准待清理 {2} 项。": "Database and NAS migrations require 30 successful operating days and verification. Under observation: {0}. Awaiting verification: {1}. Approved for cleanup: {2}.",
+  "上次专项核对完成于 {0}，清理了 {1} 个旧模型标签、{2} 项迁移材料和 {3} 个迁移镜像标签。": "Last checked on {0}. Removed {1} old model tags, {2} migration sets and {3} migration image tags.",
   "正在核对保留的备份，完成后将更新清理结果。": "Checking retained backups. Cleanup results will appear when this finishes.",
   "超过 2 小时没有成功的数据库备份，请检查定时器和备份位置。": "No successful database backup in the past 2 hours. Check the timer and backup destination.",
   "超过 26 小时没有成功的完整备份，请检查任务记录并安排完整备份。": "No successful full backup in the past 26 hours. Check the job history and schedule a full backup.",

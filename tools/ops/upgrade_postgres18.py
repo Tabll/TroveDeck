@@ -171,8 +171,12 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tarfile.open(stage / "app.tar.gz", "x:gz") as archive:
             archive.add(ROOT / "app", arcname="app")
+        report["old_images"] = {}
         for image in IMAGES:
-            run(["docker", "tag", image + ":0.1.0", image + ":before-" + stamp])
+            active = image + ":0.1.0"
+            identity = run(["docker", "image", "inspect", "--format", "{{.Id}}", active]).decode().strip()
+            report["old_images"][active] = identity
+            run(["docker", "tag", identity, image + ":before-" + stamp])
         stopped, replaced = False, False
         try:
             report["phase"] = "quiesce_and_dump"

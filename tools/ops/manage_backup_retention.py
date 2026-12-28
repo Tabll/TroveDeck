@@ -74,6 +74,7 @@ def manage(root, expected, legacy_before):
             root,
             "success",
             rollback_required=os.path.lexists(root / "private/rollback-retention.json"),
+            special_required=os.path.lexists(root / "private/special-retention.json"),
             **decision.summary,
         )
     return {

@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from knowledgecenter.backup_crypto import decrypt
 from knowledgecenter.checkpoint_images import QDRANT_IMAGE, source_qdrant_image
+from knowledgecenter import restore_receipt
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = "knowledgecenter.restore-drill"
@@ -101,12 +102,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--acceptance-state", type=Path)
     mode.add_argument("--current-data", action="store_true", help="Verify current data without synthetic IDs")
+    parser.add_argument("--receipt-out", type=Path, help="Write a minimal current-data acceptance to a new private file")
     parser.add_argument("--backup-key", type=Path, default=ROOT / ".local/recovery/backup-recovery.json")
     parser.add_argument("--vault-recovery", type=Path, default=ROOT / ".local/recovery/vault-recovery.json")
     parser.add_argument("--postgres-major", type=int, choices=(17, 18), help="Rehearse an upward database upgrade")
     parser.add_argument("--service-image", default="knowledgecenter/service:0.1.0", help="Locally verified application image")
     args = parser.parse_args()
     os.umask(0o077)
+    if args.receipt_out and (not args.current_data or not __debug__ or os.path.lexists(args.receipt_out)):
+        raise ValueError("current_drill_and_new_receipt_required")
+    expected_hash = restore_receipt.checkpoint_hash(args.checkpoint) if args.receipt_out else None
     endpoint = run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
     if os.environ.get("DOCKER_HOST") or not endpoint.stdout.decode().strip().startswith("unix://"):
         raise ValueError("local_docker_context_required")
@@ -339,6 +344,8 @@ def main():
         print("Protected restore report:", (stage / "report.json").relative_to(ROOT))
     if not cleanup_ok:
         raise RuntimeError("restore_resource_cleanup_incomplete")
+    if args.receipt_out:
+        restore_receipt.issue(args.receipt_out, args.checkpoint, expected_hash, manifest, report)
 
 
 if __name__ == "__main__":
