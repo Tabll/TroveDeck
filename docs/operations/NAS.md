@@ -54,5 +54,6 @@ sudo systemctl status knowledgecenter-nas.service --no-pager
 
 ## 切换与对象存储迁移
 
-- 使用 `tools/ops/cutover_nas.py` 从本地目录切换到 NAS 时，必须提供精确的源码与镜像 SHA-256，并在切换前完成完整检查点。原 `/srv/knowledgecenter/source` 完整保留，回退材料写入 `private/nas-rollback-<时间戳>/`。
+- 使用 `tools/ops/cutover_nas.py` 从本地目录切换到 NAS 时，必须提供精确的源码与镜像 SHA-256，并在切换前完成完整检查点。原 `/srv/knowledgecenter/source` 先完整保留，回退材料写入 `private/nas-rollback-<时间戳>/`。
+- [专项轮换](BACKUP_RECOVERY.md#模型与专项迁移回滚材料)只处理这类切换。运行满 30 天且有足够的成功备份日后，需用最新完整包完成隔离恢复，并逐项复核旧目录、清单和 NAS 原件。任一原件无法确认时保留现场。活动挂载、对象存储代次和通用备份均不在此范围内。
 - 管理员亦可在「管理后台 → 存储空间」将原件迁移至阿里云 OSS V4 或 S3 兼容存储，或从对象存储迁回 NAS（迁回时使用 `source/.storage/generations/<迁移ID>` 新代次目录）。详见 [存储架构](../architecture/STORAGE.md)。

@@ -17,6 +17,8 @@ from knowledgecenter.vault import unlock
 from knowledgecenter.vault_ops import restore_machine
 
 logging.disable(logging.CRITICAL)
+if not __debug__:
+    raise RuntimeError("verification_requires_assertions")
 root = Path("/restore")
 manifest = json.loads((root / "manifest.json").read_text())
 assert settings().environment == "restore" and engine().url.database == "kc_restore_drill"

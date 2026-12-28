@@ -127,6 +127,18 @@ def test_http_failure_is_correlated_but_user_data_never_reaches_sdk(client, user
         assert value not in raw
 
 
+def test_special_alert_serialization_and_deduplication(events):
+    codes = ["special_failed", "special_acceptance_required"]
+    for code in [*codes, "special_failed", "special_failed:private-content"]:
+        error_reporting.backup_alert(code)
+    assert [e["transaction"] for e in events] == codes
+    assert "private-content" not in json.dumps(events)
+    for event in events:
+        assert event["tags"] == {"component": "service"}
+        exc, = event["exception"]["values"]
+        assert exc["type"] == "BackupAlert" and "stacktrace" not in exc
+
+
 def test_handled_server_problem_and_expected_client_errors(client, user, events, monkeypatch):
     assert client.get("/api/v1/todos/missing").status_code == 404
     assert client.get("/api/v1/todos?limit=invalid").status_code == 422

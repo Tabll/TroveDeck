@@ -528,6 +528,7 @@ def test_real_encrypted_database_restore_and_fencing(
                     "format": 1,
                     "checkpoint_id": fixture.name,
                     "kind": "full",
+                    "storage_mode": "filesystem",
                     "machine_key_included": False,
                     "model_revision": settings().embedding_revision,
                     "collection": settings().collection,

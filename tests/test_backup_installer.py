@@ -29,6 +29,10 @@ from knowledgecenter import backup_retention as retention
         "tag_collision",
         "old_mismatch",
         "interrupted_cleanup",
+        "interrupted_special",
+        "missing_special",
+        "orphaned_stage",
+        "invalid_special",
         "schema",
         "report",
     ],
@@ -72,8 +76,15 @@ def runner(command, *args):
     running = False
     old_id = "sha256:" + "a" * 64
     receipts = root / "private"
-    if fault == "interrupted_cleanup":
-        retention.write_json(receipts / "rollback-retention.json", {"retiring": {"tags": {}}})
+    if fault == "missing_special":
+        retention.write_json(receipts / "special-retention.enabled", {"version": 1})
+    if fault == "orphaned_stage":
+        (receipts / ".retiring-pg17-synthetic").mkdir()
+    if fault == "invalid_special":
+        retention.write_json(receipts / "special-retention.json", {"retiring": None, "checksum": "invalid"})
+    if fault in {"interrupted_cleanup", "interrupted_special"}:
+        name = "special-retention.json" if fault == "interrupted_special" else "rollback-retention.json"
+        retention.write_json(receipts / name, {"retiring": {"tags": {}}})
 
     def installed():
         return list(receipts.glob("*.checkpoint"))
@@ -132,7 +143,17 @@ def runner(command, *args):
     else:
         with pytest.raises((RuntimeError, subprocess.CalledProcessError, IsADirectoryError)):
             runpy.run_path("tools/ops/install_update.py")
-    if fault in ("destination", "tamper", "tag_collision", "old_mismatch", "interrupted_cleanup"):
+    if fault in (
+        "destination",
+        "tamper",
+        "tag_collision",
+        "old_mismatch",
+        "interrupted_cleanup",
+        "interrupted_special",
+        "missing_special",
+        "orphaned_stage",
+        "invalid_special",
+    ):
         assert not installed() and not list(receipts.glob("*.tar.gz"))
         return
     (receipt,) = installed()

@@ -281,6 +281,110 @@ def test_rollback_health_redaction_staleness_and_fence(host, client, monkeypatch
     assert backup_health.check()["alerts"] == ["rollback_failed"]
 
 
+@pytest.mark.parametrize(
+    "state, minutes, alerts",
+    [
+        ("running", 30, []),
+        ("running", 31, ["special_failed"]),
+        ("running", -1, ["special_failed"]),
+        ("success", 120, []),
+        ("success", 121, ["special_failed"]),
+        ("review", 0, []),
+        ("review", 123, ["special_failed"]),
+        ("failed", 0, ["special_failed"]),
+        ("awaiting", 0, ["special_acceptance_required"]),
+        ("invalid", 0, ["special_failed"]),
+    ],
+)
+def test_special_health_fence_staleness_and_one_shot_alerts(
+    host, client, monkeypatch, state, minutes, alerts
+):
+    with transaction() as db:
+        job(db, "full", NOW)
+    summary = dict(
+        status="success" if state in ("awaiting", "invalid") else state,
+        at=(NOW - dt.timedelta(minutes=minutes)).isoformat(),
+        models=2 if state == "invalid" else 1,
+        migrations=0,
+        model_tags=2,
+        migration_tags=0,
+        observing=0,
+        approved=0,
+        awaiting=int(state == "awaiting"),
+        digest="private-rollback-id",
+        tree="private-folder",
+    )
+    path = host / "special-retention.json"
+    path.write_text(json.dumps(summary))
+    response = client.get(HEALTH)
+    assert response.status_code == 200 and "private-" not in response.text
+    data = response.json()
+    assert data["alerts"] == alerts
+    assert data["retention_running"] == backup_health.rotating() == (state == "running" and not alerts)
+    sent = []
+    monkeypatch.setattr(error_reporting, "_send", lambda *a, **kw: sent.append(kw["operation"]))
+    observed = backup_health.observe(set())
+    assert backup_health.observe(observed) == set(alerts)
+    assert sent == alerts
+    public = client.get("/healthz/backup")
+    assert (
+        public.status_code == (503 if alerts else 200)
+        and "special" not in public.text
+        and "private-" not in public.text
+    )
+    path.write_text("not a report")
+    assert backup_health.check()["alerts"] == ["special_failed"]
+    path.unlink()
+    (host / "retention.json").write_text(
+        json.dumps(dict(status="success", at=NOW.isoformat(), special_required=True))
+    )
+    assert backup_health.check()["alerts"] == ["special_failed"]
+
+
+@pytest.mark.parametrize("section", ["embedding", "storage"])
+def test_special_rotation_fences_new_migrations(host, client, section):
+    (host / "special-retention.json").write_text(json.dumps({"status": "running", "at": NOW.isoformat()}))
+    result = client.post(
+        f"/api/v1/{section}/migrations",
+        json={"target_id": None, "expected_version": 1, "confirmed": True},
+        headers={"Idempotency-Key": "synthetic-" + section},
+    )
+    assert result.status_code == 409 and result.json()["error"]["code"] == "backup_busy"
+
+
+def test_special_facts_daily_evidence_not_sync_or_inactive_target(host, monkeypatch):
+    from knowledgecenter.models import StorageBinding
+
+    with transaction() as db:
+        if not db.get(StorageBinding, "originals"):
+            db.add(StorageBinding(scope="originals", namespace="", version=1))
+        job(db, "sync", NOW - dt.timedelta(days=6))
+        job(db, "database", NOW - dt.timedelta(days=5), state="failed")
+        job(db, "database", NOW - dt.timedelta(days=4), state="interrupted")
+        job(db, "database", NOW - dt.timedelta(days=3))
+        job(db, "database", NOW - dt.timedelta(days=3, minutes=5))
+        job(db, "full", NOW, result={"checkpoint_id": "20261103T063000Z-0123abcd"})
+    facts = backup_runner.special_facts()
+    assert facts["major"] == 18 and facts["schema"] == "0029" and facts["original_root"]
+    assert len(facts["days"]) == 2 and facts["full"] == "full-20261103T063000Z-0123abcd.kcb"
+    with transaction() as db:
+        for i in range(7, 47):
+            job(db, "database", NOW - dt.timedelta(days=i))
+    assert len(backup_runner.special_facts()["days"]) == 30
+    with transaction() as db:
+        backup_jobs.current(db).version += 1
+    with pytest.raises(Problem, match="完整备份"):
+        backup_runner.special_facts()
+    with transaction() as db:
+        job(db, "sync", NOW, "queued")
+    with pytest.raises(Problem):
+        backup_runner.special_facts()
+    monkeypatch.setattr(settings(), "environment", "restore")
+    with pytest.raises(Problem) as bad:
+        backup_runner.special_facts()
+    assert bad.value.code == "restore_fenced"
+
+
 def test_rollback_target_verifies_current_object_copies_and_fences_recovery(host, monkeypatch):
     name = "full-20261103T063000Z-12345678.kcb"
     (host / name).write_bytes(b"test-backup")

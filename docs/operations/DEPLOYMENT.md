@@ -97,6 +97,8 @@ docker compose --env-file /srv/knowledgecenter/private/compose.env -f /srv/knowl
 
 ## 数据库迁移、模型与调度边界
 
+- 模型镜像更新后按[登记模型更新](BACKUP_RECOVERY.md#登记模型更新)记录切换，再由宿主验证上一个可用版本。数据库和 NAS 专项材料遵循[单独的观察期和恢复验收](BACKUP_RECOVERY.md#模型与专项迁移回滚材料)。应用安装前若检测到未完成批次、异常清单或遗留暂存目录，先核对上次操作结果。
+
 - `install_update.py` 仅接受**显式相邻迁移**参数（如 `--migrate-from 0028 --migrate-to 0029`），要求源库版本精确匹配且近一小时内已有通过校验的完整检查点，随后使用一次性 `kc_owner` 连接执行 Alembic 升级。常驻 `kc_app` 角色不提升权限。主服务与 Worker 必须同步更新。
 - [文档内容块与模板](../architecture/DOCUMENT_BLOCKS.md#升级与恢复)使用 schema 0029。相邻升级保留旧原件、哈希、历史版本和私人草稿，无需向量重建。先用测试账号核对旧档、段落链接、提案和本人草稿。产生块映射、模板、关联或段落提案后禁止直接降级。
 - 使用 `tools/ops/verify_assistant_runtime.py --component <module> --image <candidate>` 运行**发布前隔离探针**。探针在服务器临时内部网络与一次性 PostgreSQL 18 容器中验证非空相邻迁移和 `kc_app` / `kc_vault` 权限隔离，不挂载生产目录。探针脚本默认从运维用户家目录（或 `KC_STAGE_DIR`）读取。对 `0028 → 0029`，暂存 [blocks_probe.py](../../tools/ops/blocks_probe.py)，使用 `--component blocks`。核验 `role_split`、`preserved_keys_and_originals`、`private_draft_conflict`、`stable_blocks_and_backlinks`、`template_copy` 和 `temporary_resources_removed` 均为真。

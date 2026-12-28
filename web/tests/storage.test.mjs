@@ -9,6 +9,8 @@ test('backup alerts distinguish lost timer, data loss window and interrupted cle
   assert.match(backupAlertLabel('full_failed'), /中断/)
   assert.match(backupAlertLabel('retention_failed'), /清理/)
   assert.match(backupAlertLabel('rollback_failed'), /镜像标签/)
+  assert.match(backupAlertLabel('special_failed'), /专项回滚/)
+  assert.match(backupAlertLabel('special_acceptance_required'), /隔离恢复/)
   assert.doesNotMatch(backupAlertLabel('untrusted-value'), /untrusted-value/)
 })
 

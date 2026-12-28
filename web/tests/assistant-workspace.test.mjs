@@ -761,6 +761,30 @@ test('application rollback failure is actionable on mobile and the counts remain
   assert.ok(!panel.querySelector('button'))
 })
 
+test('special rollback status is bilingual, read-only and admin-only', async t => {
+  const health = {
+    monitoring: true, alerts: ['special_failed', 'special_acceptance_required'],
+    special: { status: 'success', at: '2026-08-15T19:00:00Z', models: 1, model_tags: 2, migrations: 1,
+      migration_tags: 0, observing: 1, awaiting: 1, approved: 0 },
+  }
+  const { doc, ui, language, requests } = await mountAdmin(t, { path: '/admin#storage-config', width: 320, health })
+  const panel = doc.querySelector('.backup-health')
+  assert.match(panel.textContent, /上一个验证可用的镜像，当前保留 1 个/)
+  assert.match(panel.textContent, /30 天并通过验收/)
+  assert.match(panel.textContent, /隔离恢复验收/)
+  assert.match(panel.textContent, /模型镜像、迁移记录/)
+  language.value = 'en'
+  await flush()
+  assert.match(panel.textContent, /30 successful operating days/)
+  assert.match(panel.textContent, /2 old model tags/)
+  assert.match(panel.textContent, /isolated recovery/)
+  assert.equal(panel.querySelector('button'), null)
+  assert.ok(requests.every(r => r.method === 'GET'))
+  ui.user.admin = false
+  await flush()
+  assert.ok(!doc.querySelector('.backup-health'))
+})
+
 test('admin links keep the query, highlight only one section and preserve browser history', async t => {
   const { doc, requests, router } = await mountAdmin(t, { path: '/admin?source=bookmark#members' })
   const rail = doc.querySelector('.admin-workspace .settings-nav')

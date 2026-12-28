@@ -28,6 +28,12 @@ defineProps<{ health: BackupHealth; mode: string }>()
         <p class="footnote">{{ tr('应用回滚保留最近 3 次成功升级，目前有 {0} 套源码包和配套镜像。', health.rollback.upgrades) }}</p>
         <p class="footnote">{{ tr('上次核对于 {0} 完成，清理了 {1} 份源码包和 {2} 个镜像标签。', dateText(health.rollback.at), health.rollback.archives_removed, health.rollback.tags_removed) }}</p>
       </template>
+      <p v-if="health.special?.status === 'review'" class="footnote">{{ tr('专项回滚材料等待管理员在服务器核对。') }}</p>
+      <template v-else-if="health.special?.status === 'success'">
+        <p class="footnote">{{ tr('模型保留上一个验证可用的镜像，当前保留 {0} 个。', health.special.models) }}</p>
+        <p class="footnote">{{ tr('数据库和 NAS 迁移需成功运行满 30 天并通过验收。观察中 {0} 项，待验收 {1} 项，已批准待清理 {2} 项。', health.special.observing, health.special.awaiting, health.special.approved) }}</p>
+        <p class="footnote">{{ tr('上次专项核对完成于 {0}，清理了 {1} 个旧模型标签、{2} 项迁移材料和 {3} 个迁移镜像标签。', dateText(health.special.at), health.special.model_tags, health.special.migrations, health.special.migration_tags) }}</p>
+      </template>
       <p v-if="health.retention_running" class="footnote">{{ tr('正在核对保留的备份，完成后将更新清理结果。') }}</p>
       <p v-else-if="mode === 'nas' && !health.alerts.includes('retention_failed')" class="footnote">{{ health.retention?.nas_enabled ? tr('NAS 保留最近 24 份数据库包，完整包近 7 天每日一份、此前 4 周每周一份，并保留服务器仍在使用的副本。') : tr('NAS 自动清理尚未启用。') }}</p>
       <p v-if="mode === 'object'" class="footnote">{{ tr('对象存储中的历史包由存储端管理。') }}</p>

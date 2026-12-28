@@ -13,11 +13,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 # The host uses the same dependency-free storage checks as the application.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from knowledgecenter import backup_retention, rollback_retention
+from knowledgecenter import backup_retention, rollback_retention, special_retention
 from knowledgecenter.backup_copy import CHECKPOINT_NAME, publish_checkpoints
 
 ROOT = Path("/srv/knowledgecenter")
@@ -63,12 +64,13 @@ def heartbeat():
 
 
 def retain(target, mode, storage, cloud_verified):
-    # Both rotations run after finish, under backup.lock. Validate the new application
+    # All rotations run after finish, under backup.lock. Validate the new application
     # window before releasing the old encrypted checkpoints. Never infer legacy consent.
     app = rollback_retention
     managed = (os.path.lexists(ROOT / app.STATE) or os.path.lexists(ROOT / app.REPORT)
                or any((ROOT / "private").glob("application-before-*.checkpoint")))
     planned = None
+    special = special_retention.enabled(ROOT)
 
     def preflight(catalog, now, remote, identity):
         nonlocal planned
@@ -92,18 +94,28 @@ def retain(target, mode, storage, cloud_verified):
             app.report(ROOT, "failed")
         print("backup_retention_failed", file=sys.stderr)
         raise SystemExit(1) from None
-    backup_retention.report(ROOT, "success", rollback_required=managed, **summary)
+    backup_retention.report(ROOT, "success", rollback_required=managed, special_required=special, **summary)
     if managed:
         try:
             if planned is None:
                 app.report(ROOT, "review")
-                return
-            catalog, decision, remote, identity = planned
-            counts = app.apply(ROOT, catalog, decision, dt.datetime.now(dt.UTC), remote, identity, automatic=True)
-            app.report(ROOT, "success", **counts)
+            else:
+                catalog, decision, remote, identity = planned
+                counts = app.apply(ROOT, catalog, decision, dt.datetime.now(dt.UTC), remote, identity, automatic=True)
+                app.report(ROOT, "success", **counts)
         except Exception:
             app.report(ROOT, "failed")
             print("rollback_retention_failed", file=sys.stderr)
+            raise SystemExit(1) from None
+
+    if special:
+        host = SimpleNamespace(
+            ROOT=ROOT, COMPOSE=COMPOSE, storage_configuration=storage_configuration, runner=runner
+        )
+        try:
+            special_retention.manage(host, automatic=True)
+        except Exception:
+            print("special_retention_failed", file=sys.stderr)
             raise SystemExit(1) from None
 
 

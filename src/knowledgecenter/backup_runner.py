@@ -3,16 +3,16 @@
 import argparse
 import json
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
-from . import backup_jobs
+from . import backup_health, backup_jobs
 from .backup_copy import CHECKPOINT_NAME, digest
 from .backup_objects import publish_checkpoints, publish_file, remote_digest
 from .backup_retention import LOCAL_LIMITS, UPGRADE_LIMIT
 from .common import Problem
 from .config import settings
 from .db import transaction
-from .models import BackupDestination, BackupJob, StorageConnection
+from .models import BackupDestination, BackupJob, EmbeddingBinding, StorageBinding, StorageConnection
 from .storage import LOCK
 from .storage_config import connection_store
 
@@ -158,11 +158,71 @@ def rollback_target(checkpoints):
     return {"destination": target}
 
 
+def special_facts():
+    """Privileged maintenance facts, free of customer records and connection details."""
+    if settings().environment == "restore":
+        raise Problem("restore_fenced", "恢复环境不能清理专项回滚材料", 409)
+    with transaction() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": LOCK})
+        target = db.get(BackupDestination, "checkpoints")
+        source = db.get(StorageBinding, "originals")
+        if (
+            not target
+            or not source
+            or source.migration_id
+            or backup_jobs.active(db)
+            or db.scalar(select(EmbeddingBinding.scope).where(EmbeddingBinding.migration_id.is_not(None)))
+        ):
+            raise Problem("backup_busy", "请先完成备份与迁移任务", 409)
+        full = db.scalar(
+            select(BackupJob)
+            .where(*backup_health._jobs(target), BackupJob.kind == "full", BackupJob.state != "cancelled")
+            .order_by(BackupJob.finished_at.desc())
+            .limit(1)
+        )
+        if not full or full.state != "success" or not full.finished_at:
+            raise Problem("backup_unverified", "需要当前目的地的最新成功完整备份", 409)
+        # Count only one successful dump per UTC day. A sync earns no credit.
+        latest = func.max(BackupJob.finished_at)
+        days = db.scalars(
+            select(latest)
+            .where(
+                BackupJob.kind.in_(("database", "full")),
+                BackupJob.state == "success",
+                BackupJob.finished_at.is_not(None),
+            )
+            .group_by(func.date(func.timezone("UTC", BackupJob.finished_at)))
+            .order_by(latest.desc())
+            .limit(30)
+        )
+        return dict(
+            major=int(db.scalar(text("SHOW server_version_num"))) // 10000,
+            schema=db.scalar(text("SELECT version_num FROM alembic_version")),
+            source_version=source.version,
+            filesystem=source.connection_id is None,
+            original_root=source.connection_id is None and not source.namespace,
+            destination=target.mode,
+            version=target.version,
+            full="full-" + full.result["checkpoint_id"] + ".kcb",
+            completed=full.finished_at.isoformat(),
+            days=[stamp.isoformat() for stamp in days],
+        )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "command",
-        choices=["claim", "publish", "finish", "verify", "prune-plan", "inventory", "rollback-target"],
+        choices=[
+            "claim",
+            "publish",
+            "finish",
+            "verify",
+            "prune-plan",
+            "inventory",
+            "rollback-target",
+            "special-facts",
+        ],
     )
     parser.add_argument("--job-id")
     parser.add_argument("--checkpoint")
@@ -183,6 +243,8 @@ def main():
             result = inventory()
         elif args.command == "rollback-target":
             result = rollback_target(args.checkpoint)
+        elif args.command == "special-facts":
+            result = special_facts()
         elif args.command == "verify":
             result = verify(args.job_id)
         elif args.command == "prune-plan":
