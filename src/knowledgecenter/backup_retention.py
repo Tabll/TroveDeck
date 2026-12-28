@@ -423,7 +423,7 @@ def apply(root, catalog, decision, remote=None, identity=None):
     write_json(path, catalog)
 
 
-def rotate(root, name, mode, config, cloud_verified=None):
+def rotate(root, name, mode, config, cloud_verified=None, *, before_apply=None):
     """Called after the successful finish commit, still under the maintenance lock."""
     catalog = read_catalog(root / "private/backup-retention.json")
     digest, _ = inspect_file(root / "backups" / name)
@@ -440,5 +440,7 @@ def rotate(root, name, mode, config, cloud_verified=None):
         raise ValueError("missing_cloud_verification")
     write_json(root / "private/backup-retention.json", catalog)
     decision = plan(root, catalog, dt.datetime.now(dt.UTC), remote, identity, cloud_verified)
+    if before_apply:
+        before_apply(catalog, decision.at, remote, identity)
     apply(root, catalog, decision, remote, identity)
     return decision.summary

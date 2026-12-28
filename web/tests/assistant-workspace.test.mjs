@@ -727,17 +727,38 @@ test('admin backup alert opens status on mobile, shows recovery history and vani
 test('admin shows legacy protection until host review and translates the three-upgrade policy', async t => {
   const health = {
     monitoring: true, alerts: [],
+    rollback: { status: 'review' },
     retention: { at: '2026-08-15T19:00:00Z', nas_enabled: true, server_removed: 0, nas_removed: 0,
       server_protected: 3, nas_protected: 12, upgrade_review: true },
   }
   const { doc, language, requests } = await mountAdmin(t, { path: '/admin#storage-config', health })
   const panel = doc.querySelector('.backup-health details')
   assert.match(panel.textContent, /旧版升级保护名单仍然生效/)
+  assert.match(panel.textContent, /旧版源码包和回滚镜像等待核对/)
   assert.doesNotMatch(panel.textContent, /最近 3 次成功升级/)
   language.value = 'en'
   await flush()
   assert.match(panel.textContent, /previous upgrade protection list is still active/)
+  assert.match(panel.textContent, /Legacy source archives/)
   assert.ok(requests.every(r => r.method === 'GET'))
+})
+
+test('application rollback failure is actionable on mobile and the counts remain read-only', async t => {
+  const health = {
+    monitoring: true, alerts: ['rollback_failed'],
+    rollback: { status: 'success', at: '2026-08-15T19:00:00Z', upgrades: 3, archives_removed: 1, tags_removed: 2 },
+  }
+  const { doc, language, requests } = await mountAdmin(t, { path: '/admin#storage-config', width: 320, health })
+  const panel = doc.querySelector('.backup-health')
+  assert.match(panel.textContent, /重新预演/)
+  assert.match(panel.textContent, /3 套源码包和配套镜像/)
+  assert.match(panel.textContent, /1 份源码包和 2 个镜像标签/)
+  language.value = 'en'
+  await flush()
+  assert.match(panel.textContent, /preview again/)
+  assert.match(panel.textContent, /2 image tags/)
+  assert.ok(requests.every(r => r.method === 'GET'))
+  assert.ok(!panel.querySelector('button'))
 })
 
 test('admin links keep the query, highlight only one section and preserve browser history', async t => {

@@ -17,7 +17,7 @@ from uuid import uuid4
 
 # The host uses the same dependency-free storage checks as the application.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from knowledgecenter import backup_retention
+from knowledgecenter import backup_retention, rollback_retention
 from knowledgecenter.backup_copy import CHECKPOINT_NAME, publish_checkpoints
 
 ROOT = Path("/srv/knowledgecenter")
@@ -63,13 +63,52 @@ def heartbeat():
 
 
 def retain(target, mode, storage, cloud_verified):
+    # Both rotations run after finish, under backup.lock. Validate the new application
+    # window before releasing the old encrypted checkpoints. Never infer legacy consent.
+    app = rollback_retention
+    managed = (os.path.lexists(ROOT / app.STATE) or os.path.lexists(ROOT / app.REPORT)
+               or any((ROOT / "private").glob("application-before-*.checkpoint")))
+    planned = None
+
+    def preflight(catalog, now, remote, identity):
+        nonlocal planned
+        if catalog["version"] == 1 and not os.path.lexists(ROOT / app.STATE):
+            return
+        decision = app.plan(ROOT, catalog, now, remote, identity, automatic=True)
+        if not decision.review:
+            if mode == "object" and (any(decision.remove.values()) or decision.summary["changed"]):
+                if rollback_target(catalog)["mode"] != mode:
+                    raise ValueError("backup_target_changed")
+            planned = catalog, decision, remote, identity
+
     try:
-        summary = backup_retention.rotate(ROOT, target.name, mode, storage, cloud_verified)
+        if managed:
+            app.report(ROOT, "running")
+        options = {"before_apply": preflight} if managed else {}
+        summary = backup_retention.rotate(ROOT, target.name, mode, storage, cloud_verified, **options)
     except Exception:
         backup_retention.report(ROOT, "failed")
+        if managed:
+            app.report(ROOT, "failed")
         print("backup_retention_failed", file=sys.stderr)
         raise SystemExit(1) from None
-    backup_retention.report(ROOT, "success", **summary)
+    backup_retention.report(ROOT, "success", rollback_required=managed, **summary)
+    if managed:
+        try:
+            if planned is None:
+                app.report(ROOT, "review")
+                return
+            catalog, decision, remote, identity = planned
+            counts = app.apply(ROOT, catalog, decision, dt.datetime.now(dt.UTC), remote, identity, automatic=True)
+            app.report(ROOT, "success", **counts)
+        except Exception:
+            app.report(ROOT, "failed")
+            print("rollback_retention_failed", file=sys.stderr)
+            raise SystemExit(1) from None
+
+
+def rollback_target(catalog):
+    return runner("rollback-target", "--checkpoint", ",".join(catalog["pins"]))["destination"]
 
 
 def resume_services():
@@ -168,6 +207,12 @@ def main():
         job = runner("claim", *arguments)["job"]
         if "--scheduled" in arguments:
             heartbeat()
+            # Holding the same lock proves the installer is no longer running.
+            # Even an idle poll must surface a crashed update before the next dump.
+            try:
+                backup_retention._receipts(ROOT / "private", dt.datetime.now(dt.UTC))
+            except Exception:
+                rollback_retention.report(ROOT, "failed")
         if not job:
             return
         full = job["kind"] == "full"

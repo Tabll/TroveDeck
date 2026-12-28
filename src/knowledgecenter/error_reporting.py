@@ -164,7 +164,7 @@ def backup_alert(code: str):
     if code in {
         "database_overdue", "full_overdue", "timer_stale", "clock_skew", "queue_stalled",
         "job_stalled", "database_failed", "full_failed", "sync_failed", "retention_failed",
-        "monitor_unavailable",
+        "monitor_unavailable", "rollback_failed",
     }:
         _send("service", "BackupAlert", [], operation=code, key=("backup", code))
 

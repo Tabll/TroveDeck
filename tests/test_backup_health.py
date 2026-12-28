@@ -236,3 +236,75 @@ def test_first_install_grace_never_masks_existing_stale_heartbeat(host, monkeypa
     pulse.unlink()
     monkeypatch.setattr(backup_health, "_started", backup_health.time.monotonic() - 91)
     assert "timer_stale" in backup_health.check()["alerts"]
+
+
+@pytest.mark.parametrize(
+    "state, minutes,failed",
+    [
+        ("failed", 0, True),
+        ("running", 30, False),
+        ("running", 31, True),
+        ("running", -1, True),
+        ("success", 120, False),
+        ("success", 121, True),
+        ("review", 0, False),
+        ("bogus", 0, True),
+    ],
+)
+def test_rollback_health_redaction_staleness_and_fence(host, client, monkeypatch, state, minutes, failed):
+    with transaction() as db:
+        job(db, "full", NOW)
+    at = NOW - dt.timedelta(minutes=minutes)
+    record = dict(
+        at=at.isoformat(), status=state, upgrades=3, archives_removed=2, tags_removed=4, secret="synthetic-id"
+    )
+    file = host / "rollback-retention.json"
+    file.write_text(json.dumps(record))
+    response = client.get(HEALTH)
+    assert response.status_code == 200 and "synthetic-id" not in response.text
+    result = response.json()
+    assert result["alerts"] == (["rollback_failed"] if failed else [])
+    assert backup_health.rotating() == result["retention_running"] == (state == "running" and not failed)
+    if not failed:
+        assert result["rollback"]["status"] == state
+    else:
+        sent = []
+        monkeypatch.setattr(error_reporting, "_send", lambda *a, **kw: sent.append(kw["operation"]))
+        assert backup_health.observe(set()) == {"rollback_failed"}
+        assert sent == ["rollback_failed"] and client.get("/healthz/backup").status_code == 503
+    file.write_text("not a valid summary")
+    assert backup_health.check()["alerts"] == ["rollback_failed"]
+    file.unlink()
+    (host / "retention.json").write_text(
+        json.dumps(dict(status="success", at=NOW.isoformat(), rollback_required=True))
+    )
+    assert backup_health.check()["alerts"] == ["rollback_failed"]
+
+
+def test_rollback_target_verifies_current_object_copies_and_fences_recovery(host, monkeypatch):
+    name = "full-20261103T063000Z-12345678.kcb"
+    (host / name).write_bytes(b"test-backup")
+    with transaction() as db:
+        job(db, "full", NOW)
+    with pytest.raises(Problem):
+        backup_runner.rollback_target("../" + name)
+    monkeypatch.setattr(
+        backup_jobs, "snapshot", lambda row: {"mode": "object", "namespace": "test", "connection_id": "test"}
+    )
+    monkeypatch.setattr(backup_runner, "connection_store", lambda *_: object())
+    monkeypatch.setattr(backup_runner, "remote_digest", lambda *a, **k: None)
+    with pytest.raises(Problem):
+        backup_runner.rollback_target(name)
+    monkeypatch.setattr(
+        backup_runner,
+        "remote_digest",
+        lambda _, n, limit: {"bytes": limit, "sha256": backup_runner.digest(host / n)},
+    )
+    assert backup_runner.rollback_target(name)["destination"]["mode"] == "object"
+    with transaction() as db:
+        job(db, "database", NOW, "queued")
+    with pytest.raises(Problem):
+        backup_runner.rollback_target(name)
+    monkeypatch.setattr(settings(), "environment", "restore")
+    with pytest.raises(Problem):
+        backup_runner.rollback_target(name)

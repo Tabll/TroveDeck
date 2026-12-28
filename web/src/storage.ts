@@ -22,6 +22,8 @@ export type BackupHealth = {
   monitoring: boolean; alerts: string[]; retention_running: boolean
   last_database_at: string | null; last_full_at: string | null; last_heartbeat_at: string | null
   last_full_gap: { start: string; end: string; hours: number } | null
+  rollback?: { at: string; status: 'running' | 'review' }
+    | { at: string; status: 'success'; upgrades: number; archives_removed: number; tags_removed: number } | null
   retention: { at: string; nas_enabled: boolean; upgrade_review: boolean; server_removed: number; nas_removed: number;
     server_protected: number; nas_protected: number; unmanaged: number } | null
 }
@@ -36,6 +38,7 @@ const backupAlerts: Record<string, string> = translatedLabels({
   sync_failed: '上次同步未完成，请检查目标位置后重新同步。',
   clock_skew: '备份时间晚于当前时间，请校准宿主机时钟。',
   retention_failed: '自动清理未完成，请核对挂载、文件摘要和升级保护记录。',
+  rollback_failed: '应用回滚材料检查或清理未完成，请核对升级记录、源码包和镜像标签，重新预演后再处理。',
 })
 export const backupAlertLabel = (code: string) => backupAlerts[code] || tr('备份监测暂不可用，请检查服务。')
 export const backupLabels: Record<string, string> = translatedLabels({ queued: '等待执行', running: '正在处理', success: '已完成', failed: '需要处理', interrupted: '执行中断', cancelled: '已取消' })
