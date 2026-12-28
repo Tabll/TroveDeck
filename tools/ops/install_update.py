@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 
@@ -53,7 +55,7 @@ if args.migrate_to and (args.migrate_from, args.migrate_to) not in {
 }:
     raise SystemExit("Only one reviewed adjacent migration is permitted")
 
-root = Path("/srv/knowledgecenter")
+root = Path(os.environ.get("KC_ROOT", "/srv/knowledgecenter"))
 maintenance_lock = (root / "private/backup.lock").open("a")
 try:
     fcntl.flock(maintenance_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -93,6 +95,8 @@ if args.migrate_to or args.protect_checkpoint:
     age = dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(checkpoint["completed_at"])
     if checkpoint.get("status") != "success" or not dt.timedelta(0) <= age <= dt.timedelta(hours=1):
         raise RuntimeError("A verified complete checkpoint from the last hour is required")
+    if not re.fullmatch(r"full-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.kcb", checkpoint["filename"]):
+        raise RuntimeError("A full checkpoint is required")
     if before_schema >= "0015":
         # Re-read the configured destination using the installed runtime. No secrets
         # are read by this host script; the service CLI checks cloud SHA-256.
@@ -101,7 +105,11 @@ if args.migrate_to or args.protect_checkpoint:
         host_backup = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(host_backup)
         proof = host_backup.runner("verify", "--job-id", checkpoint["job_id"])
-        if proof["sha256"] != checkpoint["sha256"] or proof["filename"] != checkpoint["filename"]:
+        if (
+            proof["sha256"] != checkpoint["sha256"]
+            or proof["filename"] != checkpoint["filename"]
+            or proof["destination"] != checkpoint["destination"]
+        ):
             raise RuntimeError("Checkpoint readback mismatch")
         directories = ["backups"]
         if proof["destination"]["mode"] == "nas":
@@ -113,7 +121,10 @@ if args.migrate_to or args.protect_checkpoint:
     else:
         directories = ["backups", "nas/backup"]
     for directory in directories:
-        with (root / directory / checkpoint["filename"]).open("rb") as stream:
+        target = root / directory / checkpoint["filename"]
+        if target.is_symlink() or not target.is_file() or target.stat().st_nlink != 1:
+            raise RuntimeError("Unsafe checkpoint")
+        with target.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != checkpoint["sha256"]:
                 raise RuntimeError("Checkpoint readback mismatch")
 compose = [
@@ -132,16 +143,20 @@ for name in images:
     ).strip()
 stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
 rollback = root / "private" / ("application-before-" + stamp + ".tar.gz")
+if checkpoint:
+    receipt = root / "private" / ("application-before-" + stamp + ".checkpoint")
+    if any(p.name >= receipt.name for p in receipt.parent.glob("application-before-*.checkpoint")):
+        raise RuntimeError("Non-monotonic installation time")
+    record = {key: checkpoint[key] for key in ("filename", "sha256")}
+    # An archive or a started installation alone must never evict a known rollback point.
+    with receipt.open("x") as output:
+        os.fchmod(output.fileno(), 0o600)
+        json.dump({**record, "state": "pending"}, output)
+        output.flush()
+        os.fsync(output.fileno())
 with tarfile.open(rollback, "x:gz") as archive:
     archive.add(root / "app", arcname="app")
 rollback.chmod(0o600)
-if checkpoint:
-    receipt = root / "private" / ("application-before-" + stamp + ".checkpoint")
-    with receipt.open("x") as output:
-        os.fchmod(output.fileno(), 0o600)
-        json.dump({key: checkpoint[key] for key in ("filename", "sha256")}, output)
-        output.flush()
-        os.fsync(output.fileno())
 for name, image_id in old.items():
     previous = name.split(":", 1)[0] + ":rollback-" + stamp
     subprocess.run(["docker", "tag", image_id, previous], check=True)
@@ -205,11 +220,33 @@ report = {
     "schema_after": schema_revision(),
     "checkpoint": checkpoint["filename"] if checkpoint else None,
 }
-for name in images:
+if report["schema_after"] != (args.migrate_to or before_schema):
+    raise RuntimeError("Unexpected schema after update")
+for name, service in zip(images, ("kb-service", "kb-worker"), strict=True):
     report["current_images"][name] = subprocess.check_output(
         ["docker", "image", "inspect", "--format", "{{.Id}}", name], text=True
     ).strip()
+    container = subprocess.check_output(compose + ["ps", "--quiet", service], text=True).strip()
+    status = subprocess.check_output(
+        ["docker", "container", "inspect", "--format",
+         "{{.Image}} {{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+         container], text=True,
+    ).split()
+    expected = "healthy" if service == "kb-service" else "none"
+    if status != [report["current_images"][name], "true", expected]:
+        raise RuntimeError("Application verification failed")
 with open(STAGING / "kc-application-amd64.tar", "rb") as stream:
     report["archive_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
 (root / "reports/application-update.json").write_text(json.dumps(report, indent=2))
+if checkpoint:
+    # Commit under backup.lock, only after Compose readiness, schema and image checks.
+    with tempfile.NamedTemporaryFile(mode="w", dir=receipt.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump({**record, "state": "success"}, output)
+            output.flush()
+            os.fsync(output.fileno())
+            temporary.replace(receipt)
+        finally:
+            temporary.unlink(missing_ok=True)
 print(json.dumps(report))

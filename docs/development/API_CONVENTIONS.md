@@ -17,7 +17,7 @@
 | `/api/v1/storage/backup/health` | 仅管理员网页会话可读取当前目标的成功时间、心跳、告警码、近期完整包间隔和轮换汇总。与 `GET /api/v1/storage` 的 `backup.health` 同口径 |
 | `/readyz` | 数据库可连接；不代表 NAS、模型或全链路验收通过 |
 
-生产环境的管理员 `GET /api/v1/auth/me` 额外返回 `backup_alert` 布尔值，其他用户不返回该字段。备份清理和升级保护不提供网页写接口或 MCP 工具。详见[备份告警](../operations/BACKUP_RECOVERY.md#中断告警)。
+生产环境的管理员 `GET /api/v1/auth/me` 额外返回 `backup_alert` 布尔值，其他用户不返回该字段。管理员备份健康响应中的 `retention.upgrade_review` 表示已启用 NAS 清理的旧名单仍需在宿主预演并确认切换。旧运行记录缺少这个标记时按待复核展示。`server_protected` 和 `nas_protected` 是各处实际受保护的完整包数，同一文件只计一次。备份清理和升级保护不提供网页写接口或 MCP 工具。详见[备份告警](../operations/BACKUP_RECOVERY.md#中断告警)。
 
 身份、拥有者与允许范围由服务端决定，再与请求过滤条件取交集。库、账本、清单及凭据引用分别授权；按 ID、关联、下载、统计和工具发现都检查范围。客户端传入的身份字段不能决定审计操作者。
 

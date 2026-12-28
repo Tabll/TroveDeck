@@ -17,6 +17,7 @@ from .storage_guard import require_nas_mount
 LOCAL_LIMITS = {"database": 24, "full": 3}
 DAILY = 7
 WEEKLY = 4
+UPGRADE_LIMIT = 3
 STAMP = "%Y%m%dT%H%M%SZ"
 
 
@@ -59,7 +60,9 @@ def read_catalog(path):
         raise ValueError("unsafe_retention_catalog")
     data = json.loads(path.read_bytes())
     if (
-        data["version"] != 1
+        type(data["version"]) is not int
+        or data["version"] not in (1, 2)
+        or (data["version"] == 1 and "upgrades" in data)
         or not isinstance(data["pins"], list)
         or not set(data["pins"]) <= data["files"].keys()
         or any(not n.startswith("full-") for n in data["pins"])
@@ -70,6 +73,15 @@ def read_catalog(path):
         timestamp(name)
         if not re.fullmatch("[0-9a-f]{64}", value):
             raise ValueError("invalid_retention_digest")
+    if data["version"] == 2:
+        events = data.get("upgrades")
+        if (
+            not isinstance(events, dict)
+            or len(events) > UPGRADE_LIMIT
+            or sorted(set(events.values())) != data["pins"]
+            or any(timestamp(name) > _upgrade_time(stamp) for stamp, name in events.items())
+        ):
+            raise ValueError("invalid_upgrade_window")
     return data
 
 
@@ -144,39 +156,99 @@ def nas_keep(names, today):
     return keep | set(periods.values())
 
 
-def upgrade_pins(root, names):
-    """Protect explicit upgrade receipts plus the last full before historical releases."""
-    full = sorted(n for n in names if n.startswith("full-"))
-    pins = set()
-    private = root / "private"
-    for archive in private.glob("application-before-*.tar.gz"):
-        match = re.fullmatch(r"application-before-([0-9]{8}T[0-9]{6}Z)\.tar\.gz", archive.name)
-        if match:
-            before = dt.datetime.strptime(match[1], STAMP).replace(tzinfo=dt.UTC)
-            if prior := next((n for n in reversed(full) if timestamp(n) <= before), None):
-                pins.add(prior)
-    for report in (root / "reports").glob("*.json"):
-        if report.is_symlink() or not report.is_file():
-            continue
-        refs = re.findall(r"full-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.kcb", report.read_text())
-        pins.update(n for n in refs if n in names)
-    return pins
+def _upgrade_time(stamp):
+    if not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", stamp):
+        raise ValueError("invalid_upgrade_stamp")
+    return dt.datetime.strptime(stamp, STAMP).replace(tzinfo=dt.UTC)
 
 
-def protect_receipts(root, catalog):
-    pins = set(catalog["pins"])
-    for file in (root / "private").glob("application-before-*.checkpoint"):
-        if file.is_symlink() or not file.is_file():
-            raise ValueError("unsafe_upgrade_receipt")
+def _receipts(private, now):
+    records = {}
+    pending = set()
+    for file in private.glob("application-before-*.checkpoint"):
+        _identity(file.lstat())
+        stamp = file.name.removeprefix("application-before-").removesuffix(".checkpoint")
+        when = _upgrade_time(stamp)
         record = json.loads(file.read_bytes())
         name = record["filename"]
-        if not name.startswith("full-") or not re.fullmatch("[0-9a-f]{64}", record["sha256"]):
+        if (
+            not name.startswith("full-")
+            or timestamp(name) > when
+            or when > now + dt.timedelta(minutes=1)
+            or not re.fullmatch("[0-9a-f]{64}", record["sha256"])
+        ):
             raise ValueError("invalid_upgrade_receipt")
-        timestamp(name)
-        if catalog["files"].setdefault(name, record["sha256"]) != record["sha256"]:
-            raise ValueError("upgrade_digest_conflict")
-        pins.add(name)
-    catalog["pins"] = sorted(pins)
+        if record.get("state") == "pending":
+            pending.add(stamp)
+        elif "state" not in record or record["state"] == "success":
+            # Pre-window receipts had only filename and digest.
+            records[stamp] = record
+        else:
+            raise ValueError("invalid_upgrade_state")
+    if pending and max(pending) > max(records, default=""):
+        # Do not rotate away the rollback point of an unresolved installation.
+        raise ValueError("upgrade_not_confirmed")
+    return records, sorted(pending)
+
+
+def _historical_upgrades(private, names, stamps, now):
+    """One reviewed import only. Never infer another pin after a package disappears."""
+    full = sorted((n for n in names if n.startswith("full-")), reverse=True)
+    events = {}
+    for archive in private.glob("application-before-*.tar.gz"):
+        stamp = archive.name.removeprefix("application-before-").removesuffix(".tar.gz")
+        when = _upgrade_time(stamp)
+        if when > now + dt.timedelta(minutes=1):
+            raise ValueError("future_upgrade")
+        if stamps and stamp >= min(stamps):
+            continue  # Only legacy installations prior to explicit receipts.
+        _identity(archive.lstat())
+        if prior := next((n for n in full if timestamp(n) <= when), None):
+            events[stamp] = prior
+    return events
+
+
+def protect_receipts(root, catalog, now, *, historical=None):
+    """Select by upgrade time, not backup time. Only reviewed enrollment may shrink a v1 NAS list."""
+    private = root / "private"
+    receipts = _receipts(private, now)
+    records, pending = receipts
+    files = catalog["files"]
+    events = dict(catalog.get("upgrades", {}))
+    if historical is not None:
+        events = {**_historical_upgrades(private, historical, records.keys() | set(pending), now), **events}
+    for stamp, record in records.items():
+        name = record["filename"]
+        if events.setdefault(stamp, name) != name:
+            raise ValueError("upgrade_receipt_changed")
+    if events and _upgrade_time(max(events)) > now + dt.timedelta(minutes=1):
+        raise ValueError("future_upgrade")
+    if len(catalog["pins"]) > UPGRADE_LIMIT and historical is not None and len(events) < UPGRADE_LIMIT:
+        raise ValueError("incomplete_upgrade_history")
+    legacy = catalog["version"] == 1 and catalog["nas"] is not None and historical is None
+    selected = sorted(events, reverse=True)
+    if not legacy:
+        selected = selected[:UPGRADE_LIMIT]
+    for stamp in selected:
+        name = events[stamp]
+        if stamp in records:
+            digest = records[stamp]["sha256"]
+            if files.setdefault(name, digest) != digest:
+                raise ValueError("upgrade_digest_conflict")
+    pins = {events[stamp] for stamp in selected}
+    if historical is not None and not pins <= historical:
+        raise ValueError("missing_upgrade_checkpoint")
+    if legacy:
+        catalog["pins"] = sorted(pins | set(catalog["pins"]))
+    else:
+        if (
+            catalog["version"] == 1
+            and historical is None
+            and not set(catalog["pins"]) <= set(events.values())
+        ):
+            raise ValueError("unknown_upgrade_pin")
+        catalog.update(version=2, pins=sorted(pins), upgrades={s: events[s] for s in selected})
+    return receipts
 
 
 def enroll(root, remote, identity, catalog, jobs, legacy_before=None):
@@ -209,7 +281,10 @@ def enroll(root, remote, identity, catalog, jobs, legacy_before=None):
         if name in local and inspect_file(root / "backups" / name)[0] != digest:
             raise ValueError("checkpoint_copy_mismatch")
     require_nas_mount(remote, identity)
-    catalog["pins"] = sorted(set(catalog["pins"]) | upgrade_pins(root, files.keys() & distant))
+    if not set(catalog["pins"]) <= distant:
+        raise ValueError("missing_checkpoint_copy")
+    if catalog["version"] == 1 or catalog["nas"] is None:
+        protect_receipts(root, catalog, dt.datetime.now(dt.UTC), historical=files.keys() & distant)
     catalog["nas"] = _hash(identity)
     return adopted
 
@@ -220,11 +295,14 @@ class Plan:
     remote: set[str]
     summary: dict
     fingerprint: str
+    prior: str
+    at: dt.datetime
 
 
 def plan(root, catalog, now, remote=None, identity=None, cloud_verified=None):
     """Only registered packages can earn a slot, displace another or be deleted."""
-    protect_receipts(root, catalog)
+    receipts = protect_receipts(root, catalog, now)
+    prior = _hash([read_catalog(root / "private/backup-retention.json"), receipts])
     files, pins = catalog["files"], set(catalog["pins"])
     present = inventory(root / "backups")
     local = present & files.keys()
@@ -240,6 +318,8 @@ def plan(root, catalog, now, remote=None, identity=None, cloud_verified=None):
         remote_names = inventory(remote)
         if not local <= remote_names or (enabled and not pins <= remote_names):
             raise ValueError("missing_checkpoint_copy")
+    if catalog["nas"] is None and not pins <= local:
+        raise ValueError("missing_upgrade_checkpoint")
     distant = remote_names & files.keys()
     if any(timestamp(n) > now + dt.timedelta(minutes=1) for n in present | distant):
         raise ValueError("future_checkpoint")
@@ -264,10 +344,12 @@ def plan(root, catalog, now, remote=None, identity=None, cloud_verified=None):
         "server_protected": len(pins & local),
         "nas_protected": len(pins & distant),
         "nas_enabled": enabled,
+        "upgrade_review": catalog["version"] == 1,
         "unmanaged": len(present - local) + len(remote_names - distant),
     }
     fingerprint = _hash(
         [
+            prior,
             catalog,
             sorted(present),
             sorted(remote_names),
@@ -277,7 +359,7 @@ def plan(root, catalog, now, remote=None, identity=None, cloud_verified=None):
             summary,
         ]
     )
-    return Plan(remove, prune, summary, fingerprint)
+    return Plan(remove, prune, summary, fingerprint, prior, now)
 
 
 @contextmanager
@@ -294,10 +376,20 @@ def apply(root, catalog, decision, remote=None, identity=None):
     local = root / "backups"
     path = root / "private/backup-retention.json"
     files = catalog["files"]
-    if decision.local or decision.remote:
+    previous = read_catalog(path)
+    if _hash([previous, _receipts(root / "private", decision.at)]) != decision.prior:
+        raise ValueError("retention_catalog_changed")
+    changed = previous["pins"] != catalog["pins"] or previous.get("upgrades", {}) != catalog.get(
+        "upgrades", {}
+    )
+    if decision.local or decision.remote or changed:
         present = inventory(local) & files.keys()
-        full = max(n for n in present if n.startswith("full-"))
-        verify = decision.local | {full} | (present & set(catalog["pins"]))
+        full = max((n for n in present if n.startswith("full-")), default=None)
+        verify = decision.local | (present & set(catalog["pins"]))
+        if full:
+            verify.add(full)
+        elif decision.local or decision.remote:
+            raise ValueError("fresh_full_required")
         checks = [(local, verify, decision.local)]
         if remote is not None:
             require_nas_mount(remote, identity)

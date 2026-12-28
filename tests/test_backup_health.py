@@ -96,6 +96,15 @@ def test_timeout_boundaries_and_privacy(host, client, user):
     assert client.get(HEALTH).status_code == 401
 
 
+@pytest.mark.parametrize("flag,expected", [(None, True), (True, True), (False, False), (0, True)])
+def test_retention_safely_distinguishes_legacy_nas_and_migrated_window(host, flag, expected):
+    record = {"status": "success", "at": NOW.isoformat(), "nas_enabled": True}
+    if flag is not None:
+        record["upgrade_review"] = flag
+    (host / "retention.json").write_text(json.dumps(record))
+    assert backup_health.check()["retention"]["upgrade_review"] is expected
+
+
 def test_lost_timer_stuck_queue_clock_and_corrupt_retention(host):
     pulse = host / "heartbeat.json"
     pulse.unlink()

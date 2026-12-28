@@ -165,7 +165,12 @@ def summary(db, target, stamp):
                 )
                 if type(record.get(key)) is int and record[key] >= 0
             }
-            rotation.update(at=at, nas_enabled=record.get("nas_enabled") is True)
+            nas_enabled = record.get("nas_enabled") is True
+            rotation.update(
+                at=at,
+                nas_enabled=nas_enabled,
+                upgrade_review=nas_enabled and record.get("upgrade_review") is not False,
+            )
     elif (settings().backup_root / "retention.json").exists():
         alerts.append("retention_failed")
     return {

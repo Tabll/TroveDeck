@@ -22,7 +22,7 @@ export type BackupHealth = {
   monitoring: boolean; alerts: string[]; retention_running: boolean
   last_database_at: string | null; last_full_at: string | null; last_heartbeat_at: string | null
   last_full_gap: { start: string; end: string; hours: number } | null
-  retention: { at: string; nas_enabled: boolean; server_removed: number; nas_removed: number;
+  retention: { at: string; nas_enabled: boolean; upgrade_review: boolean; server_removed: number; nas_removed: number;
     server_protected: number; nas_protected: number; unmanaged: number } | null
 }
 const backupAlerts: Record<string, string> = translatedLabels({

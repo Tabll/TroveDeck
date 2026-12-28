@@ -38,11 +38,15 @@ def manage(root, expected, legacy_before):
     ):
         raise ValueError("verified_backup_changed")
     catalog = retention.read_catalog(root / "private/backup-retention.json")
+    previous_pins = set(catalog["pins"])
     before = (
         dt.datetime.strptime(legacy_before, retention.STAMP).replace(tzinfo=dt.UTC) if legacy_before else None
     )
     legacy = retention.enroll(root, remote, identity, catalog, history["jobs"], before)
-    if catalog["files"].get(verified["filename"]) != verified["sha256"]:
+    if (
+        catalog["files"].get(verified["filename"]) != verified["sha256"]
+        or retention.inspect_file(root / "backups" / verified["filename"])[0] != verified["sha256"]
+    ):
         raise ValueError("unregistered_recovery_point")
     now = dt.datetime.now(dt.UTC)
     if not dt.timedelta(0) <= now - dt.datetime.fromisoformat(proof["completed_at"]) <= dt.timedelta(hours=1):
@@ -65,6 +69,9 @@ def manage(root, expected, legacy_before):
     return {
         "applied": expected is not None,
         "legacy": legacy,
+        "upgrade_limit": retention.UPGRADE_LIMIT,
+        "upgrades": len(catalog["upgrades"]),
+        "released": len(previous_pins.difference(catalog["pins"])),
         "fingerprint": decision.fingerprint,
         **decision.summary,
     }
