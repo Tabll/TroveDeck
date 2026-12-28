@@ -28,6 +28,8 @@ parser.add_argument("--migrate-from", choices=["0008", "0009", "0010", "0011", "
 parser.add_argument("--migrate-to", choices=["0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029"])
 parser.add_argument("--protect-checkpoint", action="store_true", help="Require and pin a verified pre-update full backup even without a schema change")
 args = parser.parse_args()
+if not (args.protect_checkpoint or args.migrate_to):
+    raise SystemExit("Application updates require --protect-checkpoint and a verified full backup")
 if bool(args.migrate_from) != bool(args.migrate_to):
     raise SystemExit("Both explicit migration revisions are required")
 if args.migrate_to and (args.migrate_from, args.migrate_to) not in {
@@ -61,6 +63,13 @@ try:
     fcntl.flock(maintenance_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
     raise SystemExit("Another backup or index/deployment operation is in progress") from None
+
+material_catalog = root / "private/rollback-retention.json"
+if os.path.lexists(material_catalog):
+    if material_catalog.is_symlink() or not material_catalog.is_file():
+        raise RuntimeError("Unsafe rollback catalog")
+    if json.loads(material_catalog.read_bytes())["retiring"] is not None:
+        raise RuntimeError("Reconcile interrupted rollback cleanup before installing another update")
 
 
 def schema_revision():
@@ -137,12 +146,24 @@ compose = [
 ]
 images = ["knowledgecenter/service:0.1.0", "knowledgecenter/worker:0.1.0"]
 old = {}
-for name in images:
+for name, service in zip(images, ("kb-service", "kb-worker"), strict=True):
     old[name] = subprocess.check_output(
         ["docker", "image", "inspect", "--format", "{{.Id}}", name], text=True
     ).strip()
+    previous_container = subprocess.check_output(compose + ["ps", "--quiet", service], text=True).strip()
+    previous_running = subprocess.check_output(
+        ["docker", "container", "inspect", "--format", "{{.Image}}", previous_container], text=True
+    ).strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", old[name]) or old[name] != previous_running:
+        raise RuntimeError("Installed tag does not match the running application")
 stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
 rollback = root / "private" / ("application-before-" + stamp + ".tar.gz")
+rollback_tags = {name: name.split(":", 1)[0] + ":rollback-" + stamp for name in images}
+existing = subprocess.check_output(
+    ["docker", "image", "ls", "--all", "--format", "{{.Repository}}:{{.Tag}}"], text=True
+).splitlines()
+if set(rollback_tags.values()).intersection(existing):
+    raise RuntimeError("Rollback tag already exists")
 if checkpoint:
     receipt = root / "private" / ("application-before-" + stamp + ".checkpoint")
     if any(p.name >= receipt.name for p in receipt.parent.glob("application-before-*.checkpoint")):
@@ -154,12 +175,16 @@ if checkpoint:
         json.dump({**record, "state": "pending"}, output)
         output.flush()
         os.fsync(output.fileno())
-with tarfile.open(rollback, "x:gz") as archive:
-    archive.add(root / "app", arcname="app")
-rollback.chmod(0o600)
+with rollback.open("xb") as stream:
+    os.fchmod(stream.fileno(), 0o600)
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        archive.add(root / "app", arcname="app")
+    stream.flush()
+    os.fsync(stream.fileno())
+with rollback.open("rb") as stream:
+    source_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
 for name, image_id in old.items():
-    previous = name.split(":", 1)[0] + ":rollback-" + stamp
-    subprocess.run(["docker", "tag", image_id, previous], check=True)
+    subprocess.run(["docker", "tag", image_id, rollback_tags[name]], check=True)
 with tarfile.open(STAGING / "knowledgecenter-release.tar.gz") as archive:
     members = archive.getmembers()
     allowed = {
@@ -240,6 +265,18 @@ with open(STAGING / "kc-application-amd64.tar", "rb") as stream:
 (root / "reports/application-update.json").write_text(json.dumps(report, indent=2))
 if checkpoint:
     # Commit under backup.lock, only after Compose readiness, schema and image checks.
+    material = {"source": source_sha256}
+    with rollback.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != source_sha256:
+            raise RuntimeError("Rollback source archive changed")
+    for name, role in zip(images, ("service", "worker"), strict=True):
+        observed = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", rollback_tags[name]], text=True
+        ).strip()
+        if observed != old[name]:
+            raise RuntimeError("Rollback image verification failed")
+        material[role] = old[name]
+    record["rollback"] = material
     with tempfile.NamedTemporaryFile(mode="w", dir=receipt.parent, delete=False) as output:
         temporary = Path(output.name)
         try:
@@ -247,6 +284,11 @@ if checkpoint:
             output.flush()
             os.fsync(output.fileno())
             temporary.replace(receipt)
+            directory_fd = os.open(receipt.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         finally:
             temporary.unlink(missing_ok=True)
 print(json.dumps(report))

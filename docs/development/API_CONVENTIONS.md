@@ -19,6 +19,8 @@
 
 生产环境的管理员 `GET /api/v1/auth/me` 额外返回 `backup_alert` 布尔值，其他用户不返回该字段。管理员备份健康响应中的 `retention.upgrade_review` 表示已启用 NAS 清理的旧名单仍需在宿主预演并确认切换。旧运行记录缺少这个标记时按待复核展示。`server_protected` 和 `nas_protected` 是各处实际受保护的完整包数，同一文件只计一次。备份清理和升级保护不提供网页写接口或 MCP 工具。详见[备份告警](../operations/BACKUP_RECOVERY.md#中断告警)。
 
+管理端备份健康的 `rollback` 仅返回应用材料轮换的时间和状态（`running`、`review`、`success`）。成功时还返回 `upgrades`、`archives_removed` 和 `tags_removed`。失败或没有可信记录时为 `null`，异常用 `rollback_failed` 告警。未启用时允许没有该字段。响应不含主机路径、标签、镜像 ID、摘要或恢复材料。
+
 身份、拥有者与允许范围由服务端决定，再与请求过滤条件取交集。库、账本、清单及凭据引用分别授权；按 ID、关联、下载、统计和工具发现都检查范围。客户端传入的身份字段不能决定审计操作者。
 
 网页登录、退出、当前用户、密码变更分别由 `/api/v1/auth/login`、`logout`、`me`、`password` 提供；公开注册配置为 `GET /api/v1/auth/registration`，注册为 `POST /api/v1/auth/register`，需要同源检查和幂等键，密码至少12位，新账户只能是免费普通用户。没有找回密码自助入口。修改密码撤销该用户所有网页会话，MCP Token 需另行撤销。客户端管理入口 `/api/v1/clients` 只允许网页登录；明文 Token 只返回一次，数据库仅保存摘要。

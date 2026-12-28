@@ -24,6 +24,11 @@ from knowledgecenter import backup_retention as retention
         "wrong_image",
         "unhealthy",
         "worker",
+        "rollback_tag",
+        "rollback_source",
+        "tag_collision",
+        "old_mismatch",
+        "interrupted_cleanup",
         "schema",
         "report",
     ],
@@ -65,7 +70,10 @@ def runner(command, *args):
     monkeypatch.setenv("KC_STAGE_DIR", str(stage))
     monkeypatch.setattr(sys, "argv", ["install_update.py", "--protect-checkpoint"])
     running = False
+    old_id = "sha256:" + "a" * 64
     receipts = root / "private"
+    if fault == "interrupted_cleanup":
+        retention.write_json(receipts / "rollback-retention.json", {"retiring": {"tags": {}}})
 
     def installed():
         return list(receipts.glob("*.checkpoint"))
@@ -84,6 +92,8 @@ def runner(command, *args):
             if fault == "wait":
                 raise subprocess.CalledProcessError(1, args)
             running = True
+            if fault == "rollback_source":
+                installed()[0].with_suffix(".tar.gz").write_bytes(b"tampered")
         else:
             assert args[1] == "tag"
         return subprocess.CompletedProcess(args, 0)
@@ -91,12 +101,24 @@ def runner(command, *args):
     def inspect(args, **kwargs):
         assert args[0] == "docker"
         if args[1] == "image":
-            return "new" if running else "old"
-        assert running
+            if args[2] == "ls":
+                if fault == "tag_collision":
+                    now = dt.datetime.now(dt.UTC)
+                    return "\n".join(
+                        "knowledgecenter/service:rollback-"
+                        + (now + dt.timedelta(seconds=i)).strftime(retention.STAMP)
+                        for i in range(-5, 6)
+                    )
+                return ""
+            if ":rollback-" in args[-1]:
+                return "new" if fault == "rollback_tag" else old_id
+            return "new" if running else old_id
         if args[1] == "compose":
             assert args[-3:-1] == ["ps", "--quiet"]
             return args[-1]
         assert args[1] == "container" and args[-1] in {"kb-service", "kb-worker"}
+        if not running:
+            return "different" if fault == "old_mismatch" else old_id
         if fault == "wrong_image":
             return "old true healthy"
         if args[-1] == "kb-worker":
@@ -110,13 +132,19 @@ def runner(command, *args):
     else:
         with pytest.raises((RuntimeError, subprocess.CalledProcessError, IsADirectoryError)):
             runpy.run_path("tools/ops/install_update.py")
-    if fault in ("destination", "tamper"):
+    if fault in ("destination", "tamper", "tag_collision", "old_mismatch", "interrupted_cleanup"):
         assert not installed() and not list(receipts.glob("*.tar.gz"))
         return
     (receipt,) = installed()
     assert receipt.stat().st_mode & 0o777 == 0o600
     assert receipt.with_suffix(".tar.gz").is_file()
+    material = {
+        "service": old_id,
+        "worker": old_id,
+        "source": hashlib.sha256(receipt.with_suffix(".tar.gz").read_bytes()).hexdigest(),
+    }
     assert json.loads(receipt.read_bytes()) == {
+        **({"rollback": material} if fault == "success" else {}),
         "filename": name,
         "sha256": proof["sha256"],
         "state": "success" if fault == "success" else "pending",
@@ -129,3 +157,9 @@ def runner(command, *args):
         with pytest.raises(ValueError, match="upgrade_not_confirmed"):
             retention.plan(root, catalog, dt.datetime.now(dt.UTC))
         assert not catalog["pins"]
+
+
+def test_ordinary_upgrade_cannot_bypass_checkpoint(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["install_update.py"])
+    with pytest.raises(SystemExit, match="protect-checkpoint"):
+        runpy.run_path("tools/ops/install_update.py")

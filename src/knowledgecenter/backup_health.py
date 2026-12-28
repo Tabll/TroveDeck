@@ -40,11 +40,10 @@ def _read(name):
 
 
 def rotating():
-    retention = _read("retention.json")
-    return bool(
-        retention
-        and retention[0].get("status") == "running"
-        and timedelta(0) <= now() - retention[1] <= RUN_LIMIT
+    stamp = now()
+    return any(
+        record and record[0].get("status") == "running" and timedelta(0) <= stamp - record[1] <= RUN_LIMIT
+        for record in (_read("retention.json"), _read("rollback-retention.json"))
     )
 
 
@@ -123,10 +122,41 @@ def summary(db, target, stamp):
         gap = _last_gap(db, target, stamp)
     pulse = _read("heartbeat.json")
     retention = _read("retention.json")
+    materials = _read("rollback-retention.json")
+    rollback = None
+    if materials:
+        record, at = materials
+        state = record.get("status")
+        age = stamp - at
+        if state == "running" and timedelta(0) <= age <= RUN_LIMIT:
+            rollback = {"status": state, "at": at}
+        elif state == "review" and age >= -timedelta(minutes=1):
+            rollback = {"status": state, "at": at}
+        elif (
+            state == "success"
+            and -timedelta(minutes=1) <= age <= DATABASE_LIMIT
+            and type(record.get("upgrades")) is int
+            and 1 <= record["upgrades"] <= 3
+            and all(
+                type(record.get(k)) is int and record[k] >= 0 for k in ("archives_removed", "tags_removed")
+            )
+        ):
+            rollback = {
+                key: record[key] for key in ("status", "upgrades", "archives_removed", "tags_removed")
+            }
+            rollback["at"] = at
+        else:
+            alerts.append("rollback_failed")
+    elif (settings().backup_root / "rollback-retention.json").exists() or (
+        retention and retention[0].get("rollback_required") is True
+    ):
+        alerts.append("rollback_failed")
     rotating_now = bool(
         retention
         and retention[0].get("status") == "running"
         and timedelta(0) <= stamp - retention[1] <= RUN_LIMIT
+        or rollback
+        and rollback["status"] == "running"
     )
     for value, limit, code in (
         (last_sql, DATABASE_LIMIT, "database_overdue"),
@@ -182,6 +212,7 @@ def summary(db, target, stamp):
         "last_full_gap": gap,
         "retention_running": rotating_now,
         "retention": rotation,
+        "rollback": rollback,
     }
 
 

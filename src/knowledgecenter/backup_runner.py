@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from . import backup_jobs
 from .backup_copy import CHECKPOINT_NAME, digest
 from .backup_objects import publish_checkpoints, publish_file, remote_digest
-from .backup_retention import LOCAL_LIMITS
+from .backup_retention import LOCAL_LIMITS, UPGRADE_LIMIT
 from .common import Problem
 from .config import settings
 from .db import transaction
@@ -131,10 +131,38 @@ def inventory():
         return {"destination": backup_jobs.descriptor(current), "jobs": jobs}
 
 
+def rollback_target(checkpoints):
+    """Fence target changes and authenticate the selected object copies without exposing secrets."""
+    if settings().environment == "restore":
+        raise Problem("restore_fenced", "恢复环境不能清理生产回滚材料", 409)
+    names = (checkpoints or "").split(",")
+    if not 1 <= len(names) <= UPGRADE_LIMIT or any(
+        not CHECKPOINT_NAME.fullmatch(name) or not name.startswith("full-") for name in names
+    ):
+        raise Problem("backup_invalid_file", "升级检查点清单无效", 409)
+    with transaction() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": LOCK})
+        current = db.get(BackupDestination, "checkpoints")
+        if not current or backup_jobs.active(db):
+            raise Problem("backup_busy", "请先等待备份任务完成", 409)
+        target = backup_jobs.snapshot(current)
+    if target["mode"] == "object":
+        store = connection_store(target["connection_id"], target["namespace"])
+        for name in names:
+            path = settings().backup_root / name
+            if path.is_symlink() or not path.is_file():
+                raise Problem("backup_invalid_file", "升级检查点无效", 409)
+            expected = {"sha256": digest(path), "bytes": path.stat().st_size}
+            if remote_digest(store, name, limit=expected["bytes"]) != expected:
+                raise Problem("backup_integrity", "升级检查点副本摘要不一致", 503)
+    return {"destination": target}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["claim", "publish", "finish", "verify", "prune-plan", "inventory"]
+        "command",
+        choices=["claim", "publish", "finish", "verify", "prune-plan", "inventory", "rollback-target"],
     )
     parser.add_argument("--job-id")
     parser.add_argument("--checkpoint")
@@ -153,6 +181,8 @@ def main():
             result = publish(args.job_id, args.checkpoint)
         elif args.command == "inventory":
             result = inventory()
+        elif args.command == "rollback-target":
+            result = rollback_target(args.checkpoint)
         elif args.command == "verify":
             result = verify(args.job_id)
         elif args.command == "prune-plan":

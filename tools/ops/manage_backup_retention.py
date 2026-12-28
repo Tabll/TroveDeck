@@ -52,6 +52,11 @@ def manage(root, expected, legacy_before):
     if not dt.timedelta(0) <= now - dt.datetime.fromisoformat(proof["completed_at"]) <= dt.timedelta(hours=1):
         raise ValueError("fresh_verified_full_required")
     decision = retention.plan(root, catalog, now, remote, identity)
+    if os.path.lexists(root / "private/rollback-retention.json"):
+        # The manual NAS path must not bypass the application checks made by the timer.
+        from knowledgecenter import rollback_retention
+
+        rollback_retention.plan(root, catalog, now, remote, identity, automatic=True)
     if verified["filename"] in decision.local | decision.remote:
         raise ValueError("unprotected_recovery_point")
     if expected is not None:
@@ -65,7 +70,12 @@ def manage(root, expected, legacy_before):
         except Exception:
             retention.report(root, "failed")
             raise
-        retention.report(root, "success", **decision.summary)
+        retention.report(
+            root,
+            "success",
+            rollback_required=os.path.lexists(root / "private/rollback-retention.json"),
+            **decision.summary,
+        )
     return {
         "applied": expected is not None,
         "legacy": legacy,
