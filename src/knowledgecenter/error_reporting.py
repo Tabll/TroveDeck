@@ -5,6 +5,7 @@ import re
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from typing import Literal
 from uuid import UUID
@@ -96,13 +97,14 @@ def _make_client(config: Settings) -> Client | None:
 
 
 @contextmanager
-def reporting(config: Settings):
+def reporting(config: Settings, *, stage: Callable[[], str] | None = None):
     global _client
     _client = _make_client(config)
     try:
         yield _client
     except Exception as error:
-        capture(error, "lifecycle")
+        phase = stage() if stage else ""
+        capture(error, "lifecycle", route=phase if phase in {"startup", "serving", "shutdown"} else "")
         raise
     finally:
         client, _client = _client, None
@@ -204,6 +206,7 @@ class WebError(Input):
     kind: Literal[
         "Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "AggregateError"
     ]
+    script_context: Literal["same_origin", "external", "extension", "unknown"] | None = None
     asset: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,96}\.js$")
     line: int | None = Field(default=None, ge=1, le=1_000_000, strict=True)
     column: int | None = Field(default=None, ge=1, le=10_000_000, strict=True)
@@ -218,14 +221,24 @@ def web_error(data: WebError, actor_id: str, key: UUID):
             if data.column:
                 frame["colno"] = data.column
             frames.append(frame)
-        _send("web", data.kind, frames, operation=data.source, key=(actor_id, key))
+        operation = data.source
+        if not frames and data.source == "window":
+            if data.asset and data.line:
+                operation = "window/unmatched_asset"
+            elif data.script_context:
+                operation = f"window/{data.script_context}"
+        _send("web", data.kind, frames, operation=operation, key=(actor_id, key))
     except Exception:
         log.warning("sentry_event_dropped")
 
 
 class WorkerError(Input):
     phase: Literal["import", "loop", "renew"]
-    kind: Literal["OSError", "TimeoutError", "ValueError", "TypeError", "KeyError", "HTTPError", "Exception"]
+    kind: Literal[
+        "OSError", "TimeoutError", "ValueError", "TypeError", "KeyError", "HTTPError", "Exception",
+        "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
+        "ConnectError", "ReadError", "WriteError", "RemoteProtocolError", "HTTPStatusError",
+    ]
     line: int = Field(ge=1, le=100_000, strict=True)
 
 

@@ -68,9 +68,12 @@ from .web_tools_api import router as web_tools_router
 
 @asynccontextmanager
 async def lifespan(app):
-    with error_reporting.reporting(settings()):
+    stage = "startup"
+    with error_reporting.reporting(settings(), stage=lambda: stage):
         async with runtime(app):
+            stage = "serving"
             yield
+            stage = "shutdown"
 
 
 @asynccontextmanager

@@ -63,7 +63,13 @@ def report_failure(error, phase):
     try:
         if settings().environment in {"test", "restore"}:
             return
-        kinds = (TimeoutError, OSError, ValueError, TypeError, KeyError, httpx.HTTPError, Exception)
+        # Use only fixed classes. Never extract an HTTP message, internal URL or request object.
+        kinds = (
+            TimeoutError, OSError, ValueError, TypeError, KeyError,
+            httpx.ConnectTimeout, httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout,
+            httpx.ConnectError, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError,
+            httpx.HTTPStatusError, httpx.HTTPError, Exception,
+        )
         kind = next(cls.__name__ for cls in kinds if isinstance(error, cls))
         tb, line = error.__traceback__, None
         while tb:

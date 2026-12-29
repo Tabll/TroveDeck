@@ -42,7 +42,7 @@ KB_TRUSTED_PROXY_CIDRS=172.18.0.0/16,172.17.0.0/16,127.0.0.0/8,::1/128
 
 ## 错误上报
 
-可选接入 Sentry 或 GlitchTip。在收件平台为本实例创建项目，检查成员权限、保留期限与 IP 脱敏设置。仅将该项目的 HTTPS 公共 DSN 写入宿主机受限的 `private/compose.env` 中的 `KB_SENTRY_DSN`，格式为 `https://<public-key>@<host>/<project-id>`。不要填 Issues 页面地址、管理令牌或含密码的旧式 DSN。可用 `KB_SENTRY_RELEASE=trovedeck@<commit>` 标记发布版本，缺省使用应用包版本。不要把真实值放入 Git、前端构建变量、命令行或公开日志，避免输出展开后的 Compose 配置。
+可选接入 Sentry 或 GlitchTip。在收件平台为本实例创建项目，检查成员权限、保留期限与 IP 脱敏设置。仅将该项目的 HTTPS 公共 DSN 写入宿主机受限的 `private/compose.env` 中的 `KB_SENTRY_DSN`，格式为 `https://<public-key>@<host>/<project-id>`。不要填 Issues 页面地址、管理令牌或含密码的旧式 DSN。可用 `KB_SENTRY_RELEASE=trovedeck@<commit>` 标记发布版本，缺省使用应用包版本。每次更新或回滚时，用已验证的制品对应提交同步这个标记。更新后核对运行镜像、实际入口资源与生效的标记，避免新错误归在旧版本。不要把真实值放入 Git、前端构建变量、命令行或公开日志，避免输出展开后的 Compose 配置。
 
 按下节流程更新主服务和 Worker。仅 `kb-service` 接收 DSN 并向收件平台发起 HTTPS 请求。Compose 自动设置 Worker 的内部转发开关。网页登录后通过本站接口提交，保持原有 CSP。未配置 DSN 时默认关闭，`KB_ENVIRONMENT=test` 或 `restore` 时强制关闭。要停用，移除 DSN 并重建这两个容器，重新载入网页。
 

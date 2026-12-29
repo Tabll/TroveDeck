@@ -54,8 +54,9 @@
 ## 错误诊断
 
 - `GET /api/v1/auth/me` 的 `error_reporting` 布尔值控制登录后的网页监听。启用时，`POST /api/v1/diagnostics/web-error` 需要同源会话、CSRF 令牌、UUIDv4 格式的 `Idempotency-Key` 和最多 1 KiB 的 JSON。关闭时返回 404。
-- `source` 只接受 `vue`、`window` 或 `unhandledrejection`，`kind` 只接受[预设异常类型](../../src/knowledgecenter/error_reporting.py)。可附 `asset`、`line`、`column`，只转发当前构建中存在的 JS 文件位置。每个账号每分钟最多 10 次，进程内按账号与幂等键去重 60 秒。204 仅表示本地处理完成，上游收件需另行核对。
-- Worker 通过内部 Bearer 认证调用 `POST /internal/v1/worker-error`，只传 `phase`（`import`、`renew` 或 `loop`）、预设 `kind` 与行号 `line`。同一组合在进程内去重 60 秒。两种诊断请求都不写业务表，也不提供 MCP 工具。
+- `source` 只接受 `vue`、`window` 或 `unhandledrejection`，`kind` 只接受[预设异常类型](../../src/knowledgecenter/error_reporting.py)。可附 `asset`、`line`、`column`，只转发当前构建中存在的 JS 文件位置。浏览器缺列号时保留可信脚本和行号。没有可用位置的 `window` 事件可带 `script_context`，仅允许 `same_origin`、`external`、`extension` 或 `unknown`。对应分组为 `window/<类别>`。提交的文件未找到时归入 `window/unmatched_asset`，文件名不外发。未提供分类的旧客户端继续可用。每个账号每分钟最多 10 次，进程内按账号与幂等键去重 60 秒。204 仅表示本地处理完成，上游收件需另行核对。
+- Worker 通过内部 Bearer 认证调用 `POST /internal/v1/worker-error`，只传 `phase`（`import`、`renew` 或 `loop`）、预设 `kind` 与行号 `line`。`kind` 区分连接、读取、写入和连接池超时等固定类型，旧版 `HTTPError` 仍可用。同一组合在进程内去重 60 秒。两种诊断请求都不写业务表，也不提供 MCP 工具。
+- 主服务生命周期错误按 `startup`、`serving` 或 `shutdown` 分组，保留原异常，异常组不展开消息、参数或子异常内容。
 - 查找已上报的 HTTP 5xx 时，将响应中的 `request_id` 去掉连字符即可得到事件 ID。配置和验证见[错误上报](../operations/DEPLOYMENT.md#错误上报)。
 
 ## 个人资料

@@ -3,18 +3,33 @@ import type { App } from 'vue'
 type Source = 'window' | 'unhandledrejection' | 'vue'
 const knownErrors = new Set(['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'AggregateError'])
 
+function scriptContext(win: Window, filename: string) {
+  // Return fixed labels, never a host, document path, extension ID or message.
+  try {
+    const url = new URL(filename)
+    if (['chrome-extension:', 'moz-extension:', 'safari-web-extension:'].includes(url.protocol)) return 'extension'
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return url.origin === win.location.origin ? 'same_origin' : 'external'
+    }
+  } catch { /* Missing or non-URL script location. */ }
+  return 'unknown'
+}
+
 function locationOf(win: Window, error: unknown, event?: ErrorEvent) {
-  // Extract a single position from our own compiled JS. Never forward a URL, a full stack or a message.
+  // Prefer a matching full position. Some browsers supply a line with a zero or missing column.
   const stack = (error as Error | null)?.stack
   const lines = typeof stack === 'string' ? stack.slice(0, 8192).split('\n') : []
   if (event?.filename) lines.unshift(`${event.filename}:${event.lineno}:${event.colno}`)
+  let partial: { asset: string; line: number } | undefined
   for (const line of lines) {
-    const match = line.match(/(https?:\/\/[^/\s]+)\/app\/assets\/([a-zA-Z0-9_-]{1,96}\.js):(\d{1,6}):(\d{1,7})\)?$/)
-    if (match && match[1] === win.location.origin && Number(match[3]) && Number(match[4])) {
-      return { asset: match[2], line: Number(match[3]), column: Number(match[4]) }
-    }
+    const match = line.match(/^(?:\s*at\s+(?:[^()\n]*\()?|[^@\n]*@)?(https?:\/\/[^/\s]+)\/app\/assets\/([a-zA-Z0-9_-]{1,96}\.js):(\d{1,6})(?::(\d{1,7}))?\)?$/)
+    if (!match || match[1] !== win.location.origin || !Number(match[3])) continue
+    const frame = { asset: match[2], line: Number(match[3]) }
+    if (Number(match[4])) return { ...frame, column: Number(match[4]) }
+    partial ??= frame
   }
-  return {}
+  if (partial) return partial
+  return event ? { script_context: scriptContext(win, event.filename) } : {}
 }
 
 export function installErrorReporting(app: App, win: Window = window) {
