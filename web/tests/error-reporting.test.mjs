@@ -80,3 +80,43 @@ test('No reports without a session cookie and no untrusted paths, message or URL
   reject({ stack: 'https://kb.example/app/assets/index.js?private-query:3:2' })
   assert.deepEqual(reports[0].body, { source: 'unhandledrejection', kind: 'Error' })
 })
+
+test('Window diagnostics keep line-only frames and separate location classes without sending identifiers', t => {
+  const { win, reports } = setup(t)
+  function windowError(filename, lineno = 0, colno = 0, stack = '') {
+    win.dispatchEvent(new win.ErrorEvent('error', {
+      message: 'private-content', error: { name: 'Error', stack }, filename, lineno, colno,
+    }))
+  }
+  windowError('https://kb.example/app/assets/panel-2.js', 19)
+  windowError('https://kb.example/app/assets/panel-2.js', 19, 0,
+    'onReady@https://kb.example/app/assets/panel-2.js:19:41')
+  windowError('https://kb.example/app/assets/panel-2.js?private-token', 9, 7)
+  windowError('chrome-extension://private-id/script.js', 1, 1)
+  windowError('https://private-host.invalid/app/assets/name.js', 3, 8)
+  windowError('blob:private-content')
+  windowError('moz-extension://another-private-id/path', 1, 1)
+  assert.deepEqual(reports.map(r => r.body), [
+    { source: 'window', kind: 'Error', asset: 'panel-2.js', line: 19 },
+    { source: 'window', kind: 'Error', asset: 'panel-2.js', line: 19, column: 41 },
+    { source: 'window', kind: 'Error', script_context: 'same_origin' },
+    { source: 'window', kind: 'Error', script_context: 'extension' },
+    { source: 'window', kind: 'Error', script_context: 'external' },
+    { source: 'window', kind: 'Error', script_context: 'unknown' },
+  ])
+  for (const { options } of reports) {
+    assert.doesNotMatch(options.body, /private-|https?:|\.invalid|token|stack|message|chrome-extension/)
+  }
+})
+
+test('Line-only frames never copy query strings, paths or foreign asset locations', t => {
+  const { reject, reports } = setup(t)
+  reject({ name: 'TypeError', stack: 'at test (https://kb.example/app/assets/view.js:57)' })
+  reject({ name: 'Error', stack: 'https://elsewhere.invalid/?url=https://kb.example/app/assets/private.js:1:2' })
+  reject({ name: 'ReferenceError', stack: 'https://kb.example/app/assets/not-approved.js?private=1:29:3' })
+  assert.deepEqual(reports.map(r => r.body), [
+    { source: 'unhandledrejection', kind: 'TypeError', asset: 'view.js', line: 57 },
+    { source: 'unhandledrejection', kind: 'Error' },
+    { source: 'unhandledrejection', kind: 'ReferenceError' },
+  ])
+})

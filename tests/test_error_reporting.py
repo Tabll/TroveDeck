@@ -300,3 +300,92 @@ def test_smoke_requires_real_http_acceptance(monkeypatch, capsys, caplog, status
     assert calls == [("POST", "application/x-sentry-envelope")]
     assert not error_reporting.enabled()
     assert "private-response" not in caplog.text
+
+
+def test_window_context_must_be_bounded_and_cannot_supply_filename(client, user, events, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings(), "web_root", tmp_path)
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets/view.js").touch()
+
+    def report(**values):
+        return client.post(
+            WEB_PATH,
+            json={"source": "window", "kind": "Error", **values},
+            headers={"Idempotency-Key": str(uuid4())},
+        ).status_code
+
+    assert report(script_context="https://private-host.invalid/") == 422
+    assert report() == 204  # Older clients.
+    for label in ("external", "extension", "same_origin", "unknown"):
+        assert report(script_context=label) == 204
+    assert report(asset="private-missing.js", line=88, script_context="external") == 204
+    assert report(asset="view.js", line=7) == 204
+    assert [event["transaction"] for event in events] == [
+        "window", "window/external", "window/extension", "window/same_origin",
+        "window/unknown", "window/unmatched_asset", "window",
+    ]
+    assert events[-1]["exception"]["values"][0]["stacktrace"]["frames"] == [
+        {"filename": "assets/view.js", "lineno": 7, "in_app": True}
+    ]
+    assert "private-" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("failure", [
+    httpx.ConnectTimeout, httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout,
+    httpx.ConnectError, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError,
+])
+def test_worker_network_error_keeps_only_a_known_type(failure, monkeypatch):
+    calls = []
+
+    def fail(_):
+        raise failure("private-text", request=httpx.Request("GET", "https://private-host.invalid/"))
+
+    monkeypatch.setenv("KB_SENTRY_RELAY", "enabled")
+    monkeypatch.setattr(settings(), "environment", "development")
+    monkeypatch.setattr(worker.shutil, "disk_usage", fail)
+    monkeypatch.setattr(worker, "call", lambda path, data: calls.append((path, data)))
+    with pytest.raises(failure) as exc:
+        worker.pressure()
+    worker.report_failure(exc.value, "loop")
+    (call,) = calls
+    path, fields = call
+    assert path == "worker-error"
+    assert set(fields) == {"kind", "phase", "line"} and fields["line"] > 0
+    assert error_reporting.WorkerError(**fields).kind == failure.__name__
+    assert "private-" not in json.dumps(fields)
+
+
+@pytest.mark.parametrize("phase", ["startup", "serving", "shutdown"])
+def test_lifecycle_preserves_group_and_stage_without_messages(monkeypatch, phase):
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    captured = []
+    group = ExceptionGroup("private-group", [TimeoutError("private-detail")])
+
+    @asynccontextmanager
+    async def fake_runtime(_):
+        if phase == "startup":
+            raise group
+        yield
+        if phase == "shutdown":
+            raise group
+
+    async def exercise():
+        async with app.lifespan(app.app):
+            if phase == "serving":
+                raise group
+
+    monkeypatch.setattr(app, "runtime", fake_runtime)
+    monkeypatch.setattr(app, "settings", dev_settings)
+    monkeypatch.setattr(error_reporting, "_recent", {"service": deque(), "web": deque()})
+    monkeypatch.setattr(
+        error_reporting._Transport, "capture_envelope",
+        lambda self, env: captured.append(json.loads(env.items[0].get_bytes())),
+    )
+    with pytest.raises(ExceptionGroup) as caught:
+        asyncio.run(exercise())
+    assert caught.value is group
+    assert len(captured) == 1
+    assert captured[0]["transaction"] == phase
+    assert "private-" not in json.dumps(captured)
