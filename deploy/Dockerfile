@@ -1,4 +1,4 @@
-FROM python:3.14.8-slim-bookworm AS base
+FROM python:3.15.3-slim-bookworm AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH
 WORKDIR /app
 RUN pip install --no-cache-dir uv==0.13.0
